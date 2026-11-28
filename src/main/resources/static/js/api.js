@@ -287,10 +287,14 @@ const API = (() => {
 
     /* 帮助中心：客服联系方式（旧弹窗保留）；官方客服聊天使用独立会话接口。 */
     async getSupportContact() { return request('/support/contact'); },
-    async getSupportConversations() {
-      const data = await request('/support/conversations');
+    async getSupportConversations(params = {}) {
+      const data = await request('/support/conversations' + qs(params));
       const rows = Array.isArray(data) ? data : (data?.items || data?.records || []);
-      return rows.map(mapSupportConversation).filter(item => item.id);
+      return {
+        items: rows.map(mapSupportConversation).filter(item => item.id),
+        hasMore: !!data?.hasMore,
+        total: num(data?.total),
+      };
     },
     async getSupportMessages(conversationId, params = {}) {
       const data = await request('/support/conversations/' + encodeURIComponent(conversationId) + '/messages' + qs(params));
