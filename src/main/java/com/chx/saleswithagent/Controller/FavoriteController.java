@@ -26,6 +26,16 @@ public class FavoriteController {
     }
 
     /*
+    *收藏夹：收藏的商品详情（带价格、库存、图片）
+    *最近收藏的排在最前面
+     */
+    @GetMapping("/products")
+    public Result getFavoriteProducts(){
+        Long userId = UserContext.getUserId();
+        return Result.ok(favoriteService.getFavoriteProducts(userId));
+    }
+
+    /*
     *收藏商品
     *
      */

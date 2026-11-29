@@ -232,7 +232,7 @@ const API = (() => {
     title: m.title ?? '',
     content: m.content ?? '',
     read: !!m.read,
-    at: toMs(m.createdAt ?? m.at),
+    at: toMs(m.createdAt ?? m.createAt ?? m.created_at ?? m.at),
     linkType: m.linkType ?? '',
     linkTarget: m.linkTarget ?? '',
   });
@@ -244,16 +244,16 @@ const API = (() => {
     status: String(c.agentStatus ?? c.agent?.status ?? 'OFFLINE').toUpperCase(),
     avatar: c.agentAvatar ?? c.agent?.avatar ?? '',
     unread: num(c.unreadCount),
-    updatedAt: toMs(c.updatedAt ?? c.lastMessage?.createdAt),
+    updatedAt: toMs(c.updatedAt ?? c.lastAt ?? c.last_at ?? c.lastMessage?.createdAt ?? c.lastMessage?.createAt),
     lastMessage: typeof c.lastMessage === 'string' ? c.lastMessage : (c.lastMessage?.content ?? ''),
   });
   const mapSupportMessage = m => ({
     id: String(m.id ?? m.messageId ?? m.clientMessageId ?? ''),
     clientMessageId: m.clientMessageId ?? '',
-    senderType: String(m.senderType ?? m.sender ?? 'AGENT').toUpperCase(),
+    senderType: String(m.senderType ?? m.sender ?? m.role ?? 'AGENT').toUpperCase(),
     contentType: m.contentType ?? 'TEXT',
     content: m.content ?? '',
-    createdAt: toMs(m.createdAt ?? m.sentAt),
+    createdAt: toMs(m.createdAt ?? m.createAt ?? m.created_at ?? m.sentAt),
     status: String(m.status ?? 'SENT').toUpperCase(),
   });
 

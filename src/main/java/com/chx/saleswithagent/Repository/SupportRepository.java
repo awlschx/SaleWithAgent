@@ -2,6 +2,8 @@ package com.chx.saleswithagent.Repository;
 
 import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.Result.PageResult;
+import com.chx.saleswithagent.Result.SliceResult;
+import com.chx.saleswithagent.VO.MessageVO;
 import com.chx.saleswithagent.VO.SupportVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -10,6 +12,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -50,5 +53,36 @@ public class SupportRepository {
         );
         return PageResult.<SupportVO>of(svos,total,page,size);
 
+    }
+
+    public SliceResult<MessageVO> getMessages(int conversationId, int limit, Long cursor) {
+        StringBuilder sql = new StringBuilder("select id,role,content,created_at from agent_messages " +
+                "where conversation_id = :conversationId " );
+        MapSqlParameterSource p = new MapSqlParameterSource();
+        if(cursor!=null){
+            sql.append(" and id < :cursor ");
+            p.addValue("cursor", cursor);
+        }
+        sql.append("order by id desc " +
+                        "limit :limit ");
+
+        p.addValue("conversationId", conversationId);
+        p.addValue("limit", limit+1);
+        List<MessageVO> messages = namedJdbc.query(sql.toString(), p, (rs, i) -> {
+            MessageVO mvo = new MessageVO();
+            mvo.setId(rs.getInt("id"));
+            mvo.setRole(rs.getString("role"));
+            mvo.setContent(rs.getString("content"));
+            var v1 = rs.getTimestamp("created_at");
+            mvo.setCreatedAt(v1 == null ? null : v1.toLocalDateTime());
+            return mvo;
+        });
+        boolean hasMore = messages.size() > limit;
+        if(hasMore){
+            messages.removeLast();
+        }
+        Collections.reverse(messages);
+        Long nextCursor = (long) messages.getLast().getId();
+        return SliceResult.<MessageVO>of(messages,hasMore,nextCursor);
     }
 }

@@ -26,5 +26,9 @@ public class SupportController {
     *获取会话的具体消息
      */
     @GetMapping("/conversations/{conversationId}/messages")
-    public Result getMessages(@PathVariable int conversationId)
+    public Result getMessages(@PathVariable int conversationId,
+                              @RequestParam int limit,
+                              @RequestParam(required = false) Long cursor){
+        return Result.ok(supportService.getMessages(conversationId,limit,cursor));
+    }
 }
