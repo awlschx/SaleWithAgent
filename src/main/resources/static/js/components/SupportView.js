@@ -1,0 +1,520 @@
+/* 官方客服：独立会话页。真实接口不可用时，仅以明确标注的本地演示数据预览交互。 */
+const SupportDemo = (() => {
+  const now = Date.now();
+  const conversations = [
+    {
+      id: 'demo-official', name: '官方客服小拾', role: '综合咨询', status: 'ONLINE',
+      avatar: '', unread: 0, updatedAt: now - 1000 * 60 * 3,
+      lastMessage: '您好，请问有什么可以帮您？',
+    },
+    {
+      id: 'demo-order', name: '订单客服', role: '订单与配送', status: 'BUSY',
+      avatar: '', unread: 2, updatedAt: now - 1000 * 60 * 42,
+      lastMessage: '您可以直接描述订单或配送问题。',
+    },
+    {
+      id: 'demo-after-sale', name: '售后客服', role: '退换与售后', status: 'OFFLINE',
+      avatar: '', unread: 0, updatedAt: now - 1000 * 60 * 60 * 25,
+      lastMessage: '您的售后问题可以在这里继续咨询。',
+    },
+  ];
+  const messages = {
+    'demo-official': [
+      { id: 'demo-m1', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '您好，这里是拾光百货官方客服。请问有什么可以帮您？', createdAt: now - 1000 * 60 * 18, status: 'READ' },
+      { id: 'demo-m2', clientMessageId: '', senderType: 'USER', contentType: 'TEXT', content: '你好，我想了解订单相关的问题。', createdAt: now - 1000 * 60 * 16, status: 'READ' },
+      { id: 'demo-m3', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '可以的。您可以直接描述遇到的问题，我会为您整理处理思路。', createdAt: now - 1000 * 60 * 15, status: 'READ' },
+      { id: 'demo-m4', clientMessageId: '', senderType: 'USER', contentType: 'TEXT', content: '好的，谢谢你。', createdAt: now - 1000 * 60 * 5, status: 'READ' },
+      { id: 'demo-m5', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '不客气。您好，请问有什么可以帮您？', createdAt: now - 1000 * 60 * 3, status: 'READ' },
+    ],
+    'demo-order': [
+      { id: 'demo-o1', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '这里是官方订单客服，负责订单与配送相关咨询。', createdAt: now - 1000 * 60 * 48, status: 'READ' },
+      { id: 'demo-o2', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '您可以直接描述订单或配送问题。', createdAt: now - 1000 * 60 * 42, status: 'SENT' },
+    ],
+    'demo-after-sale': [
+      { id: 'demo-a1', clientMessageId: '', senderType: 'USER', contentType: 'TEXT', content: '我想咨询退换货流程。', createdAt: now - 1000 * 60 * 60 * 26, status: 'READ' },
+      { id: 'demo-a2', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '您的售后问题可以在这里继续咨询。', createdAt: now - 1000 * 60 * 60 * 25, status: 'READ' },
+    ],
+  };
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const wait = (value, delay = 240) => new Promise(resolve => setTimeout(() => resolve(clone(value)), delay));
+  const syncConversation = (id, message) => {
+    const conversation = conversations.find(item => item.id === id);
+    if (!conversation) return;
+    conversation.lastMessage = message.content;
+    conversation.updatedAt = message.createdAt;
+  };
+  return {
+    getSupportConversations(params = {}) {
+      const page = Math.max(1, Number(params.page) || 1);
+      const size = Math.max(1, Number(params.size) || 20);
+      const start = (page - 1) * size;
+      const rows = conversations.slice(start, start + size);
+      return wait({ items: rows, hasMore: start + size < conversations.length, total: conversations.length });
+    },
+    getSupportMessages(id) { return wait({ items: messages[id] || [], hasMore: false, nextCursor: null }); },
+    sendSupportMessage(id, payload) {
+      const message = {
+        id: 'demo-local-' + payload.clientMessageId,
+        clientMessageId: payload.clientMessageId,
+        senderType: 'USER', contentType: 'TEXT', content: payload.content,
+        createdAt: Date.now(), status: 'DEMO',
+      };
+      messages[id] = [...(messages[id] || []), message];
+      syncConversation(id, message);
+      return wait(message, 420);
+    },
+    markSupportConversationRead(id) {
+      const conversation = conversations.find(item => item.id === id);
+      if (conversation) conversation.unread = 0;
+      return wait({ success: true }, 80);
+    },
+  };
+})();
+
+Comps.SupportView = {
+  data() {
+    return {
+      conversations: [],
+      activeId: '',
+      messagesById: {},
+      loadedById: {},
+      drafts: {},
+      sendingById: {},
+      collapsed: false,
+      mobileListOpen: false,
+      loadingConversations: true,
+      conversationError: '',
+      conversationsPage: 1,
+      hasMoreConversations: false,
+      messagesLoading: false,
+      messagesError: '',
+      demo: false,
+      stickToBottom: true,
+      showLatest: false,
+      listRequest: 0,
+      messageRequest: 0,
+      previousTitle: '',
+      /* 历史消息分页：每个会话各自维护游标，互不干扰 */
+      olderCursor: {},
+      hasMoreById: {},
+      olderLoading: false,
+    };
+  },
+  computed: {
+    activeConversation() {
+      return this.conversations.find(item => item.id === this.activeId) || null;
+    },
+    messages() {
+      return this.messagesById[this.activeId] || [];
+    },
+    currentDraft: {
+      get() { return this.drafts[this.activeId] || ''; },
+      set(value) { if (this.activeId) this.drafts[this.activeId] = value; },
+    },
+    sending() { return !!this.sendingById[this.activeId]; },
+    canSend() {
+      return !!this.activeConversation && !this.sending && !this.messagesLoading
+        && !!this.currentDraft.trim() && this.currentDraft.length <= 500;
+    },
+  },
+  mounted() {
+    this.previousTitle = document.title;
+    document.title = '官方客服 - 拾光百货';
+    try { this.collapsed = localStorage.getItem('sg_support_sidebar') === 'collapsed'; } catch (e) {}
+    this.loadConversations();
+  },
+  beforeUnmount() {
+    this.listRequest += 1;
+    this.messageRequest += 1;
+    document.title = this.previousTitle || '拾光百货';
+  },
+  methods: {
+    canUseDemo(error) {
+      return !error || error.status == null || error.status === 404 || error.status === 405;
+    },
+    async loadConversations(reset = true) {
+      if (!reset && (this.loadingConversations || !this.hasMoreConversations)) return;
+      const requestId = ++this.listRequest;
+      if (reset) { this.conversationsPage = 1; this.conversations = []; }
+      this.loadingConversations = true;
+      this.conversationError = '';
+      try {
+        const params = { page: this.conversationsPage, size: 20 };
+        let res;
+        try {
+          res = await API.getSupportConversations(params);
+          this.demo = false;
+        } catch (error) {
+          if (!this.canUseDemo(error)) throw error;
+          this.demo = true;
+          res = await SupportDemo.getSupportConversations(params);
+        }
+        if (requestId !== this.listRequest) return;
+        const rows = res.items || [];
+        this.conversations = reset ? rows : this.mergeConversations(this.conversations, rows);
+        this.hasMoreConversations = !!res.hasMore && rows.length > 0;
+        const activeStillExists = this.conversations.some(item => item.id === this.activeId);
+        const nextId = activeStillExists ? this.activeId : (this.conversations[0]?.id || '');
+        this.activeId = nextId;
+        /* 首次进入才强制加载消息；追加分页时不打断当前会话 */
+        if (nextId && (reset || !this.loadedById[nextId])) await this.selectConversation(nextId, reset);
+        else if (!nextId) this.messagesError = '';
+      } catch (error) {
+        if (requestId !== this.listRequest) return;
+        this.conversationError = error.message || '官方客服会话加载失败，请稍后重试';
+        if (reset) { this.conversations = []; this.activeId = ''; this.hasMoreConversations = false; }
+      } finally {
+        if (requestId === this.listRequest) this.loadingConversations = false;
+      }
+    },
+    /* 会话按 id 去重：分页期间有新消息会改变排序，容易重复 */
+    mergeConversations(list, rows) {
+      const seen = new Set(list.map(item => item.id));
+      return [...list, ...rows.filter(item => !seen.has(item.id))];
+    },
+    /* 左栏滚到底自动加载下一页 */
+    onConversationsScroll(event) {
+      const el = event.target;
+      if (!el || !this.hasMoreConversations || this.loadingConversations) return;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 40) {
+        this.conversationsPage += 1;
+        this.loadConversations(false);
+      }
+    },
+    async selectConversation(id, force = false) {
+      if (!id) return;
+      const changed = this.activeId !== id;
+      this.activeId = id;
+      this.mobileListOpen = false;
+      this.showLatest = false;
+      this.stickToBottom = true;
+      if (changed) this.messagesError = '';
+      await this.loadMessages(id, force && !this.loadedById[id]);
+      this.$nextTick(() => this.resizeComposer());
+    },
+    async loadMessages(id, force = false) {
+      if (!id) return;
+      if (!force && this.loadedById[id]) {
+        /* 切回已缓存会话时，同时使上一个会话尚未完成的请求失效。 */
+        this.messageRequest += 1;
+        this.messagesLoading = false;
+        this.messagesError = '';
+        this.markRead(id);
+        this.$nextTick(() => this.scrollToLatest(false));
+        return;
+      }
+      const requestId = ++this.messageRequest;
+      this.messagesLoading = true;
+      this.messagesError = '';
+      try {
+        const service = this.demo ? SupportDemo : API;
+        const data = await service.getSupportMessages(id, { limit: 5 });
+        if (requestId !== this.messageRequest || this.activeId !== id) return;
+        this.messagesById[id] = data.items || [];
+        this.loadedById[id] = true;
+        /* 记下历史分页游标，供向上加载使用 */
+        this.olderCursor[id] = data.nextCursor || '';
+        this.hasMoreById[id] = !!data.hasMore;
+        this.stickToBottom = true;
+        this.$nextTick(() => this.scrollToLatest(false));
+        this.markRead(id);
+      } catch (error) {
+        if (requestId !== this.messageRequest || this.activeId !== id) return;
+        this.messagesError = error.message || '聊天记录加载失败，请稍后重试';
+      } finally {
+        if (requestId === this.messageRequest) this.messagesLoading = false;
+      }
+    },
+    async markRead(id) {
+      const conversation = this.conversations.find(item => item.id === id);
+      if (!conversation || !conversation.unread) return;
+      const rows = this.messagesById[id] || [];
+      const lastReadMessageId = rows[rows.length - 1]?.id || '';
+      try {
+        const service = this.demo ? SupportDemo : API;
+        await service.markSupportConversationRead(id, { lastReadMessageId });
+        conversation.unread = 0;
+      } catch (e) {
+        /* 已读回执失败不阻断聊天，下次进入会话时会再次尝试。 */
+      }
+    },
+    toggleSidebar() {
+      this.collapsed = !this.collapsed;
+      try { localStorage.setItem('sg_support_sidebar', this.collapsed ? 'collapsed' : 'expanded'); } catch (e) {}
+    },
+    async send() {
+      if (!this.canSend) return;
+      const conversationId = this.activeId;
+      const content = this.currentDraft.trim();
+      const clientMessageId = idempotencyKey();
+      const message = {
+        id: 'local-' + clientMessageId,
+        clientMessageId,
+        senderType: 'USER', contentType: 'TEXT', content,
+        createdAt: Date.now(), status: 'SENDING',
+      };
+      this.messagesById[conversationId] = [...(this.messagesById[conversationId] || []), message];
+      this.currentDraft = '';
+      this.stickToBottom = true;
+      this.showLatest = false;
+      this.$nextTick(() => {
+        this.resizeComposer();
+        this.scrollToLatest(true);
+      });
+      await this.dispatchMessage(conversationId, message);
+    },
+    async retry(message) {
+      if (this.sending || message.status !== 'FAILED') return;
+      this.stickToBottom = true;
+      await this.dispatchMessage(this.activeId, message);
+    },
+    async dispatchMessage(conversationId, message) {
+      this.sendingById[conversationId] = true;
+      message.status = 'SENDING';
+      const demoMode = this.demo;
+      try {
+        const service = demoMode ? SupportDemo : API;
+        const saved = await service.sendSupportMessage(conversationId, {
+          clientMessageId: message.clientMessageId,
+          contentType: 'TEXT',
+          content: message.content,
+        }, message.clientMessageId);
+        const rows = this.messagesById[conversationId] || [];
+        const index = rows.findIndex(item => item.clientMessageId === message.clientMessageId);
+        const nextMessage = { ...message, ...saved, status: demoMode ? 'DEMO' : (saved.status || 'SENT') };
+        if (index >= 0) rows.splice(index, 1, nextMessage);
+        const conversation = this.conversations.find(item => item.id === conversationId);
+        if (conversation) {
+          conversation.lastMessage = nextMessage.content;
+          conversation.updatedAt = nextMessage.createdAt;
+        }
+        if (this.activeId === conversationId && this.stickToBottom) {
+          this.$nextTick(() => this.scrollToLatest(true));
+        }
+      } catch (error) {
+        message.status = 'FAILED';
+        toast(error.message || '消息发送失败，请点击重试');
+      } finally {
+        this.sendingById[conversationId] = false;
+      }
+    },
+    onComposerKeydown(event) {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      this.send();
+    },
+    resizeComposer() {
+      const input = this.$refs.composer;
+      if (!input) return;
+      input.style.height = 'auto';
+      input.style.height = Math.min(input.scrollHeight, 112) + 'px';
+    },
+    onMessagesScroll() {
+      const element = this.$refs.chatScroll;
+      if (!element) return;
+      const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
+      this.stickToBottom = distance < 72;
+      this.showLatest = distance >= 160;
+      /* 滚到顶部附近自动加载更早的历史 */
+      if (element.scrollTop < 48 && this.hasMoreById[this.activeId] && !this.olderLoading) {
+        this.loadOlder();
+      }
+    },
+    /* 向上加载更早的消息，加载完把可视位置顶回去，避免内容跳动 */
+    async loadOlder() {
+      const id = this.activeId;
+      const cursor = this.olderCursor[id];
+      if (!id || !cursor || this.olderLoading || this.messagesLoading) return;
+      const element = this.$refs.chatScroll;
+      const beforeHeight = element ? element.scrollHeight : 0;
+      const beforeTop = element ? element.scrollTop : 0;
+      this.olderLoading = true;
+      try {
+        const service = this.demo ? SupportDemo : API;
+        const data = await service.getSupportMessages(id, { cursor, limit: 5 });
+        if (this.activeId !== id) return;
+        const rows = this.messagesById[id] || [];
+        const seen = new Set(rows.map(item => item.id));
+        const older = (data.items || []).filter(item => !seen.has(item.id));
+        this.messagesById[id] = [...older, ...rows];
+        this.olderCursor[id] = data.nextCursor || '';
+        this.hasMoreById[id] = !!data.hasMore;
+        this.$nextTick(() => {
+          if (!element) return;
+          element.scrollTop = element.scrollHeight - beforeHeight + beforeTop;
+        });
+      } catch (error) {
+        toast(error.message || '更早的消息加载失败');
+      } finally {
+        this.olderLoading = false;
+      }
+    },
+    scrollToLatest(smooth = true) {
+      const element = this.$refs.chatScroll;
+      if (!element) return;
+      const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      element.scrollTo({ top: element.scrollHeight, behavior: smooth && !reduceMotion ? 'smooth' : 'auto' });
+      this.stickToBottom = true;
+      this.showLatest = false;
+    },
+    refreshMessages() {
+      if (this.activeId && !this.messagesLoading) this.loadMessages(this.activeId, true);
+    },
+    isUser(message) { return String(message.senderType).toUpperCase() === 'USER'; },
+    agentInitial(name) { return (name || '官').trim().slice(0, 1); },
+    statusText(status) { return ({ ONLINE: '在线', BUSY: '忙碌', OFFLINE: '离线' })[status] || '离线'; },
+    messageStatus(message) {
+      return ({ SENDING: '发送中', FAILED: '发送失败', DEMO: '仅本地演示', READ: '已读', SENT: '已发送' })[message.status] || '已发送';
+    },
+    formatTime(timestamp) {
+      if (!timestamp) return '';
+      const date = new Date(timestamp);
+      return Number.isNaN(date.getTime()) ? '' : `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    },
+    /* 完整时间，放在 title 里，鼠标悬停能看到日期 */
+    formatFullTime(timestamp) {
+      if (!timestamp) return '';
+      const date = new Date(timestamp);
+      if (Number.isNaN(date.getTime())) return '';
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
+        + `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    },
+    formatListTime(timestamp) {
+      const date = new Date(timestamp);
+      if (!timestamp || Number.isNaN(date.getTime())) return '';
+      const today = new Date();
+      const sameDay = date.toDateString() === today.toDateString();
+      if (sameDay) return this.formatTime(timestamp);
+      return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    },
+    showDay(index) {
+      const current = this.messages[index];
+      if (!current || !current.createdAt) return false;      // 没有时间就不画日期分隔
+      if (index === 0) return true;
+      const previous = this.messages[index - 1];
+      if (!previous || !previous.createdAt) return true;
+      return new Date(current.createdAt).toDateString() !== new Date(previous.createdAt).toDateString();
+    },
+    /* 日期分隔线：显示这一段最早一条消息的 月-日 时:分 */
+    dayLabel(timestamp) {
+      if (!timestamp) return '';
+      const date = new Date(timestamp);
+      if (Number.isNaN(date.getTime())) return '';
+      return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
+        + `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    },
+  },
+  template: `<div class="w pg support-page">
+  <div class="crumb"><a @click="go('#/')">首页</a> / 帮助中心 / <span>官方客服</span></div>
+  <section class="support-shell" :class="{ collapsed, 'mobile-open': mobileListOpen }" aria-label="官方客服会话">
+    <button v-if="mobileListOpen" class="support-list-mask" aria-label="关闭客服列表" @click="mobileListOpen=false"></button>
+    <aside id="support-conversation-list" class="support-sidebar" aria-label="用户接触过的官方客服列表">
+      <div class="support-side-head">
+        <div class="support-side-title">
+          <span class="support-brand-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 13v-2a8 8 0 0 1 16 0v2"></path><path d="M4 13a2 2 0 0 1 2-2h1v6H6a2 2 0 0 1-2-2v-2ZM20 13a2 2 0 0 0-2-2h-1v6h1a2 2 0 0 0 2-2v-2ZM17 17c0 2-2 3-5 3"></path></svg></span>
+          <div class="support-side-heading"><h2>官方客服</h2><p>我的客服会话</p></div>
+        </div>
+        <button class="support-icon-btn support-collapse" type="button" :aria-expanded="!collapsed" :aria-label="collapsed ? '展开客服列表' : '收起客服列表'" :title="collapsed ? '展开客服列表' : '收起客服列表'" @click="toggleSidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m14 7-5 5 5 5"></path><path d="M20 4v16"></path></svg>
+        </button>
+      </div>
+
+      <div v-if="loadingConversations" class="support-list support-list-state" aria-label="正在加载客服列表">
+        <div v-for="i in 4" :key="i" class="support-conversation-skeleton"><i></i><span><b></b><b></b></span></div>
+      </div>
+      <div v-else-if="conversationError" class="support-list-state support-side-message">
+        <p>{{ conversationError }}</p><button type="button" @click="loadConversations">重新加载</button>
+      </div>
+      <div v-else-if="!conversations.length" class="support-list-state support-side-message">
+        <p>暂无官方客服会话</p><span>您接触过的客服会显示在这里</span>
+      </div>
+      <nav v-else class="support-list" aria-label="切换官方客服会话" @scroll="onConversationsScroll">
+        <button v-for="conversation in conversations" :key="conversation.id" type="button" class="support-conversation" :class="{ on: activeId===conversation.id }" :aria-current="activeId===conversation.id ? 'page' : undefined" :aria-label="collapsed ? conversation.name + '，' + conversation.role + (conversation.unread ? '，' + conversation.unread + ' 条未读消息' : '') : undefined" :title="collapsed ? conversation.name : ''" @click="selectConversation(conversation.id)">
+          <span class="support-avatar">
+            <span>{{ agentInitial(conversation.name) }}</span>
+            <i class="support-presence" :class="conversation.status"></i>
+            <b v-if="conversation.unread" :aria-label="conversation.unread + ' 条未读消息'">{{ conversation.unread > 99 ? '99+' : conversation.unread }}</b>
+          </span>
+          <span class="support-conversation-main">
+            <span class="support-conversation-top"><strong>{{ conversation.name }}</strong><time>{{ formatListTime(conversation.updatedAt) }}</time></span>
+            <span class="support-conversation-role">{{ conversation.role }} · 官方客服 Agent</span>
+            <span class="support-conversation-last">{{ conversation.lastMessage || '暂无聊天记录' }}</span>
+          </span>
+        </button>
+      </nav>
+      <div class="support-list-more" v-if="hasMoreConversations">{{ loadingConversations ? '正在加载更多会话…' : '向下滚动加载更多' }}</div>
+      <div class="support-list-more" v-else-if="conversations.length">没有更多会话了</div>
+      <div class="support-side-foot"><i></i><span>平台官方客服为您服务</span></div>
+    </aside>
+
+    <section class="support-chat" aria-label="官方客服对话区">
+      <header class="support-chat-head">
+        <button class="support-icon-btn support-mobile-list" type="button" aria-label="打开客服列表" aria-controls="support-conversation-list" :aria-expanded="mobileListOpen" @click="mobileListOpen=true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+        </button>
+        <template v-if="activeConversation">
+          <span class="support-avatar support-header-avatar"><span>{{ agentInitial(activeConversation.name) }}</span><i class="support-presence" :class="activeConversation.status"></i></span>
+          <div class="support-agent-heading">
+            <div><h2>{{ activeConversation.name }}</h2><span class="support-official-badge">官方客服</span><span v-if="demo" class="support-demo-badge">演示模式</span></div>
+            <p><i class="support-presence" :class="activeConversation.status"></i>{{ statusText(activeConversation.status) }}<span>·</span>{{ activeConversation.role }} Agent</p>
+          </div>
+        </template>
+        <div v-else class="support-agent-heading"><h2>官方客服</h2><p>选择左侧客服开始会话</p></div>
+        <button class="support-icon-btn support-refresh" type="button" title="刷新聊天记录" aria-label="刷新聊天记录" :disabled="!activeId || messagesLoading" @click="refreshMessages">
+          <svg :class="{ spinning: messagesLoading }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66"></path><path d="M20 4v7h-7"></path></svg>
+        </button>
+      </header>
+
+      <div v-if="demo" class="support-demo-banner" role="status">当前为前端演示模式，消息仅保留在本地页面，不会提交到服务端。</div>
+
+      <div class="support-chat-body">
+        <div ref="chatScroll" class="support-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="用户与官方客服的聊天记录" @scroll="onMessagesScroll">
+          <div v-if="messagesLoading" class="support-message-state"><span class="support-loader"></span><p>正在加载聊天记录…</p></div>
+          <div v-else-if="messagesError" class="support-message-state"><p>{{ messagesError }}</p><button type="button" @click="refreshMessages">重新加载</button></div>
+          <div v-else-if="!activeConversation" class="support-message-state support-empty-chat">
+            <span class="support-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.5 9.7 9.7 0 0 1-4-.9L3 21l1.8-4.4A8.3 8.3 0 0 1 3 11.5a8.4 8.4 0 0 1 9-8.5 8.4 8.4 0 0 1 9 8.5Z"></path></svg></span>
+            <h3>官方客服，为您解答</h3><p>从客服列表中选择一位官方客服，即可查看聊天记录并继续咨询。</p>
+          </div>
+          <div v-else-if="!messages.length" class="support-message-state support-empty-chat">
+            <h3>开始与官方客服对话</h3><p>输入您的问题，聊天记录会显示在这里。</p>
+          </div>
+          <template v-else>
+            <div v-if="olderLoading" class="support-history-note">正在加载更早的消息…</div>
+            <div v-else-if="hasMoreById[activeId]" class="support-history-note">向上滚动加载更早的消息</div>
+            <div v-else class="support-history-note">没有更早的消息了</div>
+            <template v-for="(message, index) in messages" :key="message.id || message.clientMessageId">
+              <div v-if="showDay(index)" class="support-day"><span>{{ dayLabel(message.createdAt) }}</span></div>
+              <div class="support-message" :class="{ mine: isUser(message) }">
+                <span v-if="!isUser(message)" class="support-avatar support-message-avatar"><span>{{ agentInitial(activeConversation.name) }}</span></span>
+                <div class="support-message-content">
+                  <div class="support-message-meta"><span>{{ isUser(message) ? '我' : activeConversation.name }}</span><time :title="formatFullTime(message.createdAt)">{{ formatTime(message.createdAt) }}</time></div>
+                  <div class="support-bubble">{{ message.content }}</div>
+                  <div v-if="isUser(message)" class="support-message-status" :class="message.status">
+                    <span>{{ messageStatus(message) }}</span><button v-if="message.status==='FAILED'" type="button" :disabled="sending" @click="retry(message)">重试</button>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </template>
+        </div>
+        <button v-if="showLatest" class="support-latest" type="button" @click="scrollToLatest(true)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>回到最新
+        </button>
+      </div>
+
+      <form class="support-composer" @submit.prevent="send">
+        <div class="support-input-wrap">
+          <textarea ref="composer" v-model="currentDraft" rows="1" maxlength="500" :disabled="!activeConversation || messagesLoading" :placeholder="activeConversation ? '请输入要咨询官方客服的问题…' : '请先选择官方客服会话'" aria-label="发送给官方客服的消息" @keydown="onComposerKeydown" @input="resizeComposer"></textarea>
+          <span v-if="currentDraft.length >= 400">{{ currentDraft.length }}/500</span>
+        </div>
+        <div class="support-composer-foot">
+          <span>Enter 发送 · Shift + Enter 换行</span>
+          <button class="support-send" type="submit" :disabled="!canSend">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z"></path><path d="M22 2 11 13"></path></svg>{{ sending ? '发送中' : '发送' }}
+          </button>
+        </div>
+      </form>
+    </section>
+  </section>
+</div>`,
+};
