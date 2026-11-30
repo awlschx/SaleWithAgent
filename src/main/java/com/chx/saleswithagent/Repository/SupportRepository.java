@@ -6,10 +6,15 @@ import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Result.SliceResult;
 import com.chx.saleswithagent.VO.MessageVO;
 import com.chx.saleswithagent.VO.SupportVO;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.tokenizer.TokenCountEstimator;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
@@ -20,6 +25,9 @@ import java.util.Objects;
 @Repository
 @Slf4j
 public class SupportRepository {
+
+    @Resource
+    private TokenCountEstimator tokenCountEstimator;
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
 
@@ -27,6 +35,20 @@ public class SupportRepository {
         this.jdbc = jdbc;
         this.namedJdbc = namedJdbc;
     }
+
+    /* 消息列与行映射：发送接口和列表接口共用，避免两处字段对不齐 */
+    private static final String MESSAGE_SQL =
+            "select id,role,content,created_at from agent_messages";
+
+    private static final RowMapper<MessageVO> MESSAGE_MAPPER = (rs, i) -> {
+        MessageVO mvo = new MessageVO();
+        mvo.setId(rs.getInt("id"));
+        mvo.setRole(rs.getString("role"));
+        mvo.setContent(rs.getString("content"));
+        var createdAt = rs.getTimestamp("created_at");
+        mvo.setCreatedAt(createdAt == null ? null : createdAt.toLocalDateTime());
+        return mvo;
+    };
 
     public PageResult<SupportVO> getConversations(int page, int size) {
         long userId = UserContext.getUserId();
@@ -69,15 +91,7 @@ public class SupportRepository {
 
         p.addValue("conversationId", conversationId);
         p.addValue("limit", limit+1);
-        List<MessageVO> messages = namedJdbc.query(sql.toString(), p, (rs, i) -> {
-            MessageVO mvo = new MessageVO();
-            mvo.setId(rs.getInt("id"));
-            mvo.setRole(rs.getString("role"));
-            mvo.setContent(rs.getString("content"));
-            var v1 = rs.getTimestamp("created_at");
-            mvo.setCreatedAt(v1 == null ? null : v1.toLocalDateTime());
-            return mvo;
-        });
+        List<MessageVO> messages = namedJdbc.query(sql.toString(), p, MESSAGE_MAPPER);
         boolean hasMore = messages.size() > limit;
         if(hasMore){
             messages.removeLast();
@@ -87,7 +101,56 @@ public class SupportRepository {
         return SliceResult.<MessageVO>of(messages,hasMore,nextCursor);
     }
 
-    public void sendMessage(int id, String message) {
+    /*
+    *把用户消息落库，返回落库后的消息（带真实 id 与时间，前端用它替换本地临时消息）
+     */
+    public MessageVO sendMessage(int conversationId, String message, String role) {
+        MessageVO vo = insertMessage(conversationId, role, message);
+        touchConversation(conversationId, message);
+        return vo;
+    }
 
+    /*
+    *把助手回复落库，返回落库后的消息
+     */
+    public MessageVO insertReply(int conversationId, String content, String role) {
+        MessageVO vo = insertMessage(conversationId, role, content);
+        touchConversation(conversationId, content);
+        return vo;
+    }
+
+    /*
+    *插入一条消息并查回完整行：insert 只返回影响行数，前端要的是 id 和时间
+     */
+    private MessageVO insertMessage(int conversationId, String role, String content) {
+        String sql = "insert into agent_messages (conversation_id,role,content,token_count) values " +
+                "(:conversationId,:role,:content,:tokenCount)";
+        MapSqlParameterSource p = new MapSqlParameterSource();
+        p.addValue("conversationId", conversationId);
+        p.addValue("role", role);
+        p.addValue("content", content);
+        p.addValue("tokenCount", tokenCountEstimator.estimate(content));
+
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        namedJdbc.update(sql, p, keyHolder);
+        long messageId = Objects.requireNonNull(keyHolder.getKey(), "消息落库失败").longValue();
+
+        return jdbc.queryForObject(MESSAGE_SQL + " where id = ?", MESSAGE_MAPPER, messageId);
+    }
+
+    /*
+    *更新会话摘要：最后一条消息、最后活跃时间、消息条数
+    *message_count 必须自增，不能写成 token 数
+     */
+    private void touchConversation(int conversationId, String lastMessage) {
+        long userId = UserContext.getUserId();
+        String sql = "update agent_conversations set last_message = :lastMessage," +
+                " last_at = now(), message_count = message_count + 1 " +
+                "where id = :id and user_id = :userId ";
+        MapSqlParameterSource p = new MapSqlParameterSource();
+        p.addValue("lastMessage", lastMessage);
+        p.addValue("id", conversationId);
+        p.addValue("userId", userId);
+        namedJdbc.update(sql, p);
     }
 }
