@@ -1,5 +1,6 @@
 package com.chx.saleswithagent.Repository;
 
+import com.chx.saleswithagent.Agent.Reply;
 import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Result.SliceResult;
@@ -84,5 +85,9 @@ public class SupportRepository {
         Collections.reverse(messages);
         Long nextCursor = (long) messages.getLast().getId();
         return SliceResult.<MessageVO>of(messages,hasMore,nextCursor);
+    }
+
+    public void sendMessage(int id, String message) {
+
     }
 }

@@ -31,4 +31,11 @@ public class SupportController {
                               @RequestParam(required = false) Long cursor){
         return Result.ok(supportService.getMessages(conversationId,limit,cursor));
     }
+    /*
+    *发送消息
+     */
+    @PostMapping("/conversations/{id}/messages")
+    public Result sendMessage(@PathVariable int id, @RequestBody String message){
+        return Result.ok(supportService.sendMessage(id,message));
+    }
 }

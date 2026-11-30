@@ -9,5 +9,5 @@ import java.text.DecimalFormat;
 public class Candidate {
     private long productId;
     private BigDecimal score;
-    private String source;
+    private String source;//来源：sql，向量，相似度
 }

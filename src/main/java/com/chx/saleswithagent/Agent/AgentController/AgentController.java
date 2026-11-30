@@ -1,4 +1,4 @@
-package com.chx.saleswithagent.Controller;
+package com.chx.saleswithagent.Agent.AgentController;
 
 import com.chx.saleswithagent.Result.Result;
 import com.chx.saleswithagent.Service.AgentService;
