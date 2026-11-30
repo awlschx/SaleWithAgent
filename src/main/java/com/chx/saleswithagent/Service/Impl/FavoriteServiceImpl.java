@@ -22,6 +22,11 @@ public class FavoriteServiceImpl implements FavoriteService {
     }
 
     @Override
+    public List<ProductsVO> getFavoriteProducts(Long userId) {
+        return favouriteRepository.getFavoriteProducts(userId);
+    }
+
+    @Override
     public ToggleFavoriteVO toggleFavorite(Long userId, Long productId) {
         log.info("toggleFavourite");
         ToggleFavoriteVO result = new ToggleFavoriteVO();

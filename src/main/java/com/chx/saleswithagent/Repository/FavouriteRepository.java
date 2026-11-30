@@ -6,6 +6,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.List;
 
 @Repository
@@ -19,20 +21,36 @@ public class FavouriteRepository {
 
     public List<ProductsVO> getFavorite(Long userId) {
         //从favourite表里面取出所有行
-        String sql = "SELECT id,name,category,price,original_price,sales,stock FROM products " +
+        String sql = "SELECT id,name,category,price,original_price,sales,stock,avatar FROM products " +
                 " WHERE id in (SELECT product_id FROM favorites WHERE user_id = ?)";
-        return jdbc.query(sql,
-                (rs,i) -> {
-            ProductsVO productsVO = new ProductsVO();
-            productsVO.setId(rs.getInt("id"));
-            productsVO.setName(rs.getString("name"));
-            productsVO.setCategory(rs.getString("category"));
-            productsVO.setPrice(rs.getBigDecimal("price"));
-            productsVO.setOriginalPrice(rs.getBigDecimal("original_price"));
-            productsVO.setSales(rs.getInt("sales"));
-            productsVO.setStock(rs.getInt("stock"));
-            return productsVO;
-                }, userId);
+        return jdbc.query(sql, (rs, i) -> toProductsVO(rs), userId);
+    }
+
+    /*
+    *收藏夹里的商品详情
+    *用 JOIN 而不是 IN 子查询，并按收藏记录的 id 倒序：最近收藏的排在最前面
+     */
+    public List<ProductsVO> getFavoriteProducts(Long userId) {
+        String sql = "SELECT p.id,p.name,p.category,p.price,p.original_price,p.sales,p.stock,p.avatar " +
+                "FROM favorites f JOIN products p ON p.id = f.product_id " +
+                "WHERE f.user_id = ? ORDER BY f.id DESC";
+        return jdbc.query(sql, (rs, i) -> toProductsVO(rs), userId);
+    }
+
+    /*
+    *商品行映射：两个查询共用，避免字段对不齐
+     */
+    private ProductsVO toProductsVO(ResultSet rs) throws SQLException {
+        ProductsVO productsVO = new ProductsVO();
+        productsVO.setId(rs.getInt("id"));
+        productsVO.setName(rs.getString("name"));
+        productsVO.setCategory(rs.getString("category"));
+        productsVO.setPrice(rs.getBigDecimal("price"));
+        productsVO.setOriginalPrice(rs.getBigDecimal("original_price"));
+        productsVO.setSales(rs.getInt("sales"));
+        productsVO.setStock(rs.getInt("stock"));
+        productsVO.setAvatar(rs.getString("avatar"));
+        return productsVO;
     }
 
     public Boolean toggleFavorite(Long userId, Long productId) {
