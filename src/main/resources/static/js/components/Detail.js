@@ -1,7 +1,7 @@
 /* 商品详情：商品、规格、库存和评价只展示服务端数据。 */
 Comps.Detail = {
   data: () => ({
-    vi: 0, sel: '', qty: 1, tab: 'info', detail: null, loading: false, loadError: '',
+    vi: 0, sel: '', qty: 1, tab: 'info', detail: null, loading: false, loadError: '', zoom: false,
     /* 评价：列表按页取，统计只取一次；loaded 用来避免每次切 tab 都重新请求 */
     rv: { items: [], total: 0, page: 1, size: 5, loading: false, error: '', loaded: false },
     rvSeq: 0,
@@ -15,6 +15,21 @@ Comps.Detail = {
   computed: {
     p() { return this.detail || byId(Store.route.id); },
     opts() { return this.p?.specs || []; },
+    hasImg() { return !!this.p?.img; },
+    isFav() { return Store.favs.some(id => String(id) === String(this.p?.id)); },
+    lowStock() { const s = this.p?.stock; return s != null && s > 0 && s <= 10; },
+    save() { const p = this.p; return p && p.o != null && p.o > p.p ? Math.round((p.o - p.p) * 100) / 100 : null; },
+    /* 相关推荐：同品类优先，其余补齐；只读已加载的目录，不新增接口。
+       PRODUCTS 是普通数组，须显式依赖响应式的 catalogView 才能在目录加载完成后重算。 */
+    related() {
+      const cur = this.p;
+      if (!cur) return [];
+      void Store.catalogView;
+      const pool = PRODUCTS.filter(x => String(x.id) !== String(cur.id) && x.n !== cur.n);
+      const ordered = [...pool.filter(x => x.c === cur.c), ...pool.filter(x => x.c !== cur.c)];
+      const seen = new Set();
+      return ordered.filter(x => !seen.has(x.n) && seen.add(x.n)).slice(0, 4);
+    },
     /* 星级分布：后端给 { "5": 21, "4": 10 ... }，这里补齐没有的星级和百分比 */
     distRows() {
       const dist = this.sum?.dist || {};
@@ -26,10 +41,18 @@ Comps.Detail = {
     },
   },
   watch: {
-    'S.route.id': { immediate: true, handler() { this.load(); this.resetReviews(); } },
+    'S.route.id': {
+      immediate: true,
+      handler() {
+        this.load();
+        this.resetReviews();
+        this.loadSummary();
+        if (!PRODUCTS.length && !Store.catalogLoading) Catalog.load();
+      },
+    },
     p(p) { this.vi = 0; this.qty = 1; this.sel = p?.specs?.[0] || ''; },
     /* 评价按需加载：第一次切到这个 tab 才发请求 */
-    tab(t) { if (t === 'rv' && !this.rv.loaded) { this.loadSummary(); this.loadReviews(); } },
+    tab(t) { if (t === 'rv' && !this.rv.loaded) { if (!this.sum) this.loadSummary(); this.loadReviews(); } },
   },
   methods: {
     async load() {
@@ -48,12 +71,22 @@ Comps.Detail = {
         this.loading = false;
       }
     },
+    money(v) { const n = Math.round(Number(v) * 100) / 100; return Number.isInteger(n) ? String(n) : n.toFixed(2); },
     add() { return Cart.add(this.p.id, this.qty, this.sel); },
     buy() {
       if (!Auth.require()) return;
       Store.co = { items: [{ id: this.p.id, spec: this.sel || '默认', qty: this.qty, n: this.p.n }], fromCart: false, key: idempotencyKey(), submitting: false };
     },
     fav() { return Fav.toggle(this.p.id); },
+    goReviews() {
+      this.tab = 'rv';
+      this.$nextTick(() => this.$refs.tabs?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    },
+    openZoom() {
+      if (!this.hasImg) return;
+      this.zoom = true;
+      this.$nextTick(() => this.$refs.zoomClose?.focus());
+    },
     /* 评价列表：append=true 表示「加载更多」，其余都是重新取第一页 */
     async loadReviews(append = false) {
       if (append && this.rv.loading) return;
@@ -125,52 +158,126 @@ Comps.Detail = {
       return parts.join(' · ');
     },
   },
-  template: `<div class="w pg"><div class="box" v-if="p">
-  <div class="crumb"><a @click="go('#/')">首页</a> / <a @click="S.cat=p.c;go('#/')">{{ p.c }}</a> / {{ p.n }}</div>
-  <div class="dtop">
-    <div class="gal"><thumb :p="p" :v="vi"></thumb><div class="gth"><thumb v-for="i in 4" :key="i" :p="p" :v="i-1" :class="{on:vi===i-1}" @click="vi=i-1"></thumb></div></div>
-    <div class="dr"><h2>{{ p.n }}</h2>
-      <div class="rt">已售 {{ sold(p.s) }}<span v-if="p.stock!=null"> · 库存 {{ p.stock }}</span></div>
-      <div class="pb">价格 <b>¥{{ p.p }}</b><s v-if="p.o!=null">¥{{ p.o }}</s></div>
-      <div class="row"><span>规格</span><div class="opts"><button v-for="o in opts" :key="o" :class="{on:sel===o}" @click="sel=o">{{ o }}</button><span v-if="!opts.length" style="color:var(--mu)">等待后端提供商品规格</span></div></div>
-      <div class="row"><span>数量</span><div class="stp"><button :disabled="qty<=1" @click="qty--">-</button><span>{{ qty }}</span><button :disabled="p.stock!=null&&qty>=p.stock" @click="qty++">+</button></div></div>
-      <div class="btns"><button class="b1" :disabled="p.stock===0||S.pending.cart" @click="add">加入购物车</button><button class="b2" :disabled="p.stock===0" @click="buy">立即购买</button><button class="b1" style="flex:0 0 90px" :disabled="S.pending.favorite" @click="fav">{{ S.favs.some(id=>String(id)===String(p.id)) ? '已收藏' : '收藏' }}</button></div>
+  template: `<div class="w pg pdp"><template v-if="p">
+  <nav class="crumb" aria-label="面包屑"><a @click="go('#/')">首页</a><span class="sep">/</span><a @click="S.cat=p.c;go('#/')">{{ p.c }}</a><span class="sep">/</span><span class="cur" aria-current="page">{{ p.n }}</span></nav>
+  <div class="pdp-top">
+    <div class="pdp-gal">
+      <div class="pdp-thumbs" v-if="!hasImg" role="group" aria-label="切换商品示意图">
+        <button v-for="i in 4" :key="i" class="pdp-thumb" :class="{on:vi===i-1}" :aria-pressed="vi===i-1" :aria-label="'查看示意图 '+i" @click="vi=i-1"><thumb :p="p" :v="i-1"></thumb></button>
+      </div>
+      <figure class="pdp-main" :class="{zoomable:hasImg}" :role="hasImg ? 'button' : null" :tabindex="hasImg ? 0 : null" :aria-label="hasImg ? '放大查看商品图片' : null" @click="hasImg && openZoom()" @keyup.enter="hasImg && openZoom()">
+        <div class="pdp-badges">
+          <span class="pdp-badge">{{ p.c }}</span>
+          <span class="pdp-badge warn" v-if="p.stock===0">已售罄</span>
+          <span class="pdp-badge warn" v-else-if="lowStock">仅剩 {{ p.stock }} 件</span>
+          <span class="pdp-badge blue" v-if="p.freeShipping">包邮</span>
+          <span class="pdp-badge blue" v-if="p.nextDay">次日达</span>
+        </div>
+        <transition name="pdp-fade" mode="out-in"><thumb :key="hasImg ? 'photo' : vi" :p="p" :v="hasImg ? 0 : vi"></thumb></transition>
+        <figcaption class="pdp-figcap" v-if="!hasImg">示意图 · 非实物照片</figcaption>
+        <span class="pdp-zoom-hint" v-if="hasImg" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6" stroke-linecap="round"/></svg>点击放大</span>
+      </figure>
+    </div>
+    <div class="pdp-info">
+      <button class="pdp-rating" v-if="sum" @click="goReviews" :aria-label="'平均 '+sum.avg.toFixed(1)+' 星，共 '+sum.total+' 条评价，点击查看'">
+        <span class="pdp-stars" aria-hidden="true">{{ stars(Math.round(sum.avg)) }}</span>
+        <b>{{ sum.avg.toFixed(1) }}</b>
+        <span class="n">{{ sum.total ? sum.total + ' 条评价' : '暂无评价' }}</span>
+        <span class="go">查看评价 ›</span>
+      </button>
+      <h1 class="pdp-title">{{ p.n }}</h1>
+      <div class="pdp-meta">已售 {{ sold(p.s) }}<span v-if="p.stock!=null"> · 库存 {{ p.stock }} 件</span><span> · 编号 {{ p.id }}</span></div>
+      <div class="pdp-price">
+        <span class="now"><small>¥</small>{{ money(p.p) }}</span>
+        <s class="was" v-if="p.o!=null">¥{{ money(p.o) }}</s>
+        <span class="save" v-if="save!=null">省 ¥{{ money(save) }}</span>
+      </div>
+      <div class="pdp-sec">
+        <div class="pdp-sec-head"><span>规格</span><b>{{ sel || '待选择' }}</b></div>
+        <div class="pdp-specs" v-if="opts.length" role="group" aria-label="选择规格">
+          <button v-for="o in opts" :key="o" class="pdp-spec" :class="{on:sel===o}" :aria-pressed="sel===o" @click="sel=o"><span class="name">{{ o }}</span><span class="check" aria-hidden="true">✓</span></button>
+        </div>
+        <p class="pdp-hint" v-else>等待后端提供商品规格</p>
+      </div>
+      <div class="pdp-sec">
+        <div class="pdp-sec-head"><span>数量</span><b v-if="p.stock!=null">库存 {{ p.stock }} 件</b></div>
+        <div class="pdp-stp"><button :disabled="qty<=1" aria-label="减少数量" @click="qty--">−</button><span aria-live="polite">{{ qty }}</span><button :disabled="p.stock!=null&&qty>=p.stock" aria-label="增加数量" @click="qty++">+</button></div>
+      </div>
+      <div class="pdp-actions">
+        <button class="pdp-add" :disabled="p.stock===0||S.pending.cart" @click="add">{{ S.pending.cart ? '正在加入…' : '加入购物车 · ¥'+money(p.p*qty) }}</button>
+        <button class="pdp-buy" :disabled="p.stock===0" @click="buy">立即购买</button>
+        <button class="pdp-fav" :class="{on:isFav}" :disabled="S.pending.favorite" :aria-pressed="isFav" :aria-label="isFav ? '取消收藏' : '收藏'" @click="fav"><svg width="19" height="19" viewBox="0 0 24 24" :fill="isFav ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 20.5s-7.5-4.7-9.3-9.2C1.4 8 3.2 4.9 6.4 4.9c2 0 3.6 1.1 4.6 2.7 1-1.6 2.6-2.7 4.6-2.7 3.2 0 5 3.1 3.7 6.4-1.8 4.5-9.3 9.2-9.3 9.2z" stroke-linejoin="round"/></svg></button>
+      </div>
+      <div class="pdp-services">
+        <div class="pdp-service"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M21 8.5v7a2 2 0 0 1-1 1.73l-6 3.5a2 2 0 0 1-2 0l-6-3.5A2 2 0 0 1 5 15.5v-7a2 2 0 0 1 1-1.73l6-3.5a2 2 0 0 1 2 0l6 3.5a2 2 0 0 1 1 1.73z" stroke-linejoin="round"/><path d="M5.3 7.3 12 11.2l6.7-3.9M12 22V11.2"/></svg><div><b>库存与发货</b><span>{{ p.stock!=null ? (p.stock>0 ? '现货 '+p.stock+' 件，下单后按演示流程发货' : '暂时缺货，补货后可下单') : '库存信息以结算页为准' }}</span></div></div>
+        <div class="pdp-service"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5" stroke-linecap="round"/></svg><div><b>演示站点</b><span>商品、评价与订单为模拟数据，不产生真实交易</span></div></div>
+      </div>
     </div>
   </div>
-  <div class="tabs" style="margin-top:24px"><a :class="{on:tab==='info'}" @click="tab='info'">商品详情</a><a :class="{on:tab==='rv'}" @click="tab='rv'">用户评价</a></div>
-  <div v-if="tab==='info'">
-    <div class="spec"><div>品类</div><div>{{ p.c }}</div><div v-if="p.stock!=null">库存</div><div v-if="p.stock!=null">{{ p.stock }}</div></div>
-    <div class="imgs"><thumb v-for="i in 4" :key="i" :p="p" :v="i-1"></thumb></div>
+  <section class="pdp-panel">
+    <div class="pdp-tabs" ref="tabs" role="tablist" aria-label="商品详情与用户评价">
+      <button role="tab" id="pdp-tab-info" :aria-selected="tab==='info'" :class="{on:tab==='info'}" @click="tab='info'">商品详情</button>
+      <button role="tab" id="pdp-tab-rv" :aria-selected="tab==='rv'" :class="{on:tab==='rv'}" @click="tab='rv'">用户评价<template v-if="sum&&sum.total"> · {{ sum.total }}</template></button>
+    </div>
+    <div class="pdp-body" v-if="tab==='info'" role="tabpanel" aria-labelledby="pdp-tab-info">
+      <h3 class="pdp-h">商品参数</h3>
+      <dl class="pdp-params">
+        <div><dt>品类</dt><dd>{{ p.c }}</dd></div>
+        <div><dt>商品编号</dt><dd>{{ p.id }}</dd></div>
+        <div><dt>已售</dt><dd>{{ sold(p.s) }}</dd></div>
+        <div v-if="p.stock!=null"><dt>库存</dt><dd>{{ p.stock }} 件</dd></div>
+        <div v-if="opts.length"><dt>可选规格</dt><dd>{{ opts.join(' / ') }}</dd></div>
+      </dl>
+      <h3 class="pdp-h">商品展示</h3>
+      <div class="pdp-views" :class="{single:hasImg}">
+        <figure v-for="i in (hasImg ? 1 : 4)" :key="i"><thumb :p="p" :v="i-1"></thumb><figcaption v-if="!hasImg">示意图 {{ i }} · 非实物照片</figcaption></figure>
+      </div>
+      <div class="pdp-note"><b>购买须知（演示）</b><p>本站为前端演示项目，商品、价格、库存与评价均来自演示数据，不产生真实交易、支付与物流，配送时效与售后承诺未在演示中提供。</p></div>
+    </div>
+    <div class="pdp-body" v-else role="tabpanel" aria-labelledby="pdp-tab-rv">
+      <div class="pdp-sum" v-if="sum">
+        <div class="score"><b>{{ sum.avg.toFixed(1) }}</b><div><div class="pdp-stars">{{ stars(Math.round(sum.avg)) }}</div><span>共 {{ sum.total }} 条评价</span></div></div>
+        <div class="pdp-dist" v-if="sum.total">
+          <div class="pdp-bar" v-for="d in distRows" :key="d.star"><span>{{ d.star }}星</span><i><em :style="{width:d.pct+'%'}"></em></i><span>{{ d.n }}</span></div>
+        </div>
+      </div>
+      <div class="pdp-empty" v-else-if="sumLoading">正在加载评价统计…</div>
+      <div class="pdp-chips" v-if="rv.loaded" role="group" aria-label="按星级筛选评价">
+        <button v-for="f in rvFilters" :key="f.k" :class="{on:rFilter===f.k}" :aria-pressed="rFilter===f.k" @click="setFilter(f.k)">{{ f.n }}</button>
+      </div>
+      <article class="pdp-rv" v-for="r in rv.items" :key="r.id">
+        <div class="pdp-av"><img v-if="r.av" :src="r.av" alt=""><template v-else>{{ (r.u || '匿').slice(0, 1) }}</template></div>
+        <div class="main">
+          <div class="top"><span class="who">{{ r.u }}</span><span class="pdp-stars">{{ stars(r.star) }}</span></div>
+          <small class="meta">{{ meta(r) }}</small>
+          <p class="tx">{{ r.c }}</p>
+          <div class="imgs" v-if="r.imgs.length"><img v-for="(im,ix) in r.imgs" :key="ix" :src="im" alt="评价图片"></div>
+          <button class="pdp-up" :class="{on:r.upped}" :aria-pressed="r.upped" @click="useful(r)">有用 {{ r.up }}</button>
+        </div>
+      </article>
+      <div class="pdp-empty" v-if="rv.loading && !rv.items.length">正在加载评价…</div>
+      <div class="pdp-empty" v-else-if="rv.error">{{ rv.error }} <a @click="loadReviews()">重新加载</a></div>
+      <div class="pdp-empty" v-else-if="rv.loaded && !rv.items.length">还没有评价，买过的用户可以说说体验。</div>
+      <button class="pdp-more" v-if="rv.items.length && rv.items.length < rv.total" :disabled="rv.loading" @click="loadReviews(true)">{{ rv.loading ? '加载中…' : '加载更多评价' }}</button>
+    </div>
+  </section>
+  <section class="pdp-rel" v-if="related.length">
+    <div class="head"><h3>相关推荐</h3><small>同品类优先 · 演示商品</small></div>
+    <div class="grid">
+      <article v-for="r in related" :key="r.id" class="pdp-rel-card" tabindex="0" role="link" :aria-label="'查看 '+r.n" @click="go('#/item/'+r.id)" @keyup.enter="go('#/item/'+r.id)">
+        <thumb :p="r"></thumb>
+        <div class="name">{{ r.n }}</div>
+        <div class="price"><small>¥</small>{{ money(r.p) }}<s v-if="r.o!=null">¥{{ money(r.o) }}</s><span>已售 {{ sold(r.s) }}</span></div>
+      </article>
+    </div>
+  </section>
+  <div class="mask pdp-zoom-mask" v-if="zoom" role="dialog" aria-modal="true" aria-label="商品图片放大查看" tabindex="-1" @click.self="zoom=false" @keydown.esc="zoom=false">
+    <div class="pdp-zoom-panel">
+      <button class="pdp-zoom-close" ref="zoomClose" aria-label="关闭放大查看" @click="zoom=false">×</button>
+      <img :src="p.img" :alt="p.n">
+      <div class="pdp-zoom-cap">{{ p.n }}<span>演示商品图片</span></div>
+    </div>
   </div>
-  <div v-else>
-    <div class="sum" v-if="sum">
-      <b>{{ sum.avg.toFixed(1) }}</b>
-      <div>
-        <div class="star" style="font-size:15px">{{ stars(Math.round(sum.avg)) }}</div>
-        <div class="sp" style="margin-top:3px">共 {{ sum.total }} 条评价</div>
-      </div>
-      <div class="rvdist" v-if="sum.total">
-        <div class="rvbar" v-for="d in distRows" :key="d.star"><span>{{ d.star }}星</span><i><em :style="{width:d.pct+'%'}"></em></i><span>{{ d.n }}</span></div>
-      </div>
-    </div>
-    <div class="empty" v-else-if="sumLoading">正在加载评价统计…</div>
-
-    <div class="chips" v-if="rv.loaded"><a v-for="f in rvFilters" :key="f.k" :class="{on:rFilter===f.k}" @click="setFilter(f.k)">{{ f.n }}</a></div>
-
-    <div class="rv" v-for="r in rv.items" :key="r.id">
-      <div class="av">{{ (r.u || '匿').slice(0, 1) }}</div>
-      <div>
-        <div><span class="who">{{ r.u }}</span> <span class="star">{{ stars(r.star) }}</span></div>
-        <small>{{ meta(r) }}</small>
-        <div class="tx">{{ r.c }}</div>
-        <a class="up" :class="{on:r.upped}" @click="useful(r)">有用 {{ r.up }}</a>
-      </div>
-    </div>
-
-    <div class="empty" v-if="rv.loading && !rv.items.length">正在加载评价…</div>
-    <div class="empty" v-else-if="rv.error">{{ rv.error }} <a @click="loadReviews()">重新加载</a></div>
-    <div class="empty" v-else-if="rv.loaded && !rv.items.length">还没有评价，买过的用户可以说说体验。</div>
-    <button class="more" v-if="rv.items.length && rv.items.length < rv.total" :disabled="rv.loading" @click="loadReviews(true)">{{ rv.loading ? '加载中…' : '加载更多评价' }}</button>
-  </div></div>
+  </template>
   <div class="box" v-else><div class="empty">{{ loading ? '正在加载商品…' : (loadError || '商品不存在') }} <a @click="go('#/')">返回首页</a></div></div></div>`,
 };
