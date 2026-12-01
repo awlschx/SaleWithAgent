@@ -1,64 +1,106 @@
 package com.chx.saleswithagent.Agent.AgentService;
 
-
-import com.chx.saleswithagent.Agent.HProductsRetriever;
+import com.chx.saleswithagent.Agent.ProductsRetriever;
 import com.chx.saleswithagent.DTO.Candidate;
 import com.chx.saleswithagent.DTO.Slot;
-import com.chx.saleswithagent.Result.PageResult;
-import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
+/*
+*导购检索编排：召回 -> 按排名取前几条 -> 批量回表 -> 拼成模型能读的文本
+*
+*为什么在这里拼文本而不是直接返回对象：
+*模型读"一行一个商品"比读 JSON 数组省 token，也更不容易看串
+ */
 @Service
 @Slf4j
 public class ProductSearchService {
 
-    @Resource
-    private HProductsRetriever hProductsRetriever;
-
-    private final NamedParameterJdbcTemplate namedJdbc;
-    private final JdbcTemplate jdbc;
-
+    /* 召回条数：给截断和后续融合留余量 */
     private static final int RECALL_TOP_K = 20;
-    private static final int DISPLAY_LIMIT = 5;
-    private static final int MAX_DISPLAY = 10;
 
-    public ProductSearchService(NamedParameterJdbcTemplate namedJdbc, JdbcTemplate jdbc) {
+    /* 真正塞给模型的条数：再多会挤占上下文 */
+    private static final int DISPLAY_LIMIT = 5;
+
+    private final ProductsRetriever productsRetriever;
+    private final NamedParameterJdbcTemplate namedJdbc;
+
+    public ProductSearchService(ProductsRetriever productsRetriever, NamedParameterJdbcTemplate namedJdbc) {
+        this.productsRetriever = productsRetriever;
         this.namedJdbc = namedJdbc;
-        this.jdbc = jdbc;
     }
 
-    public record test(long id, String name, BigDecimal price,int sales){}
-    public String doSearch(String query, Slot slot){
-        List<Candidate> candidates = hProductsRetriever.productsRetriever(query, slot, RECALL_TOP_K);
-        candidates.sort(Comparator.comparing(Candidate::getScore).reversed());
-        candidates = candidates.subList(0, Math.min(DISPLAY_LIMIT, MAX_DISPLAY));
-
-        //test
-        List<Long> ids = new ArrayList<>();
-        for(Candidate c : candidates){
-            ids.add(c.getProductId());
+    /* 回表用的一行：只放模型需要的字段 */
+    public record ProductRow(long id, String name, BigDecimal price, int stock) {
+        String toLine() {
+            return id + "｜" + name + "｜" + price + "元｜库存" + stock;
         }
-        String sql = "select id,name,price,sales from products where id in (:ids) ";
+    }
+
+    public String doSearch(String query, Slot slot) {
+        try {
+            List<Candidate> candidates = productsRetriever.productsRetriever(query, slot, RECALL_TOP_K);
+            if (candidates.isEmpty()) {
+                return "没有找到符合条件的商品";
+            }
+
+            /* 按检索排名取前 N 个 id，再一次性回表，避免 N 次查询 */
+            List<Long> ids = candidates.stream()
+                    .map(Candidate::getProductId)
+                    .limit(DISPLAY_LIMIT)
+                    .collect(Collectors.toList());
+
+            Map<Long, ProductRow> byId = loadByIds(ids);
+            /* IN 查询不保证顺序，按检索排名重排 */
+            List<ProductRow> rows = ids.stream()
+                    .map(byId::get)
+                    .filter(Objects::nonNull)
+                    .toList();
+
+            if (rows.isEmpty()) {
+                return "没有找到符合条件的商品";
+            }
+
+            String text = rows.stream().map(ProductRow::toLine).collect(Collectors.joining("\n"));
+            if (candidates.size() > rows.size()) {
+                return text + "\n（仅列出前 " + rows.size() + " 个，共召回 " + candidates.size() + " 个）";
+            }
+            return text;
+        } catch (Exception e) {
+            /* 检索失败不抛给模型：返回一句人话，让它转述给用户 */
+            log.error("商品检索失败 query={} slot={}", query, slot, e);
+            return "商品检索暂时不可用，请稍后再试";
+        }
+    }
+
+    private Map<Long, ProductRow> loadByIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        String sql = "select id, name, price, stock from products "
+                + "where stock > 0 and id in (:ids)";
         MapSqlParameterSource p = new MapSqlParameterSource();
         p.addValue("ids", ids);
-        log.info("id {}",ids);
-        List<test> query1 = namedJdbc.query(sql,p,(rs,i)->new test(
-                    rs.getLong("id"),
-                    rs.getString("name"),
-                    rs.getBigDecimal("price"),
-                    rs.getInt("sales")
-            )
-        );
-        log.info("query1={}", query1);
-        return query1.toString();
+
+        List<ProductRow> rows = namedJdbc.query(sql, p, (rs, i) -> new ProductRow(
+                rs.getLong("id"),
+                rs.getString("name"),
+                rs.getBigDecimal("price"),
+                rs.getInt("stock")));
+
+        Map<Long, ProductRow> byId = new HashMap<>(Math.max(8, rows.size() * 2));
+        for (ProductRow row : rows) {
+            byId.put(row.id(), row);
+        }
+        return byId;
     }
 }

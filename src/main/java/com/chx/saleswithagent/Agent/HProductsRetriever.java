@@ -2,12 +2,8 @@ package com.chx.saleswithagent.Agent;
 
 import com.chx.saleswithagent.DTO.Candidate;
 import com.chx.saleswithagent.DTO.Slot;
-
-import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.context.annotation.EnableAspectJAutoProxy;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -16,98 +12,113 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 
+/*
+*导购检索的默认实现：SQL 过滤召回
+*
+*约定：
+*1. 只用 products 真实存在的列（id / name / category / price / stock）
+*2. 排序列只能来自白名单，参数化列名在 MySQL 里会被当成常量，等于没排序
+*3. 候选按顺序给出确定性分数，不用随机分
+*
+*向量通道（待实现，扩展位已留好）：
+*计划 query 向量化 -> 在 prefilter 候选集内算余弦 -> 与 SQL 名次分融合
+*EmbeddingModel 已注入，实现时在上面的打分循环里补全即可，构造器和上层调用都不用改
+ */
 @Slf4j
-@Data
 @Component
-public class HProductsRetriever implements  ProductsRetriever {
+public class HProductsRetriever implements ProductsRetriever {
 
-    private final JdbcTemplate jdbc;
+    /* 单次召回上限：再多也没用，后面只取前几条给模型 */
+    private static final int CANDIDATE_LIMIT = 200;
+
+    /* 排序字段白名单：列名只能来自这里，绝不拼用户输入 */
+    private static final Map<String, String> SORT_COLUMN = Map.of(
+            "价格", "price",
+            "销量", "sales"
+    );
+    private static final String DEFAULT_SORT_COLUMN = "sales";
+
+    /* 相邻候选的分差：让排序结果在分数上也保持单调，便于上层稳定排序 */
+    private static final BigDecimal SCORE_STEP = new BigDecimal("0.01");
+
     private final NamedParameterJdbcTemplate namedJdbc;
-    private static final String DEFAULT_SORT = "价格";
 
-
+    /* 向量通道预留：实现向量召回时直接用，不要在实现里重新 new */
     private final EmbeddingModel embeddingModel;
 
-    public HProductsRetriever(JdbcTemplate jdbc, NamedParameterJdbcTemplate namedJdbc, EmbeddingModel embeddingModel) {
-        this.jdbc = jdbc;
+    public HProductsRetriever(NamedParameterJdbcTemplate namedJdbc, EmbeddingModel embeddingModel) {
         this.namedJdbc = namedJdbc;
         this.embeddingModel = embeddingModel;
     }
 
-    private static final Map<String ,String > SORT_MAP =Map.of(
-            "销量","销量",
-            "价格","价格",
-            "好评","好评"
-
-    );
-
     @Override
     public List<Candidate> productsRetriever(String query, Slot slots, int topK) {
-        if(query == null || query.isBlank()){
-            return new ArrayList<>();
+        if (query == null || query.isBlank() || topK <= 0) {
+            return List.of();
         }
-        //向量化问题
-        float[] embed = embeddingModel.embed(query);
-        log.info("Embedding model embed query: {}", embed);
-        log.info("slot: {}", slots);
-        log.info("topK: {}", topK);
-        //先sql检索
-        String category = slots.getCategory();
-        String brand = slots.getBrand();
-        String color = slots.getColor();
-        String sort = slots.getSort();
-        Boolean inStock = slots.getInStock();
-        BigDecimal priceMin = slots.getPriceMin();
-        BigDecimal priceMax = slots.getPriceMax();
-        String scene = slots.getScene();
+        long start = System.currentTimeMillis();
 
-        MapSqlParameterSource p =  new MapSqlParameterSource();
-        StringBuilder sql = new StringBuilder("select id from products where 1=1 ");
-        if(category != null && !category.isBlank()){
-            sql.append("and category= :category ");
-            p.addValue("category", category);
+        List<Long> ids = prefilter(slots);
+        if (ids.isEmpty()) {
+            log.info("导购检索 query={} 无候选", query);
+            return List.of();
         }
-        if(brand != null && !brand.isBlank()){
-            sql.append("and brand= :brand ");
-            p.addValue("brand", brand);
 
+        int size = Math.min(topK, ids.size());
+        List<Candidate> candidates = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            Candidate candidate = new Candidate();
+            candidate.setProductId(ids.get(i));
+            /* 名次越靠前分越高：SQL 已经排好序，这里只把顺序翻译成分数 */
+            candidate.setScore(BigDecimal.ONE.subtract(SCORE_STEP.multiply(BigDecimal.valueOf(i))));
+            candidate.setSource("sql");
+            candidates.add(candidate);
         }
-        if(color != null && !color.isBlank()){
-            sql.append("and color= :color ");
-            p.addValue("color", color);
-        }
-        if(priceMin != null ){
-            sql.append("and price_min >= :priceMin ");
-            p.addValue("price_min", priceMin);
-        }
-        if(priceMax != null && priceMax.compareTo(BigDecimal.ZERO) > 0){
-            sql.append("and price_max <= :priceMax ");
-            p.addValue("price_max", priceMax);
-        }
-        String orderBy = resolveSort(sort);
-        sql.append(" order by :orderBy desc ") ;
-        p.addValue("orderBy", orderBy);
-        //检索回来的ids
-        List<Long> ids = namedJdbc.queryForList(sql.toString(), p, Long.class);
-        log.info("ids: {}", ids);
-        //test
-        List<Candidate> candidates = new ArrayList<>();
-        for(Long id : ids){
-             Candidate candidate = new Candidate();
-             candidate.setProductId(id);
-             candidate.setSource("sql检索");
-             candidate.setScore(BigDecimal.valueOf(new Random().nextDouble()));
-             candidates.add(candidate);
-        }
-        log.info("candidates: {}", candidates);
+
+        log.info("导购检索 query={} 候选={} 返回={} 耗时={}ms",
+                query, ids.size(), candidates.size(), System.currentTimeMillis() - start);
         return candidates;
     }
-    private String resolveSort(String sort){
-        if(sort == null || sort.isBlank()){
-            return DEFAULT_SORT;
+
+    /*
+    *SQL 过滤召回：stock / category / price 都是 products 真实存在的列
+    *products 表没有 status 列，所以这里只能用"有货"表达可售；要按上架状态过滤需先加列
+     */
+    private List<Long> prefilter(Slot slots) {
+        StringBuilder sql = new StringBuilder("select id from products where stock > 0 ");
+        MapSqlParameterSource p = new MapSqlParameterSource();
+
+        if (slots != null && hasText(slots.getCategory())) {
+            sql.append("and category = :category ");
+            p.addValue("category", slots.getCategory());
         }
-        return SORT_MAP.getOrDefault(sort, DEFAULT_SORT);
+        if (slots != null && slots.getPriceMin() != null) {
+            sql.append("and price >= :priceMin ");
+            p.addValue("priceMin", slots.getPriceMin());
+        }
+        if (slots != null && slots.getPriceMax() != null
+                && slots.getPriceMax().compareTo(BigDecimal.ZERO) > 0) {
+            sql.append("and price <= :priceMax ");
+            p.addValue("priceMax", slots.getPriceMax());
+        }
+
+        sql.append("order by ").append(resolveSortColumn(slots == null ? null : slots.getSort()))
+                .append(" desc, id desc ");
+        sql.append("limit :limit");
+        p.addValue("limit", CANDIDATE_LIMIT);
+
+        return namedJdbc.queryForList(sql.toString(), p, Long.class);
+    }
+
+    private String resolveSortColumn(String sort) {
+        if (!hasText(sort)) {
+            return DEFAULT_SORT_COLUMN;
+        }
+        return SORT_COLUMN.getOrDefault(sort, DEFAULT_SORT_COLUMN);
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 }
