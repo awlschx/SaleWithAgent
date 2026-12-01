@@ -1,6 +1,7 @@
 package com.chx.saleswithagent.Agent;
 
 
+import com.chx.saleswithagent.Repository.SupportRepository;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
@@ -16,6 +17,8 @@ public class AiReply implements replyProvider {
     private ChatClient chatclient;
     @Resource
     private LeadingTools  leadingTools;
+    @Resource
+    private SupportRepository  supportRepository;
     @Override
     public Reply reply(Long conversationId, String userMessage) {
         String text = chatclient.prompt()

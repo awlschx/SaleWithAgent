@@ -7,6 +7,7 @@ import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Result.SliceResult;
 import com.chx.saleswithagent.Service.SupportService;
 import com.chx.saleswithagent.VO.MessageVO;
+import com.chx.saleswithagent.VO.SendMessageVO;
 import com.chx.saleswithagent.VO.SupportVO;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -33,9 +34,22 @@ public class SupportServiceImpl implements SupportService {
     }
 
     @Override
-    public Reply sendMessage(int id, String message) {
-        //落库
-        supportRepository.sendMessage(id , message);
-        return aiReply.reply((long) id,message);
+    public SendMessageVO sendMessage(int id, String message) {
+        //用户消息先落库：保证刷新页面也能看到自己说的话
+        MessageVO userMessage = supportRepository.sendMessage(id, message, "user");
+
+        //调模型；失败也要给前端一条可读的助手消息，不让页面卡在发送中
+        Reply reply;
+        try {
+            reply = aiReply.reply((long) id, message);
+        } catch (Exception e) {
+            log.error("AI 回复失败 conversationId={}", id, e);
+            reply = Reply.ai("助手暂时不可用，请稍后再试");
+        }
+
+        //助手消息同样落库，前端拿它渲染左侧气泡
+        MessageVO replyMessage = supportRepository.insertReply(id, reply.getContent(), "assistant");
+
+        return SendMessageVO.of(userMessage, replyMessage);
     }
 }

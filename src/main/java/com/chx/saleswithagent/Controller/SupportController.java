@@ -1,5 +1,6 @@
 package com.chx.saleswithagent.Controller;
 
+import com.chx.saleswithagent.DTO.MessageRequest;
 import com.chx.saleswithagent.Result.Result;
 import com.chx.saleswithagent.Service.SupportService;
 import jakarta.annotation.Resource;
@@ -35,7 +36,7 @@ public class SupportController {
     *发送消息
      */
     @PostMapping("/conversations/{id}/messages")
-    public Result sendMessage(@PathVariable int id, @RequestBody String message){
-        return Result.ok(supportService.sendMessage(id,message));
+    public Result sendMessage(@PathVariable int id, @RequestBody MessageRequest  messageRequest){
+        return Result.ok(supportService.sendMessage(id,messageRequest.getContent()));
     }
 }

@@ -274,19 +274,26 @@ Comps.SupportView = {
       const demoMode = this.demo;
       try {
         const service = demoMode ? SupportDemo : API;
-        const saved = await service.sendSupportMessage(conversationId, {
+        const res = await service.sendSupportMessage(conversationId, {
           clientMessageId: message.clientMessageId,
           contentType: 'TEXT',
           content: message.content,
         }, message.clientMessageId);
+        /* 后端返回 {userMessage, reply}；演示模式返回单条消息 */
+        const saved = (res && res.userMessage) ? res.userMessage : (res || {});
         const rows = this.messagesById[conversationId] || [];
         const index = rows.findIndex(item => item.clientMessageId === message.clientMessageId);
         const nextMessage = { ...message, ...saved, status: demoMode ? 'DEMO' : (saved.status || 'SENT') };
         if (index >= 0) rows.splice(index, 1, nextMessage);
+        /* 后端顺带返回了助手回复：直接追加，省掉一次拉列表 */
+        const replied = res && res.reply;
+        if (replied && replied.content && !rows.some(item => item.id === replied.id)) {
+          rows.push(replied);
+        }
         const conversation = this.conversations.find(item => item.id === conversationId);
         if (conversation) {
-          conversation.lastMessage = nextMessage.content;
-          conversation.updatedAt = nextMessage.createdAt;
+          conversation.lastMessage = (replied && replied.content) || nextMessage.content;
+          conversation.updatedAt = (replied && replied.createdAt) || nextMessage.createdAt;
         }
         if (this.activeId === conversationId && this.stickToBottom) {
           this.$nextTick(() => this.scrollToLatest(true));
