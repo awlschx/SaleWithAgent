@@ -22,6 +22,12 @@ spring:
           max-wait: 1000ms
 
 app:
+  agent:
+    base_url: http://127.0.0.1:8000
+
+  internal:
+    token: "kfcvivo50"
+
   jwt:
     secret: "${JWT_SECRET:vIug98JVSsiSnLWva30E4rpzvziBYqJV20LsXUtofws=}"
     ttl-seconds: 7200000

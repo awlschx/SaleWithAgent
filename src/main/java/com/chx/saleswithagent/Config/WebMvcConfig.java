@@ -1,6 +1,7 @@
 package com.chx.saleswithagent.Config;
 
 import com.chx.saleswithagent.Interceptor.JwtAuthenticationInterceptor;
+import com.chx.saleswithagent.Interceptor.PythonAgentInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -10,9 +11,12 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebMvcConfig implements WebMvcConfigurer {
 
     private final JwtAuthenticationInterceptor jwtAuthenticationInterceptor;
+    private final PythonAgentInterceptor pythonAgentInterceptor;
 
-    public WebMvcConfig(JwtAuthenticationInterceptor jwtAuthenticationInterceptor) {
+
+    public WebMvcConfig(JwtAuthenticationInterceptor jwtAuthenticationInterceptor, PythonAgentInterceptor pythonAgentInterceptor) {
         this.jwtAuthenticationInterceptor = jwtAuthenticationInterceptor;
+        this.pythonAgentInterceptor = pythonAgentInterceptor;
     }
 
     @Override
@@ -30,6 +34,11 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/categories"
                         );
 
+
+        //agent拦截
+        registry.addInterceptor(pythonAgentInterceptor)
+                .addPathPatterns("/internal/**")
+                .excludePathPatterns();
 
     }
 }

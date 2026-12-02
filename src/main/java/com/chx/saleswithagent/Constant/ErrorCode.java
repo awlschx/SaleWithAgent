@@ -9,7 +9,8 @@ public enum ErrorCode {
     REVIEW_NOT_FOUND(40009,"评价不存在或已下架"),
     ORDER_NOT_FOUND(40006,"订单不存在或无权操作"),
     ORDER_NOT_FINISHED(40007,"订单完成后才能评价"),
-    REVIEW_DUPLICATED(40008,"该商品已评价过了");
+    REVIEW_DUPLICATED(40008,"该商品已评价过了"),
+    HEADER_ERROR(401,"请求头错误");
 
     private final int code;
     private final String message;
