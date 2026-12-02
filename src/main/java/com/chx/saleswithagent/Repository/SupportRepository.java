@@ -1,6 +1,6 @@
 package com.chx.saleswithagent.Repository;
 
-import com.chx.saleswithagent.Agent.Reply;
+import com.chx.saleswithagent.Agent.AgentContext;
 import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Result.SliceResult;
@@ -8,7 +8,6 @@ import com.chx.saleswithagent.VO.MessageVO;
 import com.chx.saleswithagent.VO.SupportVO;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.tokenizer.TokenCountEstimator;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -17,7 +16,6 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -26,8 +24,7 @@ import java.util.Objects;
 @Slf4j
 public class SupportRepository {
 
-    @Resource
-    private TokenCountEstimator tokenCountEstimator;
+    private static final int  LASTMESSAGE_LENGTH = 20;
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
 
@@ -129,12 +126,13 @@ public class SupportRepository {
         p.addValue("conversationId", conversationId);
         p.addValue("role", role);
         p.addValue("content", content);
-        p.addValue("tokenCount", tokenCountEstimator.estimate(content));
+        // token 计数改由 Python Agent 负责，这里仅存字符数占位
+        p.addValue("tokenCount", content == null ? 0 : content.length());
 
         KeyHolder keyHolder = new GeneratedKeyHolder();
         namedJdbc.update(sql, p, keyHolder);
         long messageId = Objects.requireNonNull(keyHolder.getKey(), "消息落库失败").longValue();
-
+        UserContext.setCurrentMessageId(messageId);
         return jdbc.queryForObject(MESSAGE_SQL + " where id = ?", MESSAGE_MAPPER, messageId);
     }
 
@@ -143,6 +141,8 @@ public class SupportRepository {
     *message_count 必须自增，不能写成 token 数
      */
     private void touchConversation(int conversationId, String lastMessage) {
+        //截取lastmessage，防止太长
+        lastMessage = lastMessage.length() > 20 ? lastMessage.substring(0, LASTMESSAGE_LENGTH) : lastMessage;
         long userId = UserContext.getUserId();
         String sql = "update agent_conversations set last_message = :lastMessage," +
                 " last_at = now(), message_count = message_count + 1 " +
@@ -152,5 +152,24 @@ public class SupportRepository {
         p.addValue("id", conversationId);
         p.addValue("userId", userId);
         namedJdbc.update(sql, p);
+    }
+
+    /*
+    *获取上下文并注入
+    *
+     */
+    public List<AgentContext> getAgentContexts(int conversationId, Long currentMessageId) {
+        String sql = "select role,content,created_at from agent_messages where conversation_id = :conversationId " +
+                "and id < :currentMessageId " +
+                "order by created_at ";
+        MapSqlParameterSource p = new MapSqlParameterSource();
+        p.addValue("conversationId", conversationId);
+        p.addValue("currentMessageId", currentMessageId);
+        return namedJdbc.query(sql, p, (rs, i) -> {
+            AgentContext ac = new AgentContext();
+            ac.setRole(rs.getString("role"));
+            ac.setContent(rs.getString("content"));
+            return ac;
+        });
     }
 }

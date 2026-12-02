@@ -1,7 +1,9 @@
 package com.chx.saleswithagent.Service.Impl;
 
+import com.chx.saleswithagent.Agent.PythonAgentReply;
 import com.chx.saleswithagent.Agent.Reply;
-import com.chx.saleswithagent.Agent.AiReply;
+import com.chx.saleswithagent.Agent.replyProvider;
+import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.Repository.SupportRepository;
 import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Result.SliceResult;
@@ -21,7 +23,9 @@ public class SupportServiceImpl implements SupportService {
     @Resource
     private SupportRepository supportRepository;
     @Resource
-    private AiReply  aiReply;
+    private replyProvider agentReply;
+    @Resource
+    private PythonAgentReply pythonAgentReply;
 
     @Override
     public PageResult<SupportVO> getConversations(int page, int size) {
@@ -41,7 +45,8 @@ public class SupportServiceImpl implements SupportService {
         //调模型；失败也要给前端一条可读的助手消息，不让页面卡在发送中
         Reply reply;
         try {
-            reply = aiReply.reply((long) id, message);
+            reply = pythonAgentReply.reply((long) id, UserContext.getCurrentMessageId(),message);
+            log.info(reply.toString());
         } catch (Exception e) {
             log.error("AI 回复失败 conversationId={}", id, e);
             reply = Reply.ai("助手暂时不可用，请稍后再试");

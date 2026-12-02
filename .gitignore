@@ -34,3 +34,12 @@ build/
 
 ### 工具缓存 ###
 .impeccable/
+
+### Python (agent-service) ###
+.env
+.venv/
+__pycache__/
+*.pyc
+agent-service/.git.bak/
+agent-service/.jbeval/
+agent-service/.tmp/

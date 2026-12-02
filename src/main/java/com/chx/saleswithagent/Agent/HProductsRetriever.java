@@ -3,7 +3,6 @@ package com.chx.saleswithagent.Agent;
 import com.chx.saleswithagent.DTO.Candidate;
 import com.chx.saleswithagent.DTO.Slot;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -21,9 +20,9 @@ import java.util.Map;
 *2. 排序列只能来自白名单，参数化列名在 MySQL 里会被当成常量，等于没排序
 *3. 候选按顺序给出确定性分数，不用随机分
 *
-*向量通道（待实现，扩展位已留好）：
+*向量通道（待实现）：
 *计划 query 向量化 -> 在 prefilter 候选集内算余弦 -> 与 SQL 名次分融合
-*EmbeddingModel 已注入，实现时在上面的打分循环里补全即可，构造器和上层调用都不用改
+*向量召回改由 Python Agent 侧负责，本类只保留 SQL 过滤召回
  */
 @Slf4j
 @Component
@@ -44,12 +43,8 @@ public class HProductsRetriever implements ProductsRetriever {
 
     private final NamedParameterJdbcTemplate namedJdbc;
 
-    /* 向量通道预留：实现向量召回时直接用，不要在实现里重新 new */
-    private final EmbeddingModel embeddingModel;
-
-    public HProductsRetriever(NamedParameterJdbcTemplate namedJdbc, EmbeddingModel embeddingModel) {
+    public HProductsRetriever(NamedParameterJdbcTemplate namedJdbc) {
         this.namedJdbc = namedJdbc;
-        this.embeddingModel = embeddingModel;
     }
 
     @Override
