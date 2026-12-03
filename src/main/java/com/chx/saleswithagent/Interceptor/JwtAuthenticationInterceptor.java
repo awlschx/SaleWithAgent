@@ -64,6 +64,7 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
             Long userId = Long.valueOf(claims.getSubject());
             UserContext.setUserId(userId);
             log.info("userId{}",userId);
+            log.info("wwww{}",UserContext.getUserId());
             return true;
         }catch (Exception e){
             writeErrorResponse(response,e.getMessage());
