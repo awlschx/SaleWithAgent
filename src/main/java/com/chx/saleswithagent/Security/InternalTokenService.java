@@ -4,10 +4,11 @@ import com.chx.saleswithagent.Common.UserContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
 
 
 @Slf4j
-@Component
+@Service
 public class InternalTokenService {
 
 
@@ -18,10 +19,8 @@ public class InternalTokenService {
     }
 
     public boolean identify(long userId, String internalToken) {
-        long trueUserId = UserContext.getUserId();
-        if(trueUserId != userId){
-            return false;
-        }
+
+
         if(!internalToken.equals(trueInternalToken)){
             return false;
         }

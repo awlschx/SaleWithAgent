@@ -2,13 +2,13 @@ package com.chx.saleswithagent.Agent.AgentController;
 
 import com.chx.saleswithagent.Agent.AgentService.ProductSearchService;
 import com.chx.saleswithagent.DTO.Slot;
+import com.chx.saleswithagent.Repository.ReviewsRepository;
+import com.chx.saleswithagent.Repository.SupportRepository;
 import com.chx.saleswithagent.Result.Result;
+import com.chx.saleswithagent.Service.ProductsService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 
 /*
@@ -22,8 +22,14 @@ public class InternalController {
 
     @Resource
     private ProductSearchService productSearchService;
+    @Resource
+    private ProductsService productsService;
+    @Resource
+    private ReviewsRepository reviewsRepository;
+    @Resource
+    private SupportRepository supportRepository;
 
-
+    private static int  AGENT_LIMIT = 100 ;
     // 对应 Python 发的 {"query": "...", "slot": {...}}
     public record SearchRequest(String query, Slot slot) {}
 
@@ -33,6 +39,32 @@ public class InternalController {
     @PostMapping("/products/search")
     public Result agentGetProducts(@RequestBody SearchRequest req){
         return Result.ok(productSearchService.doSearch(req.query(),req.slot()));
+    }
+
+    /*
+    *获取商品详细
+    *
+     */
+    @GetMapping("/products/{id}")
+    public Result agentGetProductDetail(@PathVariable long id){
+        return Result.ok(productsService.getProduct(id));
+    }
+
+    /*
+    *获取商品评价
+     */
+    @GetMapping("/products/{id}/review")
+    public Result agentGetProductReview(@PathVariable long id){
+        //商品评价总结
+        return Result.ok(reviewsRepository.getReviewSummary(id));
+    }
+
+    /*
+    *获取历史上下文
+     */
+    @GetMapping("/conversations/{id}/context")
+    public Result agentGetContext(@PathVariable int id,@RequestParam int beforeMessageId){
+        return Result.ok(supportRepository.getMessages(id,AGENT_LIMIT, (long) beforeMessageId));
     }
 
 }
