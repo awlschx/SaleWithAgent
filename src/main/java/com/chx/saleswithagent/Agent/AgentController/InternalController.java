@@ -29,7 +29,7 @@ public class InternalController {
     @Resource
     private SupportRepository supportRepository;
 
-    private static int  AGENT_LIMIT = 10 ;
+    private static int  AGENT_LIMIT = 100 ;
     // 对应 Python 发的 {"query": "...", "slot": {...}}
     public record SearchRequest(String query, Slot slot) {}
 
@@ -63,8 +63,8 @@ public class InternalController {
     *获取历史上下文
      */
     @GetMapping("/conversations/{id}/context")
-    public Result agentGetContext(@PathVariable int id,@RequestParam long beforeMessageId){
-        return Result.ok(supportRepository.getMessages(id,AGENT_LIMIT,beforeMessageId));
+    public Result agentGetContext(@PathVariable int id,@RequestParam int beforeMessageId){
+        return Result.ok(supportRepository.getMessages(id,AGENT_LIMIT, (long) beforeMessageId));
     }
 
 }
