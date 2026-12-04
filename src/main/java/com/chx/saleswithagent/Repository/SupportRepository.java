@@ -96,10 +96,11 @@ public class SupportRepository {
         Collections.reverse(messages);
         /* 空会话/查不到更早消息时没有游标：对空列表 getLast() 会抛 NoSuchElementException，直接拖垮整轮对话 */
         Long nextCursor = messages.isEmpty() ? null : (long) messages.getLast().getId();
+
         //int  nextCursor = messages.getLast().getId();
         log.info("messages{}",messages);
         log.info("nextCursor:{}",nextCursor);
-        return SliceResult.<MessageVO>of(messages,hasMore, (long) nextCursor);
+        return SliceResult.<MessageVO>of(messages,hasMore,  nextCursor);
     }
 
     /*

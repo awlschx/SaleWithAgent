@@ -67,4 +67,11 @@ public class InternalController {
         return Result.ok(supportRepository.getMessages(id,AGENT_LIMIT, (long) beforeMessageId));
     }
 
+    /*
+    *获取所有商品
+     */
+    @GetMapping("/products/all")
+    public Result agentGetAllProducts(@RequestParam int currentProductId,@RequestParam int limit){
+        return Result.ok(productSearchService.getAllProducts(currentProductId,limit));
+    }
 }

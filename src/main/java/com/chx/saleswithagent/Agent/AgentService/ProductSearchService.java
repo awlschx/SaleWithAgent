@@ -3,6 +3,8 @@ package com.chx.saleswithagent.Agent.AgentService;
 import com.chx.saleswithagent.Agent.ProductsRetriever;
 import com.chx.saleswithagent.DTO.Candidate;
 import com.chx.saleswithagent.DTO.Slot;
+import com.chx.saleswithagent.Result.SliceResult;
+import com.chx.saleswithagent.VO.AgentMilvusVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -37,6 +39,19 @@ public class ProductSearchService {
     public ProductSearchService(ProductsRetriever productsRetriever, NamedParameterJdbcTemplate namedJdbc) {
         this.productsRetriever = productsRetriever;
         this.namedJdbc = namedJdbc;
+    }
+
+    //获取所有商品向量化
+    public SliceResult<AgentMilvusVO> getAllProducts(int currentProductId,int limit) {
+        String sql = "select id,name,spec,price,category from products " +
+                "where id > :currentProductId order by id limit :limit ";
+        MapSqlParameterSource p = new MapSqlParameterSource();
+        p.addValue("currentProductId", currentProductId);
+        p.addValue("limit", limit+1);
+        List<AgentMilvusVO> milvusProducts = namedJdbc.queryForList(sql, p, AgentMilvusVO.class);
+        boolean hasMore = milvusProducts.size()>limit;
+        Long nextCursor = milvusProducts.isEmpty() ? null : (long) milvusProducts.getLast().getId();
+        return SliceResult.<AgentMilvusVO> of (milvusProducts,hasMore,nextCursor);
     }
 
     /* 回表用的一行：只放模型需要的字段 */
@@ -103,4 +118,6 @@ public class ProductSearchService {
         }
         return byId;
     }
+
+    //获取所有商品
 }
