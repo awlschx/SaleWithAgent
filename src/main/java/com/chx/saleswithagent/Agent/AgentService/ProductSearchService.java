@@ -48,7 +48,15 @@ public class ProductSearchService {
         MapSqlParameterSource p = new MapSqlParameterSource();
         p.addValue("currentProductId", currentProductId);
         p.addValue("limit", limit+1);
-        List<AgentMilvusVO> milvusProducts = namedJdbc.queryForList(sql, p, AgentMilvusVO.class);
+        List<AgentMilvusVO> milvusProducts = namedJdbc.query(sql, p, (rs,i)->{
+            AgentMilvusVO a = new AgentMilvusVO();
+            a.setId(rs.getInt("id"));
+            a.setName(rs.getString("name"));
+            a.setCategory(rs.getString("category"));
+            a.setSpec(rs.getString("spec"));
+            a.setPrice(rs.getBigDecimal("price"));
+            return a;
+        });
         boolean hasMore = milvusProducts.size()>limit;
         Long nextCursor = milvusProducts.isEmpty() ? null : (long) milvusProducts.getLast().getId();
         return SliceResult.<AgentMilvusVO> of (milvusProducts,hasMore,nextCursor);
