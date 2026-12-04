@@ -1,5 +1,6 @@
 package com.chx.saleswithagent.Interceptor;
 
+import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.Constant.ErrorCode;
 import com.chx.saleswithagent.Result.Result;
 import com.chx.saleswithagent.Security.InternalTokenService;
@@ -10,13 +11,18 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.catalina.User;
 import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.ModelAndView;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.util.Map;
+import java.util.Objects;
 
 
 @Data
@@ -28,6 +34,7 @@ public class PythonAgentInterceptor implements HandlerInterceptor {
     @Resource
     private InternalTokenService internalTokenService;
 
+    private final JdbcTemplate jdbc;
 
     private final ObjectMapper objectMapper;
 
@@ -36,6 +43,16 @@ public class PythonAgentInterceptor implements HandlerInterceptor {
     public boolean preHandle(@NotNull HttpServletRequest request,
                              @NotNull HttpServletResponse response,
                              @NotNull Object handler) throws Exception {
+//        Map<String,String> vars = (Map<String,String>)request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+//        long ConversationId = Long.parseLong(vars.get("id"));
+//        String sql = "select user_id from agent_conversations where id = ? ";
+//        Long trueUserId = jdbc.queryForObject(sql,Long.class,ConversationId);
+        long userId = Long.parseLong(request.getHeader("X-User-Id"));
+        UserContext.setUserId(userId);
+//        if (!Objects.equals(userId, trueUserId)){
+//            writeErrorResponse(response,"非当前用户会话");
+//            return false;
+//        }
         boolean identify = internalTokenService.identify(Long.parseLong(request.getHeader("X-User-Id")),
         request.getHeader("X-Internal-Token"));
         if(!identify){
