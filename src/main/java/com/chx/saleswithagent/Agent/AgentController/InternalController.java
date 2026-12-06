@@ -10,6 +10,8 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 
 /*
 *
@@ -41,6 +43,14 @@ public class InternalController {
         return Result.ok(productSearchService.doSearch(req.query(),req.slot()));
     }
 
+    /*
+    *
+    *回表查询
+     */
+    @GetMapping("/products/rebackSearch")
+    public Result agentRebackSearch(@RequestParam List<Integer> ids){
+        return Result.ok(productSearchService.agentRebackSearch(ids));
+    }
     /*
     *获取商品详细
     *

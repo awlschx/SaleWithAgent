@@ -62,10 +62,34 @@ public class ProductSearchService {
         return SliceResult.<AgentMilvusVO> of (milvusProducts,hasMore,nextCursor);
     }
 
+    public String agentRebackSearch(List<Integer> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return "";
+        }
+        String sql = "select id,name,spec,category,price from products where id in (:ids) order by id ";
+        MapSqlParameterSource p = new MapSqlParameterSource();
+        p.addValue("ids", ids);
+        List<RebackProductRow> rows = namedJdbc.query(sql, p, (rs, i) -> new RebackProductRow(
+                rs.getLong("id"),
+                rs.getString("name"),
+                rs.getBigDecimal("price"),
+                rs.getString("category"),
+                rs.getString("spec")));
+
+        return rows.stream()
+                .map(RebackProductRow::toLine)
+                .collect(Collectors.joining("\n"));
+    }
+
     /* 回表用的一行：只放模型需要的字段 */
     public record ProductRow(long id, String name, BigDecimal price, int stock) {
         String toLine() {
             return id + "｜" + name + "｜" + price + "元｜库存" + stock;
+        }
+    }
+    public record RebackProductRow(long id, String name, BigDecimal price, String category,String spec) {
+        String toLine() {
+            return id + "｜" + name + "｜" + price + "元｜分类" + category+" | "+spec;
         }
     }
 
