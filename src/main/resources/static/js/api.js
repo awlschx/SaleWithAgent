@@ -308,7 +308,7 @@ const API = (() => {
     /* 发送消息：后端同时返回落库后的用户消息与助手回复 */
     async sendSupportMessage(conversationId, payload, key) {
       const data = await request('/support/conversations/' + encodeURIComponent(conversationId) + '/messages', {
-        method: 'POST', body: payload, headers: { 'Idempotency-Key': key || payload.clientMessageId || idempotencyKey() },
+        method: 'POST', body: payload, headers: { 'Idempotency-Key': key || payload.clientMessageId || idempotencyKey()},timeout:1000000
       });
       /* 兼容两种结构：{userMessage, reply} 或直接返回单条消息 */
       if (data && (data.userMessage || data.reply)) {

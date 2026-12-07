@@ -98,6 +98,10 @@ Comps.SupportView = {
       olderCursor: {},
       hasMoreById: {},
       olderLoading: false,
+      /* 引用：把某条消息带进输入框，发送时以"【引用】原文"前缀并入正文 */
+      quoteTarget: null,
+      /* 右键菜单：{ message, x, y }，为 null 时不渲染 */
+      ctxMenu: null,
     };
   },
   computed: {
@@ -121,11 +125,20 @@ Comps.SupportView = {
     this.previousTitle = document.title;
     document.title = '官方客服 - 拾光百货';
     try { this.collapsed = localStorage.getItem('sg_support_sidebar') === 'collapsed'; } catch (e) {}
+    /* 右键菜单点空白、按 Esc、滚动都要关掉，否则会浮在页面上 */
+    this.onGlobalClose = () => this.closeMessageMenu();
+    this.onGlobalKeydown = (event) => { if (event.key === 'Escape') this.closeMessageMenu(); };
+    document.addEventListener('click', this.onGlobalClose);
+    document.addEventListener('keydown', this.onGlobalKeydown);
+    window.addEventListener('scroll', this.onGlobalClose, true);
     this.loadConversations();
   },
   beforeUnmount() {
     this.listRequest += 1;
     this.messageRequest += 1;
+    document.removeEventListener('click', this.onGlobalClose);
+    document.removeEventListener('keydown', this.onGlobalKeydown);
+    window.removeEventListener('scroll', this.onGlobalClose, true);
     document.title = this.previousTitle || '拾光百货';
   },
   methods: {
@@ -245,7 +258,12 @@ Comps.SupportView = {
     async send() {
       if (!this.canSend) return;
       const conversationId = this.activeId;
-      const content = this.currentDraft.trim();
+      /* 有引用时把被引用内容并进正文前缀：后端契约不变，模型也能看到上下文 */
+      const quoted = this.quoteTarget && this.quoteTarget.content
+        ? '【引用】' + this.shortText(this.quoteTarget.content, 50) + '\n'
+        : '';
+      const content = quoted + this.currentDraft.trim();
+      this.quoteTarget = null;
       const clientMessageId = idempotencyKey();
       const message = {
         id: 'local-' + clientMessageId,
@@ -304,6 +322,64 @@ Comps.SupportView = {
       } finally {
         this.sendingById[conversationId] = false;
       }
+    },
+    /* ===== 消息操作：复制 / 引用 / 右键菜单 ===== */
+
+    /* 摘要：多余空白压成一个，超长截断，用于引用条和引用前缀 */
+    shortText(text, max = 60) {
+      if (!text) return '';
+      const trimmed = String(text).replace(/\s+/g, ' ').trim();
+      return trimmed.length > max ? trimmed.slice(0, max) + '…' : trimmed;
+    },
+    messageSenderName(message) {
+      if (this.isUser(message)) return '我';
+      return this.activeConversation ? this.activeConversation.name : '官方客服';
+    },
+    /* 复制：优先 Clipboard API，不支持时退回 textarea + execCommand */
+    async copyMessage(message) {
+      const text = message && message.content ? String(message.content) : '';
+      if (!text) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const holder = document.createElement('textarea');
+          holder.value = text;
+          holder.setAttribute('readonly', '');
+          holder.style.position = 'fixed';
+          holder.style.opacity = '0';
+          document.body.appendChild(holder);
+          holder.select();
+          document.execCommand('copy');
+          document.body.removeChild(holder);
+        }
+        toast('已复制');
+      } catch (e) {
+        toast('复制失败，请手动选中文字');
+      }
+      this.closeMessageMenu();
+    },
+    /* 引用：记住被引用的内容，发送时拼进正文前缀 */
+    quoteMessage(message) {
+      if (!message || !message.content) return;
+      this.quoteTarget = { content: String(message.content), name: this.messageSenderName(message) };
+      this.closeMessageMenu();
+      this.$nextTick(() => { if (this.$refs.composer) this.$refs.composer.focus(); });
+    },
+    cancelQuote() {
+      this.quoteTarget = null;
+    },
+    openMessageMenu(event, message) {
+      if (!message || !message.content) return;
+      /* 贴边时向内侧收，避免菜单超出视口 */
+      const width = 118;
+      const height = 78;
+      const x = Math.min(event.clientX, window.innerWidth - width - 8);
+      const y = Math.min(event.clientY, window.innerHeight - height - 8);
+      this.ctxMenu = { message, x: Math.max(8, x), y: Math.max(8, y) };
+    },
+    closeMessageMenu() {
+      if (this.ctxMenu) this.ctxMenu = null;
     },
     onComposerKeydown(event) {
       if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
@@ -491,11 +567,15 @@ Comps.SupportView = {
             <div v-else class="support-history-note">没有更早的消息了</div>
             <template v-for="(message, index) in messages" :key="message.id || message.clientMessageId">
               <div v-if="showDay(index)" class="support-day"><span>{{ dayLabel(message.createdAt) }}</span></div>
-              <div class="support-message" :class="{ mine: isUser(message) }">
+              <div class="support-message" :class="{ mine: isUser(message) }" @contextmenu.prevent="openMessageMenu($event, message)">
                 <span v-if="!isUser(message)" class="support-avatar support-message-avatar"><span>{{ agentInitial(activeConversation.name) }}</span></span>
                 <div class="support-message-content">
                   <div class="support-message-meta"><span>{{ isUser(message) ? '我' : activeConversation.name }}</span><time :title="formatFullTime(message.createdAt)">{{ formatTime(message.createdAt) }}</time></div>
                   <div class="support-bubble">{{ message.content }}</div>
+                  <div class="support-msg-actions">
+                    <button type="button" class="support-msg-act" @click.stop="copyMessage(message)">复制</button>
+                    <button type="button" class="support-msg-act" @click.stop="quoteMessage(message)">引用</button>
+                  </div>
                   <div v-if="isUser(message)" class="support-message-status" :class="message.status">
                     <span>{{ messageStatus(message) }}</span><button v-if="message.status==='FAILED'" type="button" :disabled="sending" @click="retry(message)">重试</button>
                   </div>
@@ -510,6 +590,11 @@ Comps.SupportView = {
       </div>
 
       <form class="support-composer" @submit.prevent="send">
+        <div v-if="quoteTarget" class="support-quote-bar">
+          <span class="support-quote-label">引用 {{ quoteTarget.name }}</span>
+          <span class="support-quote-text">{{ shortText(quoteTarget.content, 60) }}</span>
+          <button type="button" class="support-quote-close" @click.stop="cancelQuote" aria-label="取消引用">✕</button>
+        </div>
         <div class="support-input-wrap">
           <textarea ref="composer" v-model="currentDraft" rows="1" maxlength="500" :disabled="!activeConversation || messagesLoading" :placeholder="activeConversation ? '请输入要咨询官方客服的问题…' : '请先选择官方客服会话'" aria-label="发送给官方客服的消息" @keydown="onComposerKeydown" @input="resizeComposer"></textarea>
           <span v-if="currentDraft.length >= 400">{{ currentDraft.length }}/500</span>
@@ -523,5 +608,9 @@ Comps.SupportView = {
       </form>
     </section>
   </section>
+  <div v-if="ctxMenu" class="support-ctx-menu" :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }" @click.stop @contextmenu.prevent>
+    <button type="button" @click="copyMessage(ctxMenu.message)">复制</button>
+    <button type="button" @click="quoteMessage(ctxMenu.message)">引用</button>
+  </div>
 </div>`,
 };
