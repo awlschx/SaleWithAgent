@@ -22,6 +22,8 @@ public class OrdersEntity {
     private Long userCouponId;
     /** 1=本单已扣库存；0=历史订单（旧逻辑从未扣库存），取消时据此决定是否回补 */
     private Boolean stockDeducted;
+    /** 1=本单商品件数已计入 products.sales；0=历史订单未计入，取消时不回退销量 */
+    private Boolean salesCounted;
     /** 下单幂等键，同一用户同一键只会落一张订单 */
     private String idempotencyKey;
     private LocalDateTime createdAt;

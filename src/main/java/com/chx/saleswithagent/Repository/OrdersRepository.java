@@ -54,7 +54,7 @@ public class OrdersRepository {
 
     private static final String ORDER_COLUMNS =
             "id, order_no, user_id, status, item_amount, ship_fee, discount, pay_amount, " +
-                    "address_snapshot, user_coupon_id, stock_deducted, idempotency_key, " +
+                    "address_snapshot, user_coupon_id, stock_deducted, sales_counted, idempotency_key, " +
                     "created_at, ship_time, receive_time";
 
     private final JdbcTemplate jdbc;
@@ -205,7 +205,12 @@ public class OrdersRepository {
             }
         }
 
-        // 3) 写订单明细（价格、名称、规格都是下单那一刻的快照）
+        // 3) 计入销量：当前系统没有支付环节，订单创建即视为支付成功，
+        //    按商品件数累加 products.sales；取消订单时按同一口径回退。
+        //    接入支付后，这一步应移到 payment.succeeded 的消费者里，由 sales_counted 防止重复。
+        increaseSales(pricing.lines());
+
+        // 4) 写订单明细（价格、名称、规格都是下单那一刻的快照）
         Long orderId = jdbc.queryForObject("SELECT id FROM orders WHERE order_no = ?", Long.class, orderNo);
         List<Object[]> itemArgs = pricing.lines().stream()
                 .map(line -> new Object[]{
@@ -217,7 +222,7 @@ public class OrdersRepository {
                         "VALUES (?, ?, ?, ?, ?, ?)",
                 itemArgs);
 
-        // 4) 清购物车（阶段 1 会把它挪到 order.created 事件消费者里）
+        // 5) 清购物车（阶段 1 会把它挪到 order.created 事件消费者里）
         if ("cart".equals(ordersDTO.getSource())) {
             List<Object[]> deleteArgs = pricing.lines().stream()
                     .map(line -> new Object[]{userId, line.productId(), line.spec()})
@@ -235,8 +240,8 @@ public class OrdersRepository {
      */
     private InsertResult insertOrder(OrderPricing pricing, Long userId, String idemKey, String addressJson) {
         String sql = "INSERT INTO orders (order_no, user_id, status, item_amount, ship_fee, discount, " +
-                "pay_amount, address_snapshot, user_coupon_id, stock_deducted, idempotency_key) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)";
+                "pay_amount, address_snapshot, user_coupon_id, stock_deducted, sales_counted, idempotency_key) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)";
 
         for (int attempt = 1; attempt <= ORDER_NO_MAX_RETRY; attempt++) {
             String orderNo = newOrderNo();
@@ -416,8 +421,9 @@ public class OrdersRepository {
     /*
      *取消订单（仅 待发货 可取消）：
      * 1. 回补库存（只回补新逻辑扣过库存的单，历史单 stock_deducted=0 跳过）；
-     * 2. 退回未过期优惠券；
-     * 3. 不再删除 order_items —— 取消是业务状态，不是数据删除，明细必须保留用于对账。
+     * 2. 回退销量（只回退计入过销量的单，历史单 sales_counted=0 跳过）；
+     * 3. 退回未过期优惠券；
+     * 4. 不再删除 order_items —— 取消是业务状态，不是数据删除，明细必须保留用于对账。
      */
     @Transactional
     public OrdersVO cancelOrders(String orderNo, Long userId) {
@@ -430,7 +436,9 @@ public class OrdersRepository {
                     "当前状态为「" + order.getStatus() + "」，不能取消");
         }
 
-        releaseStock(order);
+        List<OrderLine> lines = loadOrderLines(order.getId());
+        releaseStock(order, lines);
+        decreaseSales(order, lines);
         if (order.getUserCouponId() != null) {
             int couponRows = couponsRepository.releaseCoupon(orderNo);
             log.info("取消订单退回优惠券 orderNo={} rows={}", orderNo, couponRows);
@@ -522,21 +530,65 @@ public class OrdersRepository {
      *取消订单时回补库存。历史订单（stock_deducted=0）不能回补，
      *否则会把从未扣过的库存凭空加上去。
      */
-    private void releaseStock(OrdersEntity order) {
+    private void releaseStock(OrdersEntity order, List<OrderLine> lines) {
         if (!Boolean.TRUE.equals(order.getStockDeducted())) {
             log.info("历史订单未扣过库存，跳过回补 orderNo={}", order.getOrderNo());
             return;
         }
-        List<OrderLine> lines = jdbc.query(
-                "SELECT product_id, quantity FROM order_items WHERE order_id = ?",
-                (rs, i) -> new OrderLine(rs.getLong("product_id"), null, null, null, rs.getInt("quantity")),
-                order.getId());
         for (OrderLine line : lines) {
             int rows = jdbc.update("UPDATE products SET stock = stock + ? WHERE id = ?",
                     line.quantity(), line.productId());
             if (rows != 1) {
                 log.warn("取消订单回补库存失败，商品可能已删除 orderNo={} productId={}",
                         order.getOrderNo(), line.productId());
+            }
+        }
+    }
+
+    /*
+     *按订单号载入明细行（只取回补/回退需要的商品与数量）。
+     */
+    private List<OrderLine> loadOrderLines(Long orderId) {
+        return jdbc.query(
+                "SELECT product_id, quantity FROM order_items WHERE order_id = ?",
+                (rs, i) -> new OrderLine(rs.getLong("product_id"), null, null, null, rs.getInt("quantity")),
+                orderId);
+    }
+
+    /*
+     *下单计入销量：按商品件数累加 products.sales。
+     *当前系统没有支付环节，“待发货”即视为支付成功；接入支付后，
+     *这一步应移到 payment.succeeded 的消费者里，靠 orders.sales_counted 防止重复。
+     */
+    private void increaseSales(List<OrderLine> lines) {
+        List<Object[]> args = lines.stream()
+                .map(line -> new Object[]{line.quantity(), line.productId()})
+                .toList();
+        int[] counts = jdbc.batchUpdate("UPDATE products SET sales = sales + ? WHERE id = ?", args);
+        for (int i = 0; i < counts.length; i++) {
+            if (counts[i] == 0) {
+                throw new BizException(ErrorCode.COMMON_ERROR,
+                        "商品「" + lines.get(i).name() + "」已下架，请刷新后重试");
+            }
+        }
+    }
+
+    /*
+     *取消订单回退销量：只回退 sales_counted=1 的单，历史单不回退。
+     *用 sales >= ? 防止计数器被减成负数；减不动只告警，不阻塞用户取消。
+     */
+    private void decreaseSales(OrdersEntity order, List<OrderLine> lines) {
+        if (!Boolean.TRUE.equals(order.getSalesCounted())) {
+            log.info("历史订单未计入销量，跳过回退 orderNo={}", order.getOrderNo());
+            return;
+        }
+        for (OrderLine line : lines) {
+            int rows = jdbc.update(
+                    "UPDATE products SET sales = sales - ? WHERE id = ? AND sales >= ?",
+                    line.quantity(), line.productId(), line.quantity());
+            if (rows != 1) {
+                log.warn("销量回退失败（计数器与订单不一致）orderNo={} productId={} qty={}",
+                        order.getOrderNo(), line.productId(), line.quantity());
             }
         }
     }
@@ -558,6 +610,7 @@ public class OrdersRepository {
         long userCouponId = rs.getLong("user_coupon_id");
         e.setUserCouponId(rs.wasNull() ? null : userCouponId);
         e.setStockDeducted(rs.getBoolean("stock_deducted"));
+        e.setSalesCounted(rs.getBoolean("sales_counted"));
         e.setIdempotencyKey(rs.getString("idempotency_key"));
 
         e.setCreatedAt(toLocalDateTime(rs.getTimestamp("created_at")));
