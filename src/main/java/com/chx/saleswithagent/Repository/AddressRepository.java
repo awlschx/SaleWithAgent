@@ -76,6 +76,16 @@ public class AddressRepository {
         String sql = "SELECT * FROM addresses WHERE id = ?";
         return jdbc.queryForObject(sql,ENTITY_MAPPER,id);
     }
+
+    /*
+     *下单时按 id + userId 取地址：防止用户用别人的地址下单（地址 id 可枚举）
+     *查不到返回 null，由调用方转成业务异常
+     */
+    public AddressEntity getAddressByIdAndUserId(Long id, Long userId){
+        String sql = "SELECT * FROM addresses WHERE id = ? AND user_id = ?";
+        List<AddressEntity> list = jdbc.query(sql, ENTITY_MAPPER, id, userId);
+        return list.isEmpty() ? null : list.get(0);
+    }
     /*
     *编辑收货地址
     *

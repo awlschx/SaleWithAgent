@@ -13,6 +13,7 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -59,16 +60,16 @@ public class OrdersServiceImpl implements OrdersService {
     }
 
     @Override
-    @Transactional
-    public OrdersVO addOrders(OrdersDTO ordersDTO, Long userId) {
-       return ordersRepository.addOrders(ordersDTO,userId);
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public OrdersVO addOrders(OrdersDTO ordersDTO, Long userId, String idempotencyKey) {
+       return ordersRepository.addOrders(ordersDTO, userId, idempotencyKey);
 
     }
 
     @Override
     @Transactional
-    public OrdersVO cancelOrders(String orderNo) {
-        return ordersRepository.cancelOrders(orderNo);
+    public OrdersVO cancelOrders(String orderNo, Long userId) {
+        return ordersRepository.cancelOrders(orderNo, userId);
     }
 
     @Override
@@ -88,9 +89,9 @@ public class OrdersServiceImpl implements OrdersService {
 
     @Override
     @Transactional
-    public OrdersVO receiveOrders(String orderNo) {
+    public OrdersVO receiveOrders(String orderNo, Long userId) {
         log.info("确认收货");
-        return ordersRepository.receiveOrders(orderNo);
+        return ordersRepository.receiveOrders(orderNo, userId);
     }
 
     @Override

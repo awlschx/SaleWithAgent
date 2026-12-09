@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -39,10 +40,16 @@ public class ProductsServiceImpl implements ProductsService {
     }
 
     @Override
-    public ProductsVO getProduct(long id) {
+    public ProductsVO  getProduct(long id) {
         return productsRepository.getProduct(id);
     }
 
+    public record ProductDetail(int id, String name, List<String> spec, String category
+            , BigDecimal price,int sales,int stock){
+//        String toLine(){
+//            return id+"|"+name+"规格|"+spec+"类别|"+category+"价格|"+price+"销量|"+sales+"库存|"+stock;
+//        }
+    }
     @Override
     public List<Map<String, Object>> getCategories() {
         return productsRepository.getCategories();

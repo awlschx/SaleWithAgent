@@ -20,6 +20,10 @@ public class OrdersEntity {
     private BigDecimal payAmount;
     private AddressVO addressSnapshot;
     private Long userCouponId;
+    /** 1=本单已扣库存；0=历史订单（旧逻辑从未扣库存），取消时据此决定是否回补 */
+    private Boolean stockDeducted;
+    /** 下单幂等键，同一用户同一键只会落一张订单 */
+    private String idempotencyKey;
     private LocalDateTime createdAt;
     private LocalDateTime shipTime;
     private LocalDateTime receiveTime;

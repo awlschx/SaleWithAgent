@@ -14,5 +14,5 @@ public interface CouponsService {
 
     UserCouponsVO clickCoupons(Long userId, Long templateId);
 
-    Boolean deleteCoupons(Long userCouponsId);
+    Boolean deleteCoupons(Long userId, Long userCouponsId);
 }

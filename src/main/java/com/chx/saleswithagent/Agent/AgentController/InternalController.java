@@ -57,7 +57,7 @@ public class InternalController {
      */
     @GetMapping("/products/{id}")
     public Result agentGetProductDetail(@PathVariable long id){
-        return Result.ok(productsService.getProduct(id));
+        return Result.ok(productSearchService.getProduct(id));
     }
 
     /*

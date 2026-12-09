@@ -5,31 +5,61 @@ import com.chx.saleswithagent.Constant.ErrorCode;
 import com.chx.saleswithagent.DTO.OrdersDTO;
 import com.chx.saleswithagent.DTO.OrdersItemsDTO;
 import com.chx.saleswithagent.Entity.AddressEntity;
-import com.chx.saleswithagent.Entity.CartItemEntity;
 import com.chx.saleswithagent.Entity.OrdersEntity;
 import com.chx.saleswithagent.Entity.OrdersItemsEntity;
-import com.chx.saleswithagent.Service.Impl.CartServiceImpl;
 import com.chx.saleswithagent.VO.*;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
-import org.springframework.boot.servlet.filter.OrderedFilter;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 
+/**
+ * 订单仓储。
+ *
+ * 阶段 0 的目标：把“交易事实”写对，之后才谈事件与拆分。
+ * 这里集中做四件事：
+ * 1. 库存、优惠券都用带条件的 UPDATE 原子扣减，失败即回滚整单；
+ * 2. 订单状态只能按 待发货 → 待收货 → 已完成 / 已取消 迁移；
+ * 3. 下单幂等（user_id + idempotency_key 唯一索引），重放返回同一张订单；
+ * 4. 预结算与下单共用同一份计价逻辑，避免两处算钱不一致。
+ */
 @Repository
 @Slf4j
 public class OrdersRepository {
+
+    private static final String STATUS_PENDING_SHIP = "待发货";
+    private static final String STATUS_SHIPPED = "待收货";
+    private static final String STATUS_DONE = "已完成";
+    private static final String STATUS_CANCELED = "已取消";
+
+    private static final DateTimeFormatter ORDER_NO_TIME =
+            DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
+    private static final int ORDER_NO_MAX_RETRY = 3;
+    private static final int IDEMPOTENCY_KEY_MAX_LENGTH = 64;
+
+    private static final String ORDER_COLUMNS =
+            "id, order_no, user_id, status, item_amount, ship_fee, discount, pay_amount, " +
+                    "address_snapshot, user_coupon_id, stock_deducted, idempotency_key, " +
+                    "created_at, ship_time, receive_time";
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
+
     @Resource
     private CouponsRepository couponsRepository;
     @Resource
@@ -41,125 +71,55 @@ public class OrdersRepository {
         this.objectMapper = objectMapper;
     }
 
+    // 内部定价模型：预结算和下单都走 priceOrder，只维护一份金额算法
+    private record ProductRow(long id, String name, String spec, BigDecimal price, int stock) {
+    }
 
+    private record OrderLine(long productId, String name, String spec, BigDecimal price, int quantity) {
+    }
+
+    private record OrderPricing(List<OrderLine> lines,
+                                BigDecimal itemAmount,
+                                BigDecimal shipFee,
+                                BigDecimal discount,
+                                BigDecimal payAmount,
+                                Long appliedCouponId,
+                                boolean couponApplied,
+                                String couponMessage) {
+    }
+
+    private record InsertResult(String orderNo, boolean created) {
+    }
 
     /*
     *获取每个用户的全部订单详细
-    *
      */
-    public List<OrdersEntity> getOrders(Long userId,String status) {
-        StringBuilder sql = new StringBuilder("SELECT id, order_no, user_id, status, item_amount, ship_fee, discount," +
-                "pay_amount, address_snapshot, user_coupon_id, " +
-                "created_at, ship_time, receive_time " +
-                "FROM orders " +
-                "WHERE user_id = ? ");
+    public List<OrdersEntity> getOrders(Long userId, String status) {
+        StringBuilder sql = new StringBuilder("SELECT " + ORDER_COLUMNS + " FROM orders WHERE user_id = ? ");
         List<Object> args = new ArrayList<>();
         args.add(userId);
-        if(status != null && !status.equalsIgnoreCase("all")
-                && !status.equals("全部") && !status.isBlank()){
-            sql.append(" AND status =  ");
+        if (status != null && !status.equalsIgnoreCase("all")
+                && !status.equals("全部") && !status.isBlank()) {
+            sql.append("AND status = ? ");
             args.add(status);
         }
-        sql.append(" ORDER BY created_at DESC");
-        log.info("getOrders{}",sql);
-        List<OrdersEntity> ordersEntities = new ArrayList<>();
-        ordersEntities = jdbc.query(sql.toString(),
-                (rs,i) ->{
-                    OrdersEntity e = new OrdersEntity();
-                    e.setId(rs.getLong("id"));
-                    e.setOrderNo(rs.getString("order_no"));
-                    e.setUserId(rs.getLong(("user_id")));
-                    e.setStatus(rs.getString("status"));
-                    e.setItemAmount(rs.getBigDecimal("item_amount"));
-                    e.setShipFee(rs.getBigDecimal("ship_fee"));
-                    e.setDiscount(rs.getBigDecimal("discount"));
-                    e.setPayAmount(rs.getBigDecimal("pay_amount"));
-                    String json = rs.getString("address_snapshot");
-                    e.setAddressSnapshot(json == null ? null
-                            : objectMapper.readValue(json, AddressVO.class));
-
-                    e.setUserCouponId(rs.getLong("user_coupon_id"));
-                    Timestamp createdAt = rs.getTimestamp("created_at");
-                    if(createdAt == null){
-                        e.setCreatedAt(null);
-                    }
-                    else {
-                        e.setCreatedAt(createdAt.toLocalDateTime());
-                    }
-                    Timestamp shipTime = rs.getTimestamp("ship_time");
-                    if(shipTime == null){
-                        e.setShipTime(null);
-                    }
-                    else{
-                        e.setShipTime(shipTime.toLocalDateTime());
-                    }
-                    Timestamp receiveTime = rs.getTimestamp("receive_time");
-                    if(receiveTime == null){
-                        e.setReceiveTime(null);
-                    }
-                    else{
-                        e.setReceiveTime(receiveTime.toLocalDateTime());
-                    }
-
-        return e;},args.toArray());
-        log.info("getOrders{}",ordersEntities);
-        return ordersEntities;
+        sql.append("ORDER BY created_at DESC");
+        return jdbc.query(sql.toString(), (rs, i) -> mapOrder(rs), args.toArray());
     }
+
     /*
     *根据订单号获取订单（还不包含items）
-    *
      */
     public OrdersEntity getOrderById(String orderNo) {
-        String sql = "SELECT id, order_no, user_id, status, item_amount, ship_fee, discount," +
-                "pay_amount, address_snapshot, user_coupon_id, " +
-                "created_at, ship_time, receive_time " +
-                "FROM orders " +
-                "WHERE order_no = ?";
-        return  jdbc.queryForObject(sql,
-                (rs,i) ->{
-                    OrdersEntity e = new OrdersEntity();
-                    e.setId(rs.getLong("id"));
-                    e.setOrderNo(rs.getString("order_no"));
-                    e.setUserId(rs.getLong(("user_id")));
-                    e.setStatus(rs.getString("status"));
-                    e.setItemAmount(rs.getBigDecimal("item_amount"));
-                    e.setShipFee(rs.getBigDecimal("ship_fee"));
-                    e.setDiscount(rs.getBigDecimal("discount"));
-                    e.setPayAmount(rs.getBigDecimal("pay_amount"));
-                    String json = rs.getString("address_snapshot");
-                    e.setAddressSnapshot(json == null ? null
-                            : objectMapper.readValue(json, AddressVO.class));
-
-                    e.setUserCouponId(rs.getLong("user_coupon_id"));
-                    Timestamp createdAt = rs.getTimestamp("created_at");
-                    if(createdAt == null){
-                        e.setCreatedAt(null);
-                    }
-                    else {
-                        e.setCreatedAt(createdAt.toLocalDateTime());
-                    }
-                    Timestamp shipTime = rs.getTimestamp("ship_time");
-                    if(shipTime == null){
-                        e.setShipTime(null);
-                    }
-                    else{
-                        e.setShipTime(shipTime.toLocalDateTime());
-                    }
-                    Timestamp receiveTime = rs.getTimestamp("receive_time");
-                    if(receiveTime == null){
-                        e.setReceiveTime(null);
-                    }
-                    else{
-                        e.setReceiveTime(receiveTime.toLocalDateTime());
-                    }
-
-                    return e;},orderNo);
+        String sql = "SELECT " + ORDER_COLUMNS + " FROM orders WHERE order_no = ?";
+        List<OrdersEntity> list = jdbc.query(sql, (rs, i) -> mapOrder(rs), orderNo);
+        return list.isEmpty() ? null : list.get(0);
     }
+
     /*
     *获取每个订单的详细
-    *
      */
-    public Map<Long, List<OrdersItemsEntity>> getOrdersItems(List<Long> orderIds){
+    public Map<Long, List<OrdersItemsEntity>> getOrdersItems(List<Long> orderIds) {
         Map<Long, List<OrdersItemsEntity>> itemMap = new HashMap<>();
         if (!orderIds.isEmpty()) {
             String placeholders = String.join(",", Collections.nCopies(orderIds.size(), "?"));
@@ -187,251 +147,426 @@ public class OrdersRepository {
     /*
     *添加订单
     *
+    * 事务内的顺序刻意设计成“先只读定价 → 插订单壳 → 扣库存 → 核销券 → 写明细”：
+    * - 插订单壳时如果撞唯一键（同一幂等键并发），此时还没有任何副作用，可以直接返回已有订单；
+    * - 扣库存/核销券任何一步失败都会抛异常，整个事务回滚，已插入的订单壳和已扣的库存一起撤销；
+    * - 明细使用定价时读到的价格快照，商品改价不会污染历史订单。
      */
-    @Transactional
-    public OrdersVO addOrders(OrdersDTO ordersDTO, Long userId) {
-        String add_sql = "INSERT INTO orders (order_no, user_id, status, " +
-                "item_amount, ship_fee, discount,pay_amount," +
-                " address_snapshot, user_coupon_id)" +
-                " VALUE (?,?,?,?,?,?,?,?,?)";
-        //金额算法与calcOrder保持一致，改动时两处一起改
-        String product_sql = "SELECT price FROM products WHERE id = ?";
-        BigDecimal total_price = BigDecimal.ZERO;
-        //计算总金额，运费，优惠金额，实付
-        List<OrdersItemsDTO> ordersItems = ordersDTO.getItems();
-        for (OrdersItemsDTO ordersItem : ordersItems) {
-            Long productId = ordersItem.getProductId();
-            int quantity = ordersItem.getQuantity();
-            BigDecimal price = jdbc.queryForObject(product_sql, BigDecimal.class, productId);
-            total_price = total_price.add(price.multiply(BigDecimal.valueOf(quantity))
-                    .setScale(2, RoundingMode.HALF_DOWN));
-        }
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public OrdersVO addOrders(OrdersDTO ordersDTO, Long userId, String idempotencyKey) {
+        String idemKey = normalizeIdempotencyKey(idempotencyKey);
 
-        BigDecimal shipPrice = BigDecimal.ZERO;
-        BigDecimal minAmount = BigDecimal.ZERO;
-        BigDecimal offAmount = BigDecimal.ZERO;
-        BigDecimal actualPay = BigDecimal.ZERO;
-        actualPay = actualPay.add(total_price);
-        log.info("couponId{}",String.valueOf(ordersDTO.getCouponId()));
-        if(ordersDTO.getCouponId()!=null){
-            //查询优惠卷
-            UserCouponsVO userCouponsVO = couponsRepository.queryUserCouponById(userId, ordersDTO.getCouponId());
-            //校验
-             if (userCouponsVO == null || userCouponsVO.getUsed() == true) {
-                            throw new BizException(ErrorCode.COUPON_INVALID);
-                        }
-            //删除优惠卷
-            couponsRepository.deleteCoupons(ordersDTO.getCouponId());
-
-
-             minAmount = userCouponsVO.getMinAmount();
-             offAmount = userCouponsVO.getOffAmount();
-             if (total_price.compareTo(minAmount) >= 0) {
-                 actualPay = total_price.subtract(offAmount);
+        // 幂等快路径：同一个键已经下过单，直接返回原单，不再走任何扣减
+        if (idemKey != null) {
+            String existing = findOrderNoByIdempotencyKey(userId, idemKey, false);
+            if (existing != null) {
+                log.info("幂等命中，返回已有订单 userId={} orderNo={}", userId, existing);
+                return getTrueOrdersVO(existing);
             }
-
         }
 
-        log.info("actualPay{}",String.valueOf(actualPay));
-        log.info("total_price{}",String.valueOf(total_price));
+        OrderPricing pricing = priceOrder(ordersDTO, userId);
 
-        //获取收货地址
-        Long addressId = ordersDTO.getAddressId();
-        AddressEntity addressEntity = addressRepository.getAddressById(addressId);
+        // 地址必须属于当前用户，防止用别人的地址 id 下单
+        if (ordersDTO.getAddressId() == null) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "请先选择收货地址");
+        }
+        AddressEntity addressEntity = addressRepository.getAddressByIdAndUserId(ordersDTO.getAddressId(), userId);
+        if (addressEntity == null) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "收货地址不存在");
+        }
         AddressVO addressVO = new AddressVO();
         BeanUtils.copyProperties(addressEntity, addressVO);
-        //把对象序列化
-        String address = objectMapper.writeValueAsString(addressVO);
-        //生成订单号
-        String orderNo = "SG"+LocalDateTime.now().toString().replace("-", "");
-        //执行sql语句
-        jdbc.update(add_sql, orderNo, userId, "待发货",total_price,
-                shipPrice, offAmount, actualPay, address, ordersDTO.getCouponId());
-        //把item插入orderitems
-        String item_sql = "INSERT INTO order_items (order_id,product_id,product_name,spec,price,quantity)" +
-                " VALUES ((SELECT id FROM orders WHERE order_no = ? ),?,(SELECT name FROM products WHERE id = ?),?,(SELECT price FROM products WHERE id = ?),?)";
-        for(OrdersItemsDTO ordersItem : ordersItems){
-            Long productId = ordersItem.getProductId();
-            int quantity = ordersItem.getQuantity();
-            String spec = ordersItem.getSpec();
-            jdbc.update(item_sql,orderNo,productId,productId,spec,productId,quantity);
-        }
-        //根据订单号获取该订单再返回前端
-        OrdersEntity orderEntityById = getOrderById(orderNo);
-        Long orderId = orderEntityById.getId();
-        //log.info(orderEntityById.toString());
-        Map<Long, List<OrdersItemsEntity>> ordersItems1 = getOrdersItems(Collections.singletonList(orderId));
-        //log.info("ordersItems1: " + ordersItems1.toString());
-        OrdersVO vo = new OrdersVO();
+        String addressJson = objectMapper.writeValueAsString(addressVO);
 
-        BeanUtils.copyProperties(orderEntityById, vo);   // 单对象复制，字段名要一致
-        //log.info(vo.toString());
-        List<OrderItemsVO> items = new ArrayList<>();
-        List<OrdersItemsEntity> orDefault = ordersItems1.getOrDefault(orderEntityById.getId(), List.of());
-        //log.info("orDefault{}", orDefault.toString());
-        for (OrdersItemsEntity item : orDefault) {
-            OrderItemsVO iv = new OrderItemsVO();
-            //log.info(item.toString());
-
-            BeanUtils.copyProperties(item, iv);
-            //log.info(iv.toString());
-            items.add(iv);
+        // 订单壳：成功后有 orderNo；幂等冲突时 created=false，直接返回已有订单
+        InsertResult insertResult = insertOrder(pricing, userId, idemKey, addressJson);
+        String orderNo = insertResult.orderNo();
+        if (!insertResult.created()) {
+            return getTrueOrdersVO(orderNo);
         }
-        //log.info(items.toString());
-        vo.setItems(items);
+
+        // 1) 原子扣库存：库存不足时这条 UPDATE 影响 0 行，抛异常回滚整单
+        for (OrderLine line : pricing.lines()) {
+            int rows = jdbc.update(
+                    "UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?",
+                    line.quantity(), line.productId(), line.quantity());
+            if (rows != 1) {
+                throw new BizException(ErrorCode.STOCK_NOT_ENOUGH,
+                        "商品「" + line.name() + "」库存不足，请调整数量后重试");
+            }
+        }
+
+        // 2) 原子核销优惠券：并发下单同一张券时只有一单能成功
+        if (pricing.couponApplied()) {
+            int rows = couponsRepository.consumeCoupon(userId, pricing.appliedCouponId(), orderNo);
+            if (rows != 1) {
+                throw new BizException(ErrorCode.COUPON_INVALID, "优惠券已被使用或已过期");
+            }
+        }
+
+        // 3) 写订单明细（价格、名称、规格都是下单那一刻的快照）
+        Long orderId = jdbc.queryForObject("SELECT id FROM orders WHERE order_no = ?", Long.class, orderNo);
+        List<Object[]> itemArgs = pricing.lines().stream()
+                .map(line -> new Object[]{
+                        orderId, line.productId(), line.name(), line.spec(), line.price(), line.quantity()
+                })
+                .toList();
+        jdbc.batchUpdate(
+                "INSERT INTO order_items (order_id, product_id, product_name, spec, price, quantity) " +
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                itemArgs);
+
+        // 4) 清购物车（阶段 1 会把它挪到 order.created 事件消费者里）
         if ("cart".equals(ordersDTO.getSource())) {
-            String deleteCartSql =
-                    "DELETE FROM cart_items WHERE user_id = ? AND product_id = ? AND spec = ?";
-
-            List<Object[]> args = ordersDTO.getItems().stream()
-                    .map(i -> new Object[]{ userId, i.getProductId(), i.getSpec() })
+            List<Object[]> deleteArgs = pricing.lines().stream()
+                    .map(line -> new Object[]{userId, line.productId(), line.spec()})
                     .toList();
-
-            jdbc.batchUpdate(deleteCartSql, args);
+            jdbc.batchUpdate(
+                    "DELETE FROM cart_items WHERE user_id = ? AND product_id = ? AND spec = ?",
+                    deleteArgs);
         }
 
+        return getTrueOrdersVO(orderNo);
+    }
+
+    /*
+     *插入订单壳。订单号冲突时换一个号重试；幂等键冲突时把已有订单号读出来（锁定读，避免 RR 快照看不到刚提交的单）。
+     */
+    private InsertResult insertOrder(OrderPricing pricing, Long userId, String idemKey, String addressJson) {
+        String sql = "INSERT INTO orders (order_no, user_id, status, item_amount, ship_fee, discount, " +
+                "pay_amount, address_snapshot, user_coupon_id, stock_deducted, idempotency_key) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)";
+
+        for (int attempt = 1; attempt <= ORDER_NO_MAX_RETRY; attempt++) {
+            String orderNo = newOrderNo();
+            try {
+                jdbc.update(sql,
+                        orderNo, userId, STATUS_PENDING_SHIP,
+                        pricing.itemAmount(), pricing.shipFee(), pricing.discount(), pricing.payAmount(),
+                        addressJson, pricing.appliedCouponId(), idemKey);
+                return new InsertResult(orderNo, true);
+            } catch (DuplicateKeyException e) {
+                if (idemKey != null) {
+                    String existing = findOrderNoByIdempotencyKey(userId, idemKey, true);
+                    if (existing != null) {
+                        log.info("幂等键并发命中 userId={} orderNo={}", userId, existing);
+                        return new InsertResult(existing, false);
+                    }
+                }
+                log.warn("订单号冲突，重新生成 attempt={} orderNo={}", attempt, orderNo);
+            }
+        }
+        throw new BizException(ErrorCode.COMMON_ERROR, "订单提交冲突，请稍后重试");
+    }
+
+    /*
+     *读取已有幂等订单号。forUpdate=true 用锁定读，确保能看到并发事务刚提交的行。
+     */
+    private String findOrderNoByIdempotencyKey(Long userId, String idemKey, boolean forUpdate) {
+        String sql = "SELECT order_no FROM orders WHERE user_id = ? AND idempotency_key = ?"
+                + (forUpdate ? " FOR UPDATE" : "");
+        List<String> list = jdbc.query(sql, (rs, i) -> rs.getString("order_no"), userId, idemKey);
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    private String normalizeIdempotencyKey(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String key = raw.trim();
+        if (key.isEmpty()) {
+            return null;
+        }
+        return key.length() <= IDEMPOTENCY_KEY_MAX_LENGTH
+                ? key
+                : key.substring(0, IDEMPOTENCY_KEY_MAX_LENGTH);
+    }
+
+    private String newOrderNo() {
+        // SG + 毫秒时间 + 3 位随机，22 位；唯一索引 uk_order_no 兜底，冲突由 insertOrder 重试
+        return "SG" + LocalDateTime.now().format(ORDER_NO_TIME)
+                + String.format("%03d", ThreadLocalRandom.current().nextInt(1000));
+    }
+
+    /*
+     *预结算：只算金额，不落库、不核销优惠券
+     */
+    @Transactional(readOnly = true)
+    public OrderPreviewVO previewOrders(OrdersDTO ordersDTO, Long userId) {
+        OrderPricing pricing = priceOrder(ordersDTO, userId);
+        OrderPreviewVO vo = new OrderPreviewVO();
+        vo.setItemAmount(pricing.itemAmount());
+        vo.setShipFee(pricing.shipFee());
+        vo.setDiscount(pricing.discount());
+        vo.setPayAmount(pricing.payAmount());
+        vo.setUserCouponId(pricing.couponApplied() ? pricing.appliedCouponId() : null);
+        vo.setCouponMessage(pricing.couponMessage());
         return vo;
     }
+
     /*
-    *计算订单金额
-    *预结算和下单共用这一套算法，避免两边算出来的钱不一致
-    *只读：不核销优惠券、不写库
+     *统一计价：读商品价格 → 校验优惠券 → 算商品总额/优惠/应付。
+     *下单和预结算共用，避免“两处一起改”的漂移。
      */
-    private OrderPreviewVO calcOrder(OrdersDTO ordersDTO, Long userId) {
-        String product_sql = "SELECT price FROM products WHERE id = ?";
-        List<OrdersItemsDTO> ordersItems = ordersDTO.getItems();
-        if (ordersItems == null || ordersItems.isEmpty()) {
+    private OrderPricing priceOrder(OrdersDTO ordersDTO, Long userId) {
+        List<OrdersItemsDTO> rawItems = ordersDTO.getItems();
+        if (rawItems == null || rawItems.isEmpty()) {
             throw new BizException(ErrorCode.ORDER_ITEMS_EMPTY);
         }
-        //商品总额
+
+        Map<Long, ProductRow> products = loadProducts(rawItems);
+        List<OrderLine> lines = new ArrayList<>(rawItems.size());
         BigDecimal itemAmount = BigDecimal.ZERO;
-        for (OrdersItemsDTO ordersItem : ordersItems) {
-            Long productId = ordersItem.getProductId();
-            int quantity = ordersItem.getQuantity();
-            BigDecimal price = jdbc.queryForObject(product_sql, BigDecimal.class, productId);
-            itemAmount = itemAmount.add(price.multiply(BigDecimal.valueOf(quantity))
-                    .setScale(2, RoundingMode.HALF_DOWN));
+
+        for (OrdersItemsDTO item : rawItems) {
+            if (item.getProductId() == null || item.getQuantity() == null || item.getQuantity() <= 0) {
+                throw new BizException(ErrorCode.COMMON_ERROR, "商品数量不合法");
+            }
+            ProductRow product = products.get(item.getProductId());
+            if (product == null) {
+                throw new BizException(ErrorCode.COMMON_ERROR, "商品不存在或已下架");
+            }
+            String spec = (item.getSpec() == null || item.getSpec().isBlank())
+                    ? product.spec() : item.getSpec();
+            lines.add(new OrderLine(product.id(), product.name(), spec, product.price(), item.getQuantity()));
+            itemAmount = itemAmount.add(
+                    product.price().multiply(BigDecimal.valueOf(item.getQuantity()))
+                            .setScale(2, RoundingMode.HALF_DOWN));
         }
-        //运费暂时为0，后续按收货地址和活动规则计算
+
+        // 运费暂时为 0，后续按收货地址和活动规则计算
         BigDecimal shipFee = BigDecimal.ZERO;
         BigDecimal discount = BigDecimal.ZERO;
-        Long usedCouponId = null;
+        Long appliedCouponId = null;
+        boolean couponApplied = false;
         String couponMessage = null;
-        log.info("couponId{}",String.valueOf(ordersDTO.getCouponId()));
-        if(ordersDTO.getCouponId()!=null){
-            //查询优惠卷
-            UserCouponsVO userCouponsVO = couponsRepository.queryUserCouponById(userId, ordersDTO.getCouponId());
-            //校验：不存在或已经被使用
-            if (userCouponsVO == null || Boolean.TRUE.equals(userCouponsVO.getUsed())) {
-                throw new BizException(ErrorCode.COUPON_INVALID);
+
+        if (ordersDTO.getCouponId() != null) {
+            UserCouponsVO coupon = couponsRepository.queryUserCouponById(userId, ordersDTO.getCouponId());
+            if (coupon == null || Boolean.TRUE.equals(coupon.getUsed())) {
+                throw new BizException(ErrorCode.COUPON_INVALID, "优惠券已过期或已被使用");
             }
-            BigDecimal minAmount = userCouponsVO.getMinAmount() == null
-                    ? BigDecimal.ZERO : userCouponsVO.getMinAmount();
-            BigDecimal offAmount = userCouponsVO.getOffAmount() == null
-                    ? BigDecimal.ZERO : userCouponsVO.getOffAmount();
+            BigDecimal minAmount = coupon.getMinAmount() == null ? BigDecimal.ZERO : coupon.getMinAmount();
+            BigDecimal offAmount = coupon.getOffAmount() == null ? BigDecimal.ZERO : coupon.getOffAmount();
             if (itemAmount.compareTo(minAmount) >= 0) {
                 discount = offAmount;
-                usedCouponId = ordersDTO.getCouponId();
+                appliedCouponId = ordersDTO.getCouponId();
+                couponApplied = true;
             } else {
-                //没到门槛不算报错，只告诉前端为什么没优惠
+                // 没到门槛不算报错，只告诉前端为什么没优惠；这张券也不会被核销
                 couponMessage = "满" + minAmount.stripTrailingZeros().toPlainString() + "元可用";
             }
         }
+
         BigDecimal payAmount = itemAmount.add(shipFee).subtract(discount);
-        if (payAmount.compareTo(BigDecimal.ZERO) < 0) {
+        if (payAmount.signum() < 0) {
             payAmount = BigDecimal.ZERO;
         }
-        log.info("itemAmount{}",String.valueOf(itemAmount));
-        log.info("payAmount{}",String.valueOf(payAmount));
 
-        OrderPreviewVO vo = new OrderPreviewVO();
-        vo.setItemAmount(itemAmount);
-        vo.setShipFee(shipFee);
-        vo.setDiscount(discount);
-        vo.setPayAmount(payAmount);
-        vo.setUserCouponId(usedCouponId);
-        vo.setCouponMessage(couponMessage);
-        return vo;
+        return new OrderPricing(lines, itemAmount, shipFee, discount, payAmount,
+                appliedCouponId, couponApplied, couponMessage);
     }
 
-    /*
-    *预结算：只算金额，不落库、不核销优惠券
-     */
-    public OrderPreviewVO previewOrders(OrdersDTO ordersDTO, Long userId) {
-        return calcOrder(ordersDTO, userId);
+    private Map<Long, ProductRow> loadProducts(List<OrdersItemsDTO> items) {
+        List<Long> ids = items.stream()
+                .map(OrdersItemsDTO::getProductId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        Map<Long, ProductRow> products = new HashMap<>();
+        jdbc.query(
+                "SELECT id, name, spec, price, stock FROM products WHERE id IN (" + placeholders + ")",
+                rs -> {
+                    products.put(rs.getLong("id"), new ProductRow(
+                            rs.getLong("id"), rs.getString("name"), rs.getString("spec"),
+                            rs.getBigDecimal("price"), rs.getInt("stock")));
+                },
+                ids.toArray());
+        return products;
     }
 
     /*
     *根据订单号获取可以返回前端的订单（包含items）
      */
-    public OrdersVO getTrueOrdersVO(String orderNo){
+    public OrdersVO getTrueOrdersVO(String orderNo) {
         OrdersEntity ordersEntity = getOrderById(orderNo);
+        if (ordersEntity == null) {
+            throw new BizException(ErrorCode.ORDER_NOT_FOUND);
+        }
         OrdersVO vo = new OrdersVO();
         BeanUtils.copyProperties(ordersEntity, vo);
-        //获取items
+
         Map<Long, List<OrdersItemsEntity>> ordersItems
                 = getOrdersItems(Collections.singletonList(ordersEntity.getId()));
-        List<OrderItemsVO>  items = new ArrayList<>();
-        //获取每个订单的商品集合
-        List<OrdersItemsEntity> orDefault =
-                ordersItems.getOrDefault(ordersEntity.getId(), List.of());
-        for (OrdersItemsEntity item : orDefault) {
+        List<OrderItemsVO> items = new ArrayList<>();
+        for (OrdersItemsEntity item : ordersItems.getOrDefault(ordersEntity.getId(), List.of())) {
             OrderItemsVO iv = new OrderItemsVO();
             BeanUtils.copyProperties(item, iv);
             items.add(iv);
-
         }
         vo.setItems(items);
         return vo;
-
-
     }
 
+    /*
+     *取消订单（仅 待发货 可取消）：
+     * 1. 回补库存（只回补新逻辑扣过库存的单，历史单 stock_deducted=0 跳过）；
+     * 2. 退回未过期优惠券；
+     * 3. 不再删除 order_items —— 取消是业务状态，不是数据删除，明细必须保留用于对账。
+     */
+    @Transactional
+    public OrdersVO cancelOrders(String orderNo, Long userId) {
+        OrdersEntity order = lockOrder(orderNo, userId);
+        if (order == null) {
+            throw new BizException(ErrorCode.ORDER_NOT_FOUND);
+        }
+        if (!STATUS_PENDING_SHIP.equals(order.getStatus())) {
+            throw new BizException(ErrorCode.ORDER_STATUS_INVALID,
+                    "当前状态为「" + order.getStatus() + "」，不能取消");
+        }
+
+        releaseStock(order);
+        if (order.getUserCouponId() != null) {
+            int couponRows = couponsRepository.releaseCoupon(orderNo);
+            log.info("取消订单退回优惠券 orderNo={} rows={}", orderNo, couponRows);
+        }
+
+        int rows = jdbc.update(
+                "UPDATE orders SET status = ? WHERE id = ? AND status = ?",
+                STATUS_CANCELED, order.getId(), STATUS_PENDING_SHIP);
+        if (rows != 1) {
+            throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "订单状态已变化，请刷新后重试");
+        }
+        return getTrueOrdersVO(orderNo);
+    }
 
     /*
-    *取消订单
-    *
+     *模拟发货（仅 待发货 可发货）：正式环境应放在内部/管理端接口并加角色校验
      */
-   public OrdersVO cancelOrders(String orderNo) {
-        String order_sql = "UPDATE orders SET status = '已取消' WHERE order_no = ?";
-        String item_sql = "DELETE FROM order_items WHERE order_id = (SELECT id FROM orders WHERE order_no = ?)";
-        jdbc.update(order_sql, orderNo);
-       OrdersVO trueOrdersVO = getTrueOrdersVO(orderNo);
-       jdbc.update(item_sql, orderNo);
-        return trueOrdersVO;
-   }
-
-   /*
-   *模拟发货
-   *
-    */
+    @Transactional
     public OrdersVO shipOrders(String orderNo) {
-        String sql = "UPDATE orders SET status = '待收货' ,ship_time = NOW() WHERE order_no = ?";
-        jdbc.update(sql,orderNo);
+        OrdersEntity order = lockOrder(orderNo, null);
+        if (order == null) {
+            throw new BizException(ErrorCode.ORDER_NOT_FOUND);
+        }
+        if (!STATUS_PENDING_SHIP.equals(order.getStatus())) {
+            throw new BizException(ErrorCode.ORDER_STATUS_INVALID,
+                    "当前状态为「" + order.getStatus() + "」，不能发货");
+        }
+        int rows = jdbc.update(
+                "UPDATE orders SET status = ?, ship_time = NOW() WHERE id = ? AND status = ?",
+                STATUS_SHIPPED, order.getId(), STATUS_PENDING_SHIP);
+        if (rows != 1) {
+            throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "订单状态已变化，请刷新后重试");
+        }
         return getTrueOrdersVO(orderNo);
-
     }
 
     /*
-    *确认收货
-    *
+     *确认收货（仅 待收货 → 已完成）
      */
-    public OrdersVO receiveOrders(String orderNo) {
-        String sql = "UPDATE orders SET status = '已完成' ,receive_time = NOW() WHERE order_no = ?";
-        jdbc.update(sql,orderNo);
+    @Transactional
+    public OrdersVO receiveOrders(String orderNo, Long userId) {
+        OrdersEntity order = lockOrder(orderNo, userId);
+        if (order == null) {
+            throw new BizException(ErrorCode.ORDER_NOT_FOUND);
+        }
+        if (!STATUS_SHIPPED.equals(order.getStatus())) {
+            throw new BizException(ErrorCode.ORDER_STATUS_INVALID,
+                    "当前状态为「" + order.getStatus() + "」，不能确认收货");
+        }
+        int rows = jdbc.update(
+                "UPDATE orders SET status = ?, receive_time = NOW() WHERE id = ? AND status = ?",
+                STATUS_DONE, order.getId(), STATUS_SHIPPED);
+        if (rows != 1) {
+            throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "订单状态已变化，请刷新后重试");
+        }
         return getTrueOrdersVO(orderNo);
     }
 
     /*
-    *按订单号取订单详情，同时校验归属
-    *不是本人的订单和查不到一样处理，不暴露订单是否存在
+     *按订单号取订单详情，同时校验归属
+     *不是本人的订单和查不到一样处理，不暴露订单是否存在
      */
     public OrdersVO getOrderDetail(String orderNo, Long userId) {
         String sql = "SELECT COUNT(*) FROM orders WHERE order_no = ? AND user_id = ?";
         Integer exist = jdbc.queryForObject(sql, Integer.class, orderNo, userId);
         if (exist == null || exist == 0) {
-            throw new BizException(ErrorCode.COMMON_ERROR, "订单不存在或无权查看");
+            throw new BizException(ErrorCode.ORDER_NOT_FOUND, "订单不存在或无权查看");
         }
         return getTrueOrdersVO(orderNo);
+    }
+
+    /*
+     *锁定订单行：所有状态迁移先 FOR UPDATE，避免两个请求同时看到旧状态。
+     */
+    private OrdersEntity lockOrder(String orderNo, Long userId) {
+        StringBuilder sql = new StringBuilder("SELECT " + ORDER_COLUMNS + " FROM orders WHERE order_no = ? ");
+        List<Object> args = new ArrayList<>();
+        args.add(orderNo);
+        if (userId != null) {
+            sql.append("AND user_id = ? ");
+            args.add(userId);
+        }
+        sql.append("FOR UPDATE");
+        List<OrdersEntity> list = jdbc.query(sql.toString(), (rs, i) -> mapOrder(rs), args.toArray());
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    /*
+     *取消订单时回补库存。历史订单（stock_deducted=0）不能回补，
+     *否则会把从未扣过的库存凭空加上去。
+     */
+    private void releaseStock(OrdersEntity order) {
+        if (!Boolean.TRUE.equals(order.getStockDeducted())) {
+            log.info("历史订单未扣过库存，跳过回补 orderNo={}", order.getOrderNo());
+            return;
+        }
+        List<OrderLine> lines = jdbc.query(
+                "SELECT product_id, quantity FROM order_items WHERE order_id = ?",
+                (rs, i) -> new OrderLine(rs.getLong("product_id"), null, null, null, rs.getInt("quantity")),
+                order.getId());
+        for (OrderLine line : lines) {
+            int rows = jdbc.update("UPDATE products SET stock = stock + ? WHERE id = ?",
+                    line.quantity(), line.productId());
+            if (rows != 1) {
+                log.warn("取消订单回补库存失败，商品可能已删除 orderNo={} productId={}",
+                        order.getOrderNo(), line.productId());
+            }
+        }
+    }
+
+    private OrdersEntity mapOrder(ResultSet rs) throws SQLException {
+        OrdersEntity e = new OrdersEntity();
+        e.setId(rs.getLong("id"));
+        e.setOrderNo(rs.getString("order_no"));
+        e.setUserId(rs.getLong("user_id"));
+        e.setStatus(rs.getString("status"));
+        e.setItemAmount(rs.getBigDecimal("item_amount"));
+        e.setShipFee(rs.getBigDecimal("ship_fee"));
+        e.setDiscount(rs.getBigDecimal("discount"));
+        e.setPayAmount(rs.getBigDecimal("pay_amount"));
+
+        String json = rs.getString("address_snapshot");
+        e.setAddressSnapshot(json == null ? null : objectMapper.readValue(json, AddressVO.class));
+
+        long userCouponId = rs.getLong("user_coupon_id");
+        e.setUserCouponId(rs.wasNull() ? null : userCouponId);
+        e.setStockDeducted(rs.getBoolean("stock_deducted"));
+        e.setIdempotencyKey(rs.getString("idempotency_key"));
+
+        e.setCreatedAt(toLocalDateTime(rs.getTimestamp("created_at")));
+        e.setShipTime(toLocalDateTime(rs.getTimestamp("ship_time")));
+        e.setReceiveTime(toLocalDateTime(rs.getTimestamp("receive_time")));
+        return e;
+    }
+
+    private LocalDateTime toLocalDateTime(Timestamp ts) {
+        return ts == null ? null : ts.toLocalDateTime();
     }
 }

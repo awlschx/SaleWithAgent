@@ -3,8 +3,12 @@ package com.chx.saleswithagent.Agent.AgentService;
 import com.chx.saleswithagent.Agent.ProductsRetriever;
 import com.chx.saleswithagent.DTO.Candidate;
 import com.chx.saleswithagent.DTO.Slot;
+import com.chx.saleswithagent.Repository.ProductsRepository;
 import com.chx.saleswithagent.Result.SliceResult;
+import com.chx.saleswithagent.Service.Impl.ProductsServiceImpl;
 import com.chx.saleswithagent.VO.AgentMilvusVO;
+import com.chx.saleswithagent.VO.ProductsVO;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -33,6 +37,8 @@ public class ProductSearchService {
     /* 真正塞给模型的条数：再多会挤占上下文 */
     private static final int DISPLAY_LIMIT = 5;
 
+    @Resource
+    private ProductsRepository productsRepository;
     private final ProductsRetriever productsRetriever;
     private final NamedParameterJdbcTemplate namedJdbc;
 
@@ -127,6 +133,25 @@ public class ProductSearchService {
             log.error("商品检索失败 query={} slot={}", query, slot, e);
             return "商品检索暂时不可用，请稍后再试";
         }
+    }
+
+    public String  getProduct(long id) {
+        ProductsVO productsVO =  productsRepository.getProduct(id);
+       ProductDetail detail =  new ProductDetail(productsVO.getId(),
+                productsVO.getName(),
+                productsVO.getSpecs(),
+                productsVO.getCategory(),
+                productsVO.getPrice(),
+                productsVO.getSales(),
+                productsVO.getStock());
+        return detail.id+"|"+detail.name+"规格|"+detail.spec+"类别|"+detail.category+"价格|"+detail.price+"销量|"+detail.sales+"库存|"+detail.stock;
+    }
+
+    public record ProductDetail(int id, String name, List<String> spec, String category
+            , BigDecimal price,int sales,int stock){
+//        String toLine(){
+//            return id+"|"+name+"规格|"+spec+"类别|"+category+"价格|"+price+"销量|"+sales+"库存|"+stock;
+//        }
     }
 
     private Map<Long, ProductRow> loadByIds(List<Long> ids) {

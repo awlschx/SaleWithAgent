@@ -45,7 +45,7 @@ public class CouponsServiceImpl implements CouponsService {
 
     @Override
     @Transactional
-    public Boolean deleteCoupons(Long userCouponsId) {
-        return couponsRepository.deleteCoupons(userCouponsId);
+    public Boolean deleteCoupons(Long userId, Long userCouponsId) {
+        return couponsRepository.deleteCoupons(userId, userCouponsId);
     }
 }

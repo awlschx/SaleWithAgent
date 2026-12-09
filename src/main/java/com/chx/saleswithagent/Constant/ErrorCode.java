@@ -10,6 +10,8 @@ public enum ErrorCode {
     ORDER_NOT_FOUND(40006,"订单不存在或无权操作"),
     ORDER_NOT_FINISHED(40007,"订单完成后才能评价"),
     REVIEW_DUPLICATED(40008,"该商品已评价过了"),
+    STOCK_NOT_ENOUGH(40010,"商品库存不足"),
+    ORDER_STATUS_INVALID(40011,"订单当前状态不允许该操作"),
     HEADER_ERROR(401,"请求头错误");
 
     private final int code;

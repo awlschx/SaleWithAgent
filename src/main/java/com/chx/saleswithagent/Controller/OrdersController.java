@@ -42,14 +42,15 @@ public class OrdersController {
 
     /*
     *提交订单
-    *
+    *前端每次结算生成一个 Idempotency-Key 并在重试时复用；同一用户同一键只会落一张订单
      */
     @PostMapping
-    public Result addOrders(@RequestBody OrdersDTO ordersDTO){
+    public Result addOrders(@RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+                            @RequestBody OrdersDTO ordersDTO){
         log.info("添加订单");
         log.info(ordersDTO.toString());
         Long userId = UserContext.getUserId();
-        return Result.ok(ordersService.addOrders(ordersDTO,userId));
+        return Result.ok(ordersService.addOrders(ordersDTO,userId,idempotencyKey));
     }
 
     /*
@@ -58,8 +59,8 @@ public class OrdersController {
      */
     @PostMapping("/{orderNo}/cancel")
     public Result cancelOrders(@PathVariable String orderNo){
-
-        return Result.ok(ordersService.cancelOrders(orderNo));
+        Long userId = UserContext.getUserId();
+        return Result.ok(ordersService.cancelOrders(orderNo, userId));
     }
     /*
     *模拟发货
@@ -78,7 +79,8 @@ public class OrdersController {
      */
     @PostMapping("/{orderNo}/receive")
     public Result receiveOrders(@PathVariable String orderNo){
-        return Result.ok(ordersService.receiveOrders(orderNo));
+        Long userId = UserContext.getUserId();
+        return Result.ok(ordersService.receiveOrders(orderNo, userId));
     }
 
     /*

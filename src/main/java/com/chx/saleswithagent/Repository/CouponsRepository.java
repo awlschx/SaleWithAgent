@@ -62,28 +62,36 @@ public class CouponsRepository {
      */
     @Transactional
     public UserCouponsVO clickCoupons(Long userId, Long templateId) {
+        /*
+         * 先原子占一个模板名额，再插用户券：
+         * 旧写法“查 claimed_count 再 insert 再 +1”在并发领最后一张券时会超发；
+         * UPDATE ... WHERE claimed_count < total_stock 把判断和扣减合成一条语句。
+         * 重复领取抛出的 BizException 会让整个事务回滚，名额自动退回。
+         */
+        int reserved = jdbc.update(
+                "UPDATE coupon_templates SET claimed_count = claimed_count + 1 " +
+                        "WHERE id = ? AND status = 1 AND claimed_count < total_stock",
+                templateId);
+        if (reserved == 0) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "优惠券已领完或已下架");
+        }
+
         try {
             int rows = jdbc.update(
                     "INSERT INTO user_coupons (user_id, template_id, used, expire_at) " +
                             "SELECT ?, t.id, 0, DATE_ADD(NOW(), INTERVAL t.valid_days DAY) " +
-                            "FROM coupon_templates t " +
-                            "WHERE t.id = ? AND t.status = 1 AND t.claimed_count < t.total_stock",
+                            "FROM coupon_templates t WHERE t.id = ?",
                     userId, templateId);
-
             if (rows == 0) {
                 throw new BizException(ErrorCode.COMMON_ERROR, "优惠券已领完或已下架");
             }
-
-            jdbc.update(
-                    "UPDATE coupon_templates SET claimed_count = claimed_count + 1 WHERE id = ?",
-                    templateId);
-
-            // 再查一次返回给前端
-            return queryUserCoupon(userId, templateId);
-
         } catch (DuplicateKeyException e) {
+            // 同一用户同一模板只能领一张；事务回滚会把上面多占的名额还回去
             throw new BizException(ErrorCode.COMMON_ERROR, "已经领取过该优惠券");
         }
+
+        // 再查一次返回给前端
+        return queryUserCoupon(userId, templateId);
     }
 
     public UserCouponsVO queryUserCoupon(Long userId, Long templateId) {
@@ -152,7 +160,7 @@ public class CouponsRepository {
     }
     /*
     *根据user_coupon的id查优惠卷
-    *
+    *过期的券按“不可用”处理，避免结算页停留在旧数据时把过期券算进优惠
      */
     public UserCouponsVO queryUserCouponById(Long userId, Long userCouponId) {
         String sql =
@@ -160,7 +168,7 @@ public class CouponsRepository {
                         "       t.category, uc.used, uc.expire_at " +
                         "FROM user_coupons uc " +
                         "JOIN coupon_templates t ON t.id = uc.template_id " +
-                        "WHERE uc.id = ? AND uc.user_id = ?";
+                        "WHERE uc.id = ? AND uc.user_id = ? AND uc.expire_at > NOW()";
         List<UserCouponsVO> list = jdbc.query(sql, (rs, i) -> {
             UserCouponsVO v = new UserCouponsVO();
             v.setId(rs.getLong("id"));
@@ -177,12 +185,33 @@ public class CouponsRepository {
     }
 
     /*
-    *根据usercoupons的id删除用户的优惠卷·
-    *
+     *核销优惠券：判断、改状态、写订单号合成一条 UPDATE。
+     *返回 0 行说明券已被别的请求用掉/已过期，调用方必须失败并回滚整单。
      */
-    public Boolean deleteCoupons(Long userCouponsId) {
-        String sql = "DELETE FROM user_coupons WHERE id = ?";
-        return jdbc.update(sql, userCouponsId) > 0;
+    public int consumeCoupon(Long userId, Long userCouponId, String orderNo) {
+        return jdbc.update(
+                "UPDATE user_coupons SET used = 1, used_at = NOW(), order_no = ? " +
+                        "WHERE id = ? AND user_id = ? AND used = 0 AND expire_at > NOW()",
+                orderNo, userCouponId, userId);
+    }
 
+    /*
+     *取消订单时退回优惠券：只退还没过期的券，过期券按业务规则作废（保持 used=1）。
+     *按订单号回查，避免依赖订单表里的 user_coupon_id 是否还在。
+     */
+    public int releaseCoupon(String orderNo) {
+        return jdbc.update(
+                "UPDATE user_coupons SET used = 0, used_at = NULL, order_no = NULL " +
+                        "WHERE order_no = ? AND used = 1 AND expire_at > NOW()",
+                orderNo);
+    }
+
+    /*
+    *用户主动删除自己的优惠卷：只能删自己且未使用的券。
+    *已使用的券必须保留，否则订单的 user_coupon_id 会变成悬空引用，退款/对账无法还原。
+     */
+    public Boolean deleteCoupons(Long userId, Long userCouponsId) {
+        String sql = "DELETE FROM user_coupons WHERE id = ? AND user_id = ? AND used = 0";
+        return jdbc.update(sql, userCouponsId, userId) > 0;
     }
 }

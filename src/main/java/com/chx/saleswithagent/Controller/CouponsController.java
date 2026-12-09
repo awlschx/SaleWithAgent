@@ -51,6 +51,7 @@ public class CouponsController {
      */
     @DeleteMapping("/delete")
     public Result deleteCoupons(@RequestParam Long userCouponsId){
-        return Result.ok(couponsService.deleteCoupons(userCouponsId));
+        Long userId = UserContext.getUserId();
+        return Result.ok(couponsService.deleteCoupons(userId, userCouponsId));
     }
 }
