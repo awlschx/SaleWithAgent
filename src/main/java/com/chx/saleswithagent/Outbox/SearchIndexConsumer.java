@@ -1,0 +1,91 @@
+package com.chx.saleswithagent.Outbox;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 搜索索引消费者：把商品最新的价格/销量/库存投影到 product_search_doc。
+ *
+ * 这是“索引投影”的 DB 版实现：接 Elasticsearch 后，把这里的 upsert 换成 ES 客户端即可，
+ * 订单事务不需要知道索引存在。索引可随时从 products 全量重建。
+ */
+@Component
+@Slf4j
+public class SearchIndexConsumer implements OutboxConsumer {
+
+    private static final String NAME = "product-search-index";
+
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper objectMapper;
+    private final ConsumeLog consumeLog;
+
+    public SearchIndexConsumer(JdbcTemplate jdbc, ObjectMapper objectMapper, ConsumeLog consumeLog) {
+        this.jdbc = jdbc;
+        this.objectMapper = objectMapper;
+        this.consumeLog = consumeLog;
+    }
+
+    @Override
+    public String name() {
+        return NAME;
+    }
+
+    @Override
+    public Set<String> eventTypes() {
+        return Set.of(OutboxEventTypes.ORDER_CREATED, OutboxEventTypes.ORDER_CANCELED);
+    }
+
+    @Override
+    @Transactional
+    public void consume(OutboxEvent event) throws Exception {
+        if (!consumeLog.markOnce(event.getEventId(), NAME)) {
+            return;
+        }
+
+        JsonNode payload = objectMapper.readTree(event.getPayload());
+        JsonNode items = payload.path("items");
+        if (!items.isArray() || items.size() == 0) {
+            return;
+        }
+
+        Set<Long> productIds = new LinkedHashSet<>();
+        for (JsonNode item : items) {
+            productIds.add(item.path("productId").asLong());
+        }
+
+        int updated = 0;
+        for (Long productId : productIds) {
+            List<ProductDoc> docs = jdbc.query(
+                    "SELECT id, name, category, price, sales, stock FROM products WHERE id = ?",
+                    (rs, i) -> new ProductDoc(
+                            rs.getLong("id"), rs.getString("name"), rs.getString("category"),
+                            rs.getBigDecimal("price"), rs.getInt("sales"), rs.getInt("stock")),
+                    productId);
+            if (docs.isEmpty()) {
+                continue;
+            }
+            ProductDoc doc = docs.get(0);
+            jdbc.update(
+                    "INSERT INTO product_search_doc (product_id, name, category, price, sales, stock, updated_at) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, NOW()) " +
+                            "ON DUPLICATE KEY UPDATE name = VALUES(name), category = VALUES(category), " +
+                            "price = VALUES(price), sales = VALUES(sales), stock = VALUES(stock), updated_at = NOW()",
+                    doc.id(), doc.name(), doc.category(), doc.price(), doc.sales(), doc.stock());
+            updated++;
+        }
+        log.info("search projection updated orderNo={} products={}",
+                payload.path("orderNo").asText(), updated);
+    }
+
+    private record ProductDoc(long id, String name, String category, BigDecimal price, int sales, int stock) {
+    }
+}

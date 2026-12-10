@@ -28,6 +28,15 @@ app:
   internal:
     token: "kfcvivo50"
 
+  # 阶段1 Outbox：当前用 DB 轮询 + 应用内消费者，后续可替换为 MQ
+  outbox:
+    enabled: true
+    batch-size: 50
+    relay-delay-ms: 1000
+    initial-delay-ms: 2000
+    lock-seconds: 60
+    max-retry: 8
+
   jwt:
     secret: "${JWT_SECRET:vIug98JVSsiSnLWva30E4rpzvziBYqJV20LsXUtofws=}"
     ttl-seconds: 7200000

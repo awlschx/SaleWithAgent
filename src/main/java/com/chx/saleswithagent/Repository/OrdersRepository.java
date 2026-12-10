@@ -7,9 +7,12 @@ import com.chx.saleswithagent.DTO.OrdersItemsDTO;
 import com.chx.saleswithagent.Entity.AddressEntity;
 import com.chx.saleswithagent.Entity.OrdersEntity;
 import com.chx.saleswithagent.Entity.OrdersItemsEntity;
+import com.chx.saleswithagent.Outbox.OutboxEventTypes;
+import com.chx.saleswithagent.Outbox.OutboxRepository;
 import com.chx.saleswithagent.VO.*;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -64,6 +67,8 @@ public class OrdersRepository {
     private CouponsRepository couponsRepository;
     @Resource
     private AddressRepository addressRepository;
+    @Resource
+    private OutboxRepository outboxRepository;
 
     public OrdersRepository(JdbcTemplate jdbc,
                             ObjectMapper objectMapper) {
@@ -222,15 +227,12 @@ public class OrdersRepository {
                         "VALUES (?, ?, ?, ?, ?, ?)",
                 itemArgs);
 
-        // 5) 清购物车（阶段 1 会把它挪到 order.created 事件消费者里）
-        if ("cart".equals(ordersDTO.getSource())) {
-            List<Object[]> deleteArgs = pricing.lines().stream()
-                    .map(line -> new Object[]{userId, line.productId(), line.spec()})
-                    .toList();
-            jdbc.batchUpdate(
-                    "DELETE FROM cart_items WHERE user_id = ? AND product_id = ? AND spec = ?",
-                    deleteArgs);
-        }
+        // 5) 写 Outbox 事件：清购物车、通知、索引、AI 上下文预热全部由消费者异步处理。
+        //    这里只记录“下单那一刻命中的 cart_item.id”，消费者精确删除，避免误删用户新加的商品。
+        List<Long> cartItemIds = "cart".equals(ordersDTO.getSource())
+                ? loadCartItemIds(userId, pricing.lines())
+                : List.of();
+        appendOrderEvent(OutboxEventTypes.ORDER_CREATED, orderNo, userId, pricing.lines(), cartItemIds);
 
         return getTrueOrdersVO(orderNo);
     }
@@ -450,6 +452,9 @@ public class OrdersRepository {
         if (rows != 1) {
             throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "订单状态已变化，请刷新后重试");
         }
+
+        // 取消事件同样走 Outbox：通知、索引、AI 上下文由消费者异步更新
+        appendOrderEvent(OutboxEventTypes.ORDER_CANCELED, orderNo, order.getUserId(), lines, List.of());
         return getTrueOrdersVO(orderNo);
     }
 
@@ -553,6 +558,57 @@ public class OrdersRepository {
                 "SELECT product_id, quantity FROM order_items WHERE order_id = ?",
                 (rs, i) -> new OrderLine(rs.getLong("product_id"), null, null, null, rs.getInt("quantity")),
                 orderId);
+    }
+
+    /*
+     *下单时命中的购物车行 id。异步清购物车必须按 id 精确删除，
+     *不能按 user+product+spec 盲删，否则会误删用户在清理前重新加回的商品。
+     */
+    private List<Long> loadCartItemIds(Long userId, List<OrderLine> lines) {
+        List<Long> ids = new ArrayList<>();
+        for (OrderLine line : lines) {
+            ids.addAll(jdbc.query(
+                    "SELECT id FROM cart_items WHERE user_id = ? AND product_id = ? AND spec = ?",
+                    (rs, i) -> rs.getLong(1),
+                    userId, line.productId(), line.spec()));
+        }
+        return ids;
+    }
+
+    /*
+     *写 Outbox 事件（与订单/库存/券同一事务）。
+     *事件体是消费者契约：只放它们需要的字段，后续扩展只加字段不删字段。
+     */
+    private void appendOrderEvent(String eventType,
+                                  String orderNo,
+                                  Long userId,
+                                  List<OrderLine> lines,
+                                  List<Long> cartItemIds) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("orderNo", orderNo);
+        payload.put("userId", userId);
+
+        List<Map<String, Object>> items = new ArrayList<>(lines.size());
+        for (OrderLine line : lines) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("productId", line.productId());
+            item.put("productName", line.name());
+            item.put("quantity", line.quantity());
+            items.add(item);
+        }
+        payload.put("items", items);
+        if (cartItemIds != null && !cartItemIds.isEmpty()) {
+            payload.put("cartItemIds", cartItemIds);
+        }
+        payload.put("occurredAt", LocalDateTime.now().toString());
+
+        outboxRepository.append(
+                UUID.randomUUID().toString(),
+                OutboxEventTypes.AGGREGATE_ORDER,
+                orderNo,
+                eventType,
+                objectMapper.writeValueAsString(payload),
+                MDC.get("traceId"));
     }
 
     /*

@@ -54,7 +54,10 @@ Comps.Checkout = {
       context.submitting = true;
       try {
         const order = await Orders.create(payload, context.key);
-        await Promise.allSettled([Coupons.loadMine(), context.fromCart ? Cart.load() : Promise.resolve()]);
+        /* 购物车由 order.created 消费者异步清理；本地先乐观移除，避免把旧数据拉回来 */
+        if (context.fromCart) Cart.removeLocal(context.items);
+        /* 优惠券刷新失败不能把已成功的下单显示成失败 */
+        await Promise.allSettled([Coupons.loadMine()]);
         if (Store.co === context) Store.co = null;
         toast('订单已提交，应付 ¥' + order.pay);
         go('#/me/orders');

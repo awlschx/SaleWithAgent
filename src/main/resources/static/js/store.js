@@ -100,6 +100,15 @@ const Cart = {
     Store.cartCount = cart?.totalQuantity || 0;
     Store.cartSelectedAmount = cart?.selectedAmount || 0;
   },
+  /* 下单成功后本地先移除已下单商品：清购物车已改为异步消费者，服务端可能还没删完；
+     不立即 Cart.load()，避免把旧数据又拉回来。下次进入购物车会从服务端刷新。 */
+  removeLocal(items) {
+    const keys = new Set((items || []).map(i => i.id + '|' + i.spec));
+    Store.cart = Store.cart.filter(i => !keys.has(i.k));
+    Store.cartCount = Store.cart.reduce((n, i) => n + i.qty, 0);
+    Store.cartSelectedAmount = Store.cart.filter(i => i.on)
+      .reduce((s, i) => s + (i.price || 0) * i.qty, 0);
+  },
   async load() {
     if (!Store.user) { this.apply(null); return; }
     this.apply(await API.getCart());
