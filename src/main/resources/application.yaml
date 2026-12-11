@@ -21,6 +21,25 @@ spring:
           min-idle: 0
           max-wait: 1000ms
 
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+        delivery.timeout.ms: 120000
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:order-consumers}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
+
 app:
   agent:
     base_url: http://127.0.0.1:8000
@@ -28,14 +47,23 @@ app:
   internal:
     token: "kfcvivo50"
 
-  # 阶段1 Outbox：当前用 DB 轮询 + 应用内消费者，后续可替换为 MQ
+  # 阶段1.5：outbox 投递模式。in-process 本地开发；kafka 走真实 broker
   outbox:
+    mode: ${OUTBOX_MODE:in-process}
     enabled: true
     batch-size: 50
     relay-delay-ms: 1000
     initial-delay-ms: 2000
     lock-seconds: 60
     max-retry: 8
+    publish-timeout-seconds: 10
+
+  kafka:
+    order-topic: ${KAFKA_ORDER_TOPIC:order-events}
+    dlt-topic: ${KAFKA_DLT_TOPIC:order-events.DLT}
+    consumer-group: ${KAFKA_CONSUMER_GROUP:order-consumers}
+    partitions: 3
+    replicas: 1
 
   jwt:
     secret: "${JWT_SECRET:vIug98JVSsiSnLWva30E4rpzvziBYqJV20LsXUtofws=}"

@@ -1,8 +1,8 @@
 # Agent 完成步骤清单
 
-> 更新时间：2026-12-10
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）已完成**；阶段 2（真实 MQ / 服务拆分）未开始。
-> 交易主链路仍为单库事务；阶段 1 用 MySQL `outbox_event` 做可靠事件表，应用内 relay + 消费者模拟 MQ 语义，后续可替换为 RocketMQ/Kafka。前端仅增加了下单后的购物车乐观清空。
+> 更新时间：2026-12-11
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）已完成**；阶段 2（服务拆分 / RocketMQ / CDC）未开始。
+> 交易主链路仍为单库事务；Outbox 支持两种投递模式：`in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）。
 
 ---
 
@@ -77,6 +77,14 @@
 | `SalesWIthAgentApplication.java` | `@EnableScheduling` |
 | `application.yaml` | `app.outbox.*` 配置（batch、间隔、租约、最大重试） |
 | `static/js/store.js` + `Checkout.js` | 下单成功后本地乐观移除已购商品，避免异步清理期间把旧购物车拉回来 |
+| `pom.xml` | 新增 `spring-boot-starter-kafka`（Boot 4 拆分模块后，只有 `spring-kafka` 不会自动配置 `KafkaTemplate`） |
+| `Outbox/OutboxPublisher.java` | 投递端口：in-process / Kafka 两种实现 |
+| `Outbox/OutboxMessageDispatcher.java` | 共享消费者分发器（listener 与 in-process 复用） |
+| `Outbox/InProcessOutboxPublisher.java` | 默认模式，直接分发消费者 |
+| `Outbox/KafkaOutboxPublisher.java` | `KafkaTemplate.send(...).get()` 等 broker ack 后返回；写 event_id/event_type/trace_id 头 |
+| `Outbox/KafkaOrderEventListener.java` | `@KafkaListener` 还原 `OutboxEvent`，调用 dispatcher；异常交给 Kafka 重试/DLT |
+| `Outbox/KafkaOutboxConfig.java` | 类型化 producer/consumer 工厂、topic、监听工厂、`DefaultErrorHandler` + DLT |
+| `application.yaml` | `app.outbox.mode`、`spring.kafka.*`、topic/group/partitions |
 
 ---
 
@@ -182,13 +190,85 @@
 **为什么先用 DB 轮询而不是直接上 MQ**
 
 - 不引入外部 broker，本地可运行、可验证，语义与 MQ 一致（至少一次、幂等、重试、DLQ）。
-- `outbox_event` 是可审计、可重放的事件台账；接 RocketMQ/Kafka 时只需把 relay 的“分发”换成 publish，消费者改成 listener。
+- `outbox_event` 是可审计、可重放的事件台账；Kafka 已按此路径接入，RocketMQ 同理，只需替换 publisher/listener。
 - CDC（Debezium）是后续可选方案：消息量大时省掉轮询，但 schema 与表结构耦合，第一版不引入。
 
 **异步清购物车的 UX 兜底**
 
 - 下单成功后前端 `Cart.removeLocal(context.items)` 先本地移除已购商品，**不再立即 `Cart.load()`**，避免把服务端尚未清理的旧数据拉回来。
 - 服务端消费者通常在 1s 内完成；若消费者失败，购物车会通过重试补清，同时 DLQ/告警暴露问题。
+
+### 8. 阶段 1.5：Kafka 接入
+
+**模式切换**
+
+```yaml
+app:
+  outbox:
+    mode: ${OUTBOX_MODE:in-process}   # in-process / kafka
+```
+
+- `in-process`：默认，不需要 broker；relay 直接调 `OutboxMessageDispatcher`。
+- `kafka`：relay 调 `KafkaOutboxPublisher`，等 broker ack 后 `markSent`；消费者由 `@KafkaListener` 触发。
+
+**链路**
+
+```
+OutboxRelay
+  → KafkaOutboxPublisher.publish()
+  → KafkaTemplate.send(record).get(10s)   // acks=all，等 broker ack
+  → outbox_event.status=SENT
+  → topic: order-events (key=orderNo)
+  → KafkaOrderEventListener（group=order-consumers）
+  → OutboxMessageDispatcher
+  → 4 个消费者 + consume_log 幂等
+  → 失败：DefaultErrorHandler 重试 2 次 → order-events.DLT
+```
+
+**消息约定**
+
+- key = `orderNo`，保证同一订单进同一分区；
+- headers：`event_id`、`event_type`、`trace_id`、`version`；
+- 消费失败直接抛异常，交给 Kafka 重试/DLT；`consume_log` 仍然防重复。
+
+**关键配置坑（实测踩过）**
+
+Kafka 要求：
+
+```
+delivery.timeout.ms >= linger.ms + request.timeout.ms
+```
+
+只设 `delivery.timeout.ms: 30000` 而 `request.timeout.ms` 默认 30000、`linger.ms` 5 时，`KafkaProducer` 构造会直接抛：
+
+```
+ConfigException: delivery.timeout.ms should be equal to or larger than linger.ms + request.timeout.ms
+```
+
+当前配置已改为 `delivery.timeout.ms: 120000`。
+
+**Boot 4 依赖注意**
+
+Boot 4 把 Kafka 自动配置拆到独立模块，只加 `spring-kafka` 不会创建 `KafkaTemplate` Bean；必须加：
+
+```xml
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-kafka</artifactId>
+</dependency>
+```
+
+另外 Boot 4 默认 `KafkaTemplate<?, ?>` 按 `KafkaTemplate<String,String>` 注入会匹配不上，所以 `KafkaOutboxConfig` 显式声明了 String/String 的 `ProducerFactory`、`ConsumerFactory` 和 `KafkaTemplate`。
+
+**本地 broker**
+
+见 [docker-compose.kafka.yml](docker-compose.kafka.yml)。启动：
+
+```bash
+docker compose -f docs/docker-compose.kafka.yml up -d
+```
+
+本次实测使用的是 Kafka 3.9.0 KRaft（本地 jar 启动），客户端为 `kafka-clients 4.1.2` / `spring-kafka 4.0.8`，协议向后兼容。
 
 ---
 
@@ -221,8 +301,11 @@
 | T-O2 | 同幂等键重放 | 返回同一 `orderNo`；Outbox 事件数不变；通知数不变 |
 | T-O3 | 模拟 relay 崩溃（消费者成功、未标 SENT） | 事件 status 重置为 NEW 后重新投递：`consume_log` 命中，通知不重复，最终 status=SENT |
 | T-O4 | 取消订单 | `order.canceled` SENT；通知 2 条；商品库存/销量恢复；`product_search_doc` 同步；AI 上下文显示「已取消」 |
+| T-K1 | Kafka 模式下单（qty=1） | `kafka published` + `kafka received`；outbox SENT；4 条 `consume_log`；通知 1 条；消费者全部执行 |
+| T-K2 | in-process 模式回归 | 不连 broker；outbox SENT；4 条 `consume_log`；通知 1 条 |
+| T-K3 | delivery.timeout 配置错误 | producer 构造报 `ConfigException`，outbox 按 5/10/20/40s 重试；修正后重试成功并 SENT |
 
-测试数据（测试用户、地址、券、压测商品、销量测试商品、Outbox 事件/消费记录/通知/索引投影/AI 上下文、订单）已清理；既有用户订单未触碰，商品 1/72 库存与模板 `claimed_count` 已还原。
+测试数据（测试用户、地址、券、压测商品、销量测试商品、Outbox 事件/消费记录/通知/索引投影/AI 上下文、订单、Kafka 测试数据）已清理；既有用户订单与事件未触碰，商品 1/72 库存与模板 `claimed_count` 已还原。
 
 ---
 
@@ -239,14 +322,15 @@
 
 ## 六、仍未做（下一阶段）
 
-1. **真实 MQ / CDC + DLQ 运维**：把 relay 的进程内分发替换为 RocketMQ/Kafka publish，消费者改 listener；消息量大后接 Debezium CDC。补 DLQ 重放脚本/控制台、`SENT` 事件定期归档，避免 `outbox_event` 无限增长。
-2. **可观测性补强**：traceId 过滤器（当前 `trace_id` 可能为空）、消费者积压/P99/失败率面板与告警、`/actuator/metrics` 鉴权后暴露。
-3. **通知/索引/AI 的读取端**：通知 API/UI、搜索切到 `product_search_doc` 或 ES、`SupportService` 读取 `agent_user_context` 缓存；AI 向量化仍在 Python 侧。
-4. **支付/超时取消**：延迟消息 + `payment.timeout` 事件，订单状态增加「待付款」；销量计入时点随支付成功迁移。
-5. **退款/日粒度销量与对账**：退款流程与销量回退、`product_sales_daily` 聚合、上线基线快照与定时对账。
-6. **Flyway/Liquibase**：当前为幂等 SQL 脚本，后续应纳入版本化迁移。
-7. **发货接口权限**：`ship` 目前任何登录用户可调，正式环境需管理员/内部服务鉴权。
-8. **支付密码校验**：现有登录未校验密码（与本轮无关，但属于安全阻塞项）。
+1. **RocketMQ / CDC / topic 治理**：Kafka 已接入；补 RocketMQ 适配器、Debezium CDC、topic 的 IaC/Schema Registry/ACL。
+2. **Kafka DLT 与归档**：DLT 重放脚本/控制台、`outbox_event` / `consume_log` 定期归档、DLT 告警。
+3. **可观测性补强**：traceId 过滤器（当前 `trace_id` 可能为空）、消费者积压/P99/失败率面板与告警、`/actuator/metrics` 鉴权后暴露。
+4. **通知/索引/AI 的读取端**：通知 API/UI、搜索切到 `product_search_doc` 或 ES、`SupportService` 读取 `agent_user_context` 缓存；AI 向量化仍在 Python 侧。
+5. **支付/超时取消**：延迟消息 + `payment.timeout` 事件，订单状态增加「待付款」；销量计入时点随支付成功迁移。
+6. **退款/日粒度销量与对账**：退款流程与销量回退、`product_sales_daily` 聚合、上线基线快照与定时对账。
+7. **Flyway/Liquibase**：当前为幂等 SQL 脚本，后续应纳入版本化迁移。
+8. **发货接口权限**：`ship` 目前任何登录用户可调，正式环境需管理员/内部服务鉴权。
+9. **支付密码校验**：现有登录未校验密码（与本轮无关，但属于安全阻塞项）。
 
 ---
 
@@ -258,10 +342,18 @@ mysql -u root -p saleswithagent < docs/sql/stage0_hardening.sql
 mysql -u root -p saleswithagent < docs/sql/sales_metric.sql
 mysql -u root -p saleswithagent < docs/sql/stage1_outbox.sql
 
-# 2) 启动
-./mvnw spring-boot:run
+# 2) 本地 Kafka（可选，Kafka 模式需要）
+docker compose -f docs/docker-compose.kafka.yml up -d
 
-# 3) 验收：参考第四节的 T1~T12、T-S1~T-S8、T-O1~T-O4
+# 3) 启动
+# 默认 in-process，不需要 broker
+./mvnw spring-boot:run
+# Kafka 模式
+OUTBOX_MODE=kafka ./mvnw spring-boot:run
+# Windows PowerShell:
+# $env:OUTBOX_MODE='kafka'; .\mvnw.cmd spring-boot:run
+
+# 4) 验收：参考第四节的 T1~T12、T-S1~T-S8、T-O1~T-O4、T-K1~T-K3
 #    下单请求头：Idempotency-Key: <uuid>
 #    事件链路检查：
 #      SELECT event_type,status,retry_count,last_error FROM outbox_event ORDER BY id DESC LIMIT 10;
