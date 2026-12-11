@@ -1,5 +1,6 @@
 package com.chx.saleswithagent.Outbox;
 
+import com.chx.saleswithagent.Common.TraceContext;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -25,32 +26,34 @@ public class OutboxMessageDispatcher {
     }
 
     public void dispatch(OutboxEvent event) throws Exception {
-        boolean matched = false;
-        Exception firstError = null;
+        try (TraceContext.Scope ignored = TraceContext.withTraceId(event.getTraceId())) {
+            boolean matched = false;
+            Exception firstError = null;
 
-        for (OutboxConsumer consumer : consumers) {
-            if (!consumer.eventTypes().contains(event.getEventType())) {
-                continue;
-            }
-            matched = true;
-            try {
-                consumer.consume(event);
-            } catch (Exception e) {
-                meterRegistry.counter("outbox.consumer.errors", "consumer", consumer.name()).increment();
-                log.error("outbox consumer failed eventId={} type={} consumer={}",
-                        event.getEventId(), event.getEventType(), consumer.name(), e);
-                if (firstError == null) {
-                    firstError = e;
+            for (OutboxConsumer consumer : consumers) {
+                if (!consumer.eventTypes().contains(event.getEventType())) {
+                    continue;
+                }
+                matched = true;
+                try {
+                    consumer.consume(event);
+                } catch (Exception e) {
+                    meterRegistry.counter("outbox.consumer.errors", "consumer", consumer.name()).increment();
+                    log.error("outbox consumer failed eventId={} type={} consumer={}",
+                            event.getEventId(), event.getEventType(), consumer.name(), e);
+                    if (firstError == null) {
+                        firstError = e;
+                    }
                 }
             }
-        }
 
-        if (!matched) {
-            log.warn("outbox event has no consumer eventId={} type={}",
-                    event.getEventId(), event.getEventType());
-        }
-        if (firstError != null) {
-            throw firstError;
+            if (!matched) {
+                log.warn("outbox event has no consumer eventId={} type={}",
+                        event.getEventId(), event.getEventType());
+            }
+            if (firstError != null) {
+                throw firstError;
+            }
         }
     }
 }

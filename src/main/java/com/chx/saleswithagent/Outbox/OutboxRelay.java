@@ -1,5 +1,6 @@
 package com.chx.saleswithagent.Outbox;
 
+import com.chx.saleswithagent.Common.TraceContext;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
@@ -75,31 +76,33 @@ public class OutboxRelay {
     }
 
     private void publishOne(OutboxEvent event) {
-        try {
-            outboxPublisher.publish(event);
-            int rows = outboxRepository.markSent(event.getId());
-            if (rows == 1) {
-                meterRegistry.counter("outbox.relay.sent").increment();
-            }
-            return;
-        } catch (Exception e) {
-            String error = e.getClass().getSimpleName() + ": "
-                    + (e.getMessage() == null ? "no message" : e.getMessage());
-
-            int nextRetry = event.getRetryCount() + 1;
-            if (nextRetry >= maxRetry) {
-                outboxRepository.markFailed(event.getId(), error);
-                meterRegistry.counter("outbox.relay.failed").increment();
-                log.error("outbox event moved to DLQ eventId={} type={} retry={} error={}",
-                        event.getEventId(), event.getEventType(), nextRetry, error, e);
+        try (TraceContext.Scope ignored = TraceContext.withTraceId(event.getTraceId())) {
+            try {
+                outboxPublisher.publish(event);
+                int rows = outboxRepository.markSent(event.getId());
+                if (rows == 1) {
+                    meterRegistry.counter("outbox.relay.sent").increment();
+                }
                 return;
-            }
+            } catch (Exception e) {
+                String error = e.getClass().getSimpleName() + ": "
+                        + (e.getMessage() == null ? "no message" : e.getMessage());
 
-            int delaySeconds = backoffSeconds(nextRetry);
-            outboxRepository.markRetry(event.getId(), nextRetry, delaySeconds, error);
-            meterRegistry.counter("outbox.relay.retry").increment();
-            log.warn("outbox event scheduled for retry eventId={} type={} retry={} delay={}s error={}",
-                    event.getEventId(), event.getEventType(), nextRetry, delaySeconds, error, e);
+                int nextRetry = event.getRetryCount() + 1;
+                if (nextRetry >= maxRetry) {
+                    outboxRepository.markFailed(event.getId(), error);
+                    meterRegistry.counter("outbox.relay.failed").increment();
+                    log.error("outbox event moved to DLQ eventId={} type={} retry={} error={}",
+                            event.getEventId(), event.getEventType(), nextRetry, error, e);
+                    return;
+                }
+
+                int delaySeconds = backoffSeconds(nextRetry);
+                outboxRepository.markRetry(event.getId(), nextRetry, delaySeconds, error);
+                meterRegistry.counter("outbox.relay.retry").increment();
+                log.warn("outbox event scheduled for retry eventId={} type={} retry={} delay={}s error={}",
+                        event.getEventId(), event.getEventType(), nextRetry, delaySeconds, error, e);
+            }
         }
     }
 

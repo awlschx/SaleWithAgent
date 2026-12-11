@@ -1,5 +1,6 @@
 package com.chx.saleswithagent.Outbox;
 
+import com.chx.saleswithagent.Common.TraceContext;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
@@ -42,10 +43,12 @@ public class KafkaOrderEventListener {
                     "kafka event missing event_id/event_type headers: " + record.key());
         }
 
-        log.info("kafka received eventId={} type={} orderNo={} partition={} offset={}",
-                event.getEventId(), event.getEventType(), event.getAggregateId(),
-                record.partition(), record.offset());
-        dispatcher.dispatch(event);
+        try (TraceContext.Scope ignored = TraceContext.withTraceId(event.getTraceId())) {
+            log.info("kafka received eventId={} type={} orderNo={} partition={} offset={}",
+                    event.getEventId(), event.getEventType(), event.getAggregateId(),
+                    record.partition(), record.offset());
+            dispatcher.dispatch(event);
+        }
     }
 
     private String header(ConsumerRecord<String, String> record, String name) {

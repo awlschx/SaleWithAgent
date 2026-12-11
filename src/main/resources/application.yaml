@@ -40,6 +40,10 @@ spring:
     listener:
       ack-mode: record
 
+logging:
+  pattern:
+    level: "%5p [traceId:%X{traceId:-}]"
+
 app:
   agent:
     base_url: http://127.0.0.1:8000

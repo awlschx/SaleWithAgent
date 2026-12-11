@@ -1,8 +1,8 @@
 # Agent 完成步骤清单
 
 > 更新时间：2026-12-11
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）已完成**；阶段 2（服务拆分 / RocketMQ / CDC）未开始。
-> 交易主链路仍为单库事务；Outbox 支持两种投递模式：`in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）。
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始。
+> 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
 
@@ -85,6 +85,9 @@
 | `Outbox/KafkaOrderEventListener.java` | `@KafkaListener` 还原 `OutboxEvent`，调用 dispatcher；异常交给 Kafka 重试/DLT |
 | `Outbox/KafkaOutboxConfig.java` | 类型化 producer/consumer 工厂、topic、监听工厂、`DefaultErrorHandler` + DLT |
 | `application.yaml` | `app.outbox.mode`、`spring.kafka.*`、topic/group/partitions |
+| `Common/TraceContext.java` | MDC traceId 作用域：设置/恢复，保证异步线程不串号 |
+| `Common/TraceIdFilter.java` | HTTP 入口读取/生成 `X-Request-Id`，写 MDC、回写响应头、请求结束清理 |
+| `Outbox/OutboxRelay.java` / `OutboxMessageDispatcher.java` / `KafkaOrderEventListener.java` | 处理事件前用事件里的 traceId 恢复 MDC，日志/消费者全链路可串 |
 
 ---
 
@@ -270,6 +273,47 @@ docker compose -f docs/docker-compose.kafka.yml up -d
 
 本次实测使用的是 Kafka 3.9.0 KRaft（本地 jar 启动），客户端为 `kafka-clients 4.1.2` / `spring-kafka 4.0.8`，协议向后兼容。
 
+### 9. traceId 全链路
+
+**入口**
+
+[TraceIdFilter](src/main/java/com/chx/saleswithagent/Common/TraceIdFilter.java)：
+
+- 读取 `X-Request-Id`；
+- 为空或格式非法（只允许 `[A-Za-z0-9._-]{1,64}`）则生成 32 位 UUID；
+- 写入 MDC `traceId`，并回写响应头；
+- 请求结束 `MDC.remove`；异步 dispatch 也会恢复。
+
+**日志**
+
+```yaml
+logging:
+  pattern:
+    level: "%5p [traceId:%X{traceId:-}]"
+```
+
+所有日志行都会带上 `[traceId:...]`。
+
+**事件透传**
+
+```
+HTTP 请求（MDC=trace-xxx）
+  → OrdersRepository.appendOrderEvent：MDC.get("traceId") 写入 outbox_event.trace_id
+  → OutboxRelay：从事件恢复 MDC，publish/retry 日志带 trace
+  → KafkaOutboxPublisher：写 Kafka header trace_id
+  → KafkaOrderEventListener：从 header 恢复 event.traceId，设置 MDC
+  → OutboxMessageDispatcher / 四个消费者：日志带同一个 trace
+```
+
+in-process 模式由 relay 和 dispatcher 直接恢复 MDC；Kafka 模式由 listener 恢复。`TraceContext.Scope` 负责保存/恢复原 MDC，避免线程复用串号。
+
+**实测**
+
+| 场景 | 结果 |
+|---|---|
+| in-process 模式下单，`X-Request-Id: trace-e2e-001` | 响应头回显；`outbox_event.trace_id=trace-e2e-001`；HTTP 日志、relay 消费日志（cat/notification/search/agent）全部带同一 traceId |
+| Kafka 模式下单，`X-Request-Id: trace-kafka-001` | 响应头回显；`outbox_event.trace_id=trace-kafka-001`；`kafka published`、`kafka received`、消费者日志全部带同一 traceId |
+
 ---
 
 ## 四、验收结果（本地 MySQL + 启动应用实测）
@@ -304,8 +348,10 @@ docker compose -f docs/docker-compose.kafka.yml up -d
 | T-K1 | Kafka 模式下单（qty=1） | `kafka published` + `kafka received`；outbox SENT；4 条 `consume_log`；通知 1 条；消费者全部执行 |
 | T-K2 | in-process 模式回归 | 不连 broker；outbox SENT；4 条 `consume_log`；通知 1 条 |
 | T-K3 | delivery.timeout 配置错误 | producer 构造报 `ConfigException`，outbox 按 5/10/20/40s 重试；修正后重试成功并 SENT |
+| T-T1 | in-process + `X-Request-Id: trace-e2e-001` | 响应头回显；`outbox_event.trace_id=trace-e2e-001`；HTTP/relay/消费者日志同一 traceId |
+| T-T2 | Kafka + `X-Request-Id: trace-kafka-001` | 响应头回显；`outbox_event.trace_id=trace-kafka-001`；`kafka published`/`kafka received`/消费者日志同一 traceId |
 
-测试数据（测试用户、地址、券、压测商品、销量测试商品、Outbox 事件/消费记录/通知/索引投影/AI 上下文、订单、Kafka 测试数据）已清理；既有用户订单与事件未触碰，商品 1/72 库存与模板 `claimed_count` 已还原。
+测试数据（测试用户、地址、券、压测商品、销量测试商品、Outbox 事件/消费记录/通知/索引投影/AI 上下文、订单、Kafka 测试数据、traceId 测试数据）已清理；既有用户订单与事件未触碰，商品 1/72 库存与模板 `claimed_count` 已还原。
 
 ---
 
@@ -324,7 +370,7 @@ docker compose -f docs/docker-compose.kafka.yml up -d
 
 1. **RocketMQ / CDC / topic 治理**：Kafka 已接入；补 RocketMQ 适配器、Debezium CDC、topic 的 IaC/Schema Registry/ACL。
 2. **Kafka DLT 与归档**：DLT 重放脚本/控制台、`outbox_event` / `consume_log` 定期归档、DLT 告警。
-3. **可观测性补强**：traceId 过滤器（当前 `trace_id` 可能为空）、消费者积压/P99/失败率面板与告警、`/actuator/metrics` 鉴权后暴露。
+3. **可观测性补强**：消费者积压/P99/失败率面板与告警、`/actuator/metrics` 鉴权后暴露、OpenTelemetry（traceId 已有，下一步接 span/指标）。
 4. **通知/索引/AI 的读取端**：通知 API/UI、搜索切到 `product_search_doc` 或 ES、`SupportService` 读取 `agent_user_context` 缓存；AI 向量化仍在 Python 侧。
 5. **支付/超时取消**：延迟消息 + `payment.timeout` 事件，订单状态增加「待付款」；销量计入时点随支付成功迁移。
 6. **退款/日粒度销量与对账**：退款流程与销量回退、`product_sales_daily` 聚合、上线基线快照与定时对账。
