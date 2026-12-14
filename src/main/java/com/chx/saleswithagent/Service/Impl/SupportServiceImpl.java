@@ -1,6 +1,7 @@
 package com.chx.saleswithagent.Service.Impl;
 
 import com.chx.saleswithagent.Agent.PythonAgentReply;
+import com.chx.saleswithagent.Agent.PythonAgentStream;
 import com.chx.saleswithagent.Agent.Reply;
 import com.chx.saleswithagent.Agent.replyProvider;
 import com.chx.saleswithagent.Common.UserContext;
@@ -14,6 +15,7 @@ import com.chx.saleswithagent.VO.SupportVO;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 
 @Service
@@ -26,6 +28,8 @@ public class SupportServiceImpl implements SupportService {
     private replyProvider agentReply;
     @Resource
     private PythonAgentReply pythonAgentReply;
+    @Resource
+    private PythonAgentStream pythonAgentStream;
 
     @Override
     public PageResult<SupportVO> getConversations(int page, int size) {
@@ -56,5 +60,17 @@ public class SupportServiceImpl implements SupportService {
         MessageVO replyMessage = supportRepository.insertReply(id, reply.getContent(), "assistant");
 
         return SendMessageVO.of(userMessage, replyMessage);
+    }
+
+    @Override
+    public StreamingResponseBody sendMessageStream(int id, String message) {
+        // 用户消息在请求线程同步落库（和同步路径一致，刷新也能看到自己说的）
+        MessageVO userMessage = supportRepository.sendMessage(id, message, "user");
+        long userId = UserContext.requireUserId();
+        // insertMessage 刚把当前消息 id 写进 UserContext，Python 要用它做 beforeMessageId
+        Long currentMessageId = UserContext.getCurrentMessageId();
+        long userMessageId = currentMessageId == null ? userMessage.getId() : currentMessageId;
+        // 流式响应在 MVC 异步线程执行，UserContext/traceId 已在这里捕获并在流内恢复
+        return pythonAgentStream.stream(id, userMessage, userMessageId, message, userId);
     }
 }

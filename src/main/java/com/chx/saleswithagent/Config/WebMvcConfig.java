@@ -4,6 +4,7 @@ import com.chx.saleswithagent.Interceptor.JwtAuthenticationInterceptor;
 import com.chx.saleswithagent.Interceptor.PythonAgentInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.servlet.config.annotation.AsyncSupportConfigurer;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -40,5 +41,11 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns("/internal/**")
                 .excludePathPatterns();
 
+    }
+
+    @Override
+    public void configureAsyncSupport(AsyncSupportConfigurer configurer) {
+        // SSE 单轮上限 300s（Python 侧），这里留余量；不设会落到容器默认 30s 把流掐断
+        configurer.setDefaultTimeout(330_000L);
     }
 }

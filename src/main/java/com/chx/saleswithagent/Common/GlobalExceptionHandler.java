@@ -2,9 +2,11 @@ package com.chx.saleswithagent.Common;
 
 import com.chx.saleswithagent.Result.Result;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 
 @Slf4j
@@ -20,6 +22,15 @@ public class GlobalExceptionHandler {
         return  ResponseEntity
                 .status(400)
                 .body(Result.fail(e.getErrorCode().getCode(), message));
+    }
+
+
+    //静态资源不存在（含浏览器 DevTools 探测请求），安静返回 404 即可
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Result> handleNoResourceFound(NoResourceFoundException e){
+        log.debug("Static resource not found: {}", e.getResourcePath());
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Result.fail(404,"资源不存在"));
     }
 
 

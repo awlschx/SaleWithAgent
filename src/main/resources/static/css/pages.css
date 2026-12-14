@@ -500,6 +500,9 @@
 .support-message.mine .support-message-meta { justify-content: flex-end; }
 .support-bubble { padding: 11px 15px; border: 1px solid var(--ln); border-radius: 5px 15px 15px 15px; background: var(--surface); color: var(--tx); font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; white-space: pre-wrap; text-wrap: pretty; }
 .support-message.mine .support-bubble { border-color: rgba(223,90,52,.16); border-radius: 15px 5px 15px 15px; background: var(--pr2); }
+.support-stream-cursor { display: inline-block; margin-left: 2px; color: var(--pr); animation: supportBlink 1s steps(2, start) infinite; }
+.support-stream-hint { color: var(--mu); }
+@keyframes supportBlink { to { visibility: hidden; } }
 /* 消息操作：复制 / 引用，默认淡出，悬停显示 */
 .support-msg-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 5px; opacity: 0; transition: opacity .15s ease; }
 .support-message:hover .support-msg-actions { opacity: 1; }

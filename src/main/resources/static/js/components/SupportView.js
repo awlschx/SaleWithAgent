@@ -71,6 +71,9 @@ const SupportDemo = (() => {
   };
 })();
 
+/* 正在进行的 SSE 流：按会话保存 AbortController，离开页面时统一取消 */
+const supportStreams = new Map();
+
 Comps.SupportView = {
   data() {
     return {
@@ -136,6 +139,10 @@ Comps.SupportView = {
   beforeUnmount() {
     this.listRequest += 1;
     this.messageRequest += 1;
+    for (const controller of supportStreams.values()) {
+      try { controller.abort(); } catch (e) {}
+    }
+    supportStreams.clear();
     document.removeEventListener('click', this.onGlobalClose);
     document.removeEventListener('keydown', this.onGlobalKeydown);
     window.removeEventListener('scroll', this.onGlobalClose, true);
@@ -290,37 +297,159 @@ Comps.SupportView = {
       this.sendingById[conversationId] = true;
       message.status = 'SENDING';
       const demoMode = this.demo;
+      /* 所有读写都走 messagesById[conversationId] 的当前数组：向上翻历史会把数组换新 */
+      const getRows = () => (
+        this.messagesById[conversationId] || (this.messagesById[conversationId] = [])
+      );
+      const placeholderId = 'stream-' + message.clientMessageId;
+      const findPlaceholder = () => getRows().find(item => item.id === placeholderId);
+      const ensureReply = () => {
+        const existing = findPlaceholder();
+        if (existing) return existing;
+        getRows().push({
+          id: placeholderId,
+          clientMessageId: '',
+          senderType: 'AGENT',
+          contentType: 'TEXT',
+          content: '',
+          createdAt: Date.now(),
+          status: 'SENT',
+          streaming: true,
+          streamingStatus: '正在思考…',
+        });
+        return getRows()[getRows().length - 1];
+      };
       try {
-        const service = demoMode ? SupportDemo : API;
-        const res = await service.sendSupportMessage(conversationId, {
+        if (demoMode) {
+          const res = await SupportDemo.sendSupportMessage(conversationId, {
+            clientMessageId: message.clientMessageId,
+            contentType: 'TEXT',
+            content: message.content,
+          }, message.clientMessageId);
+          const saved = res || {};
+          const rows = getRows();
+          const index = rows.findIndex(item => item.clientMessageId === message.clientMessageId);
+          const nextMessage = { ...message, ...saved, clientMessageId: message.clientMessageId, status: 'DEMO' };
+          if (index >= 0) rows.splice(index, 1, nextMessage);
+          return;
+        }
+
+        const scrollIfNeeded = () => {
+          if (this.activeId === conversationId && this.stickToBottom) {
+            this.$nextTick(() => { if (this.activeId === conversationId) this.scrollToLatest(false); });
+          }
+        };
+        const syncConversation = (text, at) => {
+          const conversation = this.conversations.find(item => item.id === conversationId);
+          if (!conversation) return;
+          if (text) conversation.lastMessage = text;
+          if (at) conversation.updatedAt = at;
+        };
+
+        let persistedReply = null;
+        const onEvent = (name, data) => {
+          data = data || {};
+          if (name === 'meta') {
+            const saved = data.userMessage;
+            if (!saved) return;
+            const rows = getRows();
+            const index = rows.findIndex(item => item.clientMessageId === message.clientMessageId);
+            if (index >= 0) {
+              rows.splice(index, 1, {
+                ...message, ...saved, clientMessageId: message.clientMessageId,
+                status: saved.status || 'SENT',
+              });
+            }
+          } else if (name === 'tool') {
+            const reply = ensureReply();
+            reply.streamingStatus = data.name === 'search_products' ? '正在检索商品…' : '正在调用工具…';
+            scrollIfNeeded();
+          } else if (name === 'token') {
+            const reply = ensureReply();
+            if (data.text) {
+              reply.streamingStatus = '';
+              reply.content += String(data.text);
+              scrollIfNeeded();
+            }
+          } else if (name === 'reset') {
+            /* 后端编造校验兜底：清空已流式展示的内容，等 persisted/done 给最终文案 */
+            const reply = ensureReply();
+            reply.content = '';
+            reply.streamingStatus = '正在重新生成…';
+            scrollIfNeeded();
+          } else if (name === 'persisted') {
+            const reply = data.reply;
+            if (!reply) return;
+            persistedReply = reply;
+            const rows = getRows();
+            const index = rows.findIndex(item => item.id === placeholderId);
+            const finalMessage = { ...reply, streaming: false, streamingStatus: '' };
+            if (index >= 0) rows.splice(index, 1, finalMessage);
+            else if (!rows.some(item => item.id === reply.id)) rows.push(finalMessage);
+            syncConversation(reply.content, reply.createdAt || Date.now());
+            scrollIfNeeded();
+          } else if (name === 'done') {
+            const placeholder = findPlaceholder();
+            if (placeholder) {
+              placeholder.streaming = false;
+              placeholder.streamingStatus = '';
+              if (!persistedReply && data.content != null && data.content !== '') {
+                placeholder.content = String(data.content);
+              }
+            }
+            if (!persistedReply && data.content) syncConversation(String(data.content), Date.now());
+            scrollIfNeeded();
+          } else if (name === 'error') {
+            toast(data.message || '回答中断，请重试');
+            const placeholder = findPlaceholder();
+            if (placeholder) placeholder.streamingStatus = '';
+          }
+        };
+
+        const controller = new AbortController();
+        supportStreams.set(conversationId, controller);
+        await API.streamSupportMessage(conversationId, {
           clientMessageId: message.clientMessageId,
           contentType: 'TEXT',
           content: message.content,
-        }, message.clientMessageId);
-        /* 后端返回 {userMessage, reply}；演示模式返回单条消息 */
-        const saved = (res && res.userMessage) ? res.userMessage : (res || {});
-        const rows = this.messagesById[conversationId] || [];
-        const index = rows.findIndex(item => item.clientMessageId === message.clientMessageId);
-        const nextMessage = { ...message, ...saved, status: demoMode ? 'DEMO' : (saved.status || 'SENT') };
-        if (index >= 0) rows.splice(index, 1, nextMessage);
-        /* 后端顺带返回了助手回复：直接追加，省掉一次拉列表 */
-        const replied = res && res.reply;
-        if (replied && replied.content && !rows.some(item => item.id === replied.id)) {
-          rows.push(replied);
-        }
-        const conversation = this.conversations.find(item => item.id === conversationId);
-        if (conversation) {
-          conversation.lastMessage = (replied && replied.content) || nextMessage.content;
-          conversation.updatedAt = (replied && replied.createdAt) || nextMessage.createdAt;
-        }
-        if (this.activeId === conversationId && this.stickToBottom) {
-          this.$nextTick(() => this.scrollToLatest(true));
+        }, { onEvent, signal: controller.signal });
+
+        /* 流正常结束（EOF）但没等到 done：把仍在流式的占位收尾，避免光标一直闪 */
+        const leftover = findPlaceholder();
+        if (leftover && leftover.streaming) {
+          leftover.streaming = false;
+          leftover.streamingStatus = '';
+          if (!leftover.content) leftover.content = '回答中断，请重试';
         }
       } catch (error) {
-        message.status = 'FAILED';
+        if (error && error.name === 'AbortError') return;
+        const rows = getRows();
+        const uiMessage = rows.find(item => item.clientMessageId === message.clientMessageId);
+        const userPending = !!uiMessage && uiMessage.status === 'SENDING';
+        if (userPending) uiMessage.status = 'FAILED';
+        const placeholder = findPlaceholder();
+        if (placeholder) {
+          placeholder.streaming = false;
+          placeholder.streamingStatus = '';
+          if (!placeholder.content) placeholder.content = '回答中断，请重试';
+        } else if (!userPending) {
+          /* meta 已回（用户消息已落库），但流断在半路：补一条失败气泡，用户可刷新或重问 */
+          rows.push({
+            id: placeholderId,
+            clientMessageId: '',
+            senderType: 'AGENT',
+            contentType: 'TEXT',
+            content: '回答中断，请重试',
+            createdAt: Date.now(),
+            status: 'SENT',
+            streaming: false,
+            streamingStatus: '',
+          });
+        }
         toast(error.message || '消息发送失败，请点击重试');
       } finally {
         this.sendingById[conversationId] = false;
+        supportStreams.delete(conversationId);
       }
     },
     /* ===== 消息操作：复制 / 引用 / 右键菜单 ===== */
@@ -571,8 +700,8 @@ Comps.SupportView = {
                 <span v-if="!isUser(message)" class="support-avatar support-message-avatar"><span>{{ agentInitial(activeConversation.name) }}</span></span>
                 <div class="support-message-content">
                   <div class="support-message-meta"><span>{{ isUser(message) ? '我' : activeConversation.name }}</span><time :title="formatFullTime(message.createdAt)">{{ formatTime(message.createdAt) }}</time></div>
-                  <div class="support-bubble">{{ message.content }}</div>
-                  <div class="support-msg-actions">
+                  <div class="support-bubble">{{ message.content }}<span v-if="message.streaming && message.content" class="support-stream-cursor" aria-hidden="true">▍</span><span v-if="message.streaming && !message.content" class="support-stream-hint">{{ message.streamingStatus || '正在思考…' }}</span></div>
+                  <div v-if="!message.streaming" class="support-msg-actions">
                     <button type="button" class="support-msg-act" @click.stop="copyMessage(message)">复制</button>
                     <button type="button" class="support-msg-act" @click.stop="quoteMessage(message)">引用</button>
                   </div>

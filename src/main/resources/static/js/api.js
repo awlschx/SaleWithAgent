@@ -319,6 +319,86 @@ const API = (() => {
       }
       return { userMessage: mapSupportMessage(data), reply: null };
     },
+    /* 发送消息（SSE 流式）：Python 事件 start/tool/token/reset/done/error 原样透传，
+       Java 额外补 meta（用户消息已落库）与 persisted（助手回复已落库）。
+       事件回调 onEvent(name, data) 拿到的是映射后的视图模型；流读到 EOF 时 resolve。
+       注意：EventSource 只支持 GET 且不能带 Authorization 头，所以这里用 fetch + ReadableStream。 */
+    async streamSupportMessage(conversationId, payload, { onEvent, signal } = {}) {
+      let token = '';
+      try { token = sessionStorage.getItem('sg_token') || ''; } catch (e) {}
+      const res = await fetch(BASE + '/support/conversations/' + encodeURIComponent(conversationId) + '/messages/stream', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          Accept: 'text/event-stream',
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        },
+        body: JSON.stringify(payload),
+        signal,
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        let json = null;
+        if (text) { try { json = JSON.parse(text); } catch (e) { json = text; } }
+        const err = new Error((json && typeof json === 'object' && (json.message || json.error)) || ('HTTP ' + res.status));
+        err.status = res.status;
+        err.code = json && typeof json === 'object' ? json.code : undefined;
+        if (res.status === 401 && typeof Auth !== 'undefined') Auth.onUnauthorized();
+        throw err;
+      }
+      if (!res.body || !res.body.getReader) throw new Error('当前浏览器不支持流式响应');
+
+      const emit = (event, data) => {
+        if (typeof onEvent !== 'function') return;
+        if (event === 'meta' && data && data.userMessage) {
+          data = { ...data, userMessage: mapSupportMessage(data.userMessage) };
+        } else if (event === 'persisted' && data && data.reply) {
+          data = { ...data, reply: mapSupportMessage(data.reply) };
+        }
+        try { onEvent(event, data); } catch (e) { console.error('SSE handler error', e); }
+      };
+
+      /* 一帧 = 若干 field: value 行 + 空行；注释行（: ping 心跳）直接忽略 */
+      const handleFrame = rawFrame => {
+        let event = 'message';
+        const dataLines = [];
+        for (const line of rawFrame.split(/\r?\n/)) {
+          if (!line || line.startsWith(':')) continue;
+          const idx = line.indexOf(':');
+          const field = idx >= 0 ? line.slice(0, idx) : line;
+          let value = idx >= 0 ? line.slice(idx + 1) : '';
+          if (value.startsWith(' ')) value = value.slice(1);
+          if (field === 'event') event = value;
+          else if (field === 'data') dataLines.push(value);
+        }
+        if (!dataLines.length) return;
+        const raw = dataLines.join('\n');
+        let data = raw;
+        try { data = raw ? JSON.parse(raw) : {}; } catch (e) { /* 非 JSON：保留原文 */ }
+        emit(event, data);
+      };
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split(/\r?\n\r?\n/);
+          buffer = parts.pop() || '';
+          for (const frame of parts) {
+            if (frame.trim()) handleFrame(frame);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) handleFrame(buffer);
+      } finally {
+        try { reader.releaseLock(); } catch (e) {}
+      }
+    },
     async markSupportConversationRead(conversationId, payload) {
       return request('/support/conversations/' + encodeURIComponent(conversationId) + '/read', { method: 'POST', body: payload });
     },

@@ -5,7 +5,10 @@ import com.chx.saleswithagent.Result.Result;
 import com.chx.saleswithagent.Service.SupportService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 @RestController
 @Slf4j
@@ -38,5 +41,20 @@ public class SupportController {
     @PostMapping("/conversations/{id}/messages")
     public Result sendMessage(@PathVariable int id, @RequestBody MessageRequest  messageRequest){
         return Result.ok(supportService.sendMessage(id,messageRequest.getContent()));
+    }
+
+    /*
+    *发送消息（SSE 流式）：Python 事件 start/tool/token/reset/done/error 原样透传，
+    *Java 额外补 meta（用户消息已落库）与 persisted（助手回复已落库）。
+     */
+    @PostMapping(value = "/conversations/{id}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<StreamingResponseBody> sendMessageStream(@PathVariable int id,
+                                                                   @RequestBody MessageRequest messageRequest) {
+        StreamingResponseBody body = supportService.sendMessageStream(id, messageRequest.getContent());
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/event-stream;charset=UTF-8"))
+                .header("Cache-Control", "no-cache, no-transform")
+                .header("X-Accel-Buffering", "no")
+                .body(body);
     }
 }
