@@ -15,6 +15,8 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.List;
 
 @Slf4j
@@ -55,6 +57,28 @@ public class CouponsRepository {
         e.setExpiresAt(ts == null ? null : expiresAt.toLocalDateTime());
         return e;
     };
+    /* 用户券公共查询：领取回显、我的券、按id查询共用，避免字段和映射写歪 */
+    private static final String USER_COUPON_SELECT =
+            "SELECT uc.id, uc.template_id, t.title, t.min_amount, t.off_amount, " +
+                    "       t.category, uc.used, uc.expire_at " +
+                    "FROM user_coupons uc " +
+                    "JOIN coupon_templates t ON t.id = uc.template_id ";
+
+    /*
+    *结果集转用户券VO
+     */
+    private static UserCouponsVO toUserCouponsVO(ResultSet rs) throws SQLException {
+        UserCouponsVO v = new UserCouponsVO();
+        v.setId(rs.getLong("id"));
+        v.setTemplateId(rs.getLong("template_id"));
+        v.setTitle(rs.getString("title"));
+        v.setMinAmount(rs.getBigDecimal("min_amount"));
+        v.setOffAmount(rs.getBigDecimal("off_amount"));
+        v.setCategory(rs.getString("category"));
+        v.setUsed(rs.getBoolean("used"));
+        v.setExpireAt(rs.getTimestamp("expire_at").toLocalDateTime());
+        return v;
+    }
 
     /*
     *用户领取优惠卷
@@ -95,25 +119,9 @@ public class CouponsRepository {
     }
 
     public UserCouponsVO queryUserCoupon(Long userId, Long templateId) {
-        String sql =(
-                "SELECT uc.id, uc.template_id, t.title, t.min_amount, t.off_amount, " +
-                        "       t.category, uc.used, uc.expire_at " +
-                        "FROM user_coupons uc " +
-                        "JOIN coupon_templates t ON t.id = uc.template_id " +
-                        "WHERE uc.user_id = ? AND template_id = ?");
+        String sql = USER_COUPON_SELECT + "WHERE uc.user_id = ? AND template_id = ?";
         try {
-            return jdbc.queryForObject(sql, (rs, i) -> {
-                UserCouponsVO v = new UserCouponsVO();
-                v.setId(rs.getLong("id"));
-                v.setTemplateId(rs.getLong("template_id"));
-                v.setTitle(rs.getString("title"));
-                v.setMinAmount(rs.getBigDecimal("min_amount"));
-                v.setOffAmount(rs.getBigDecimal("off_amount"));
-                v.setCategory(rs.getString("category"));
-                v.setUsed(rs.getBoolean("used"));
-                v.setExpireAt(rs.getTimestamp("expire_at").toLocalDateTime());
-                return v;
-            },userId,templateId);
+            return jdbc.queryForObject(sql, (rs, i) -> toUserCouponsVO(rs), userId, templateId);
         } catch (EmptyResultDataAccessException e) {
             throw new RuntimeException(e);
         }
@@ -132,12 +140,7 @@ public class CouponsRepository {
     *
      */
     public List<UserCouponsVO> mineCoupons(Long userId, String status) {
-        StringBuilder sql = new StringBuilder(
-                "SELECT uc.id, uc.template_id, t.title, t.min_amount, t.off_amount, " +
-                        "       t.category, uc.used, uc.expire_at " +
-                        "FROM user_coupons uc " +
-                        "JOIN coupon_templates t ON t.id = uc.template_id " +
-                        "WHERE uc.user_id = ? ");
+        StringBuilder sql = new StringBuilder(USER_COUPON_SELECT + "WHERE uc.user_id = ? ");
         if ("ok".equals(status)) {
             sql.append("AND uc.used = 0 AND uc.expire_at > NOW() ");
         } else if ("dead".equals(status)) {
@@ -145,42 +148,15 @@ public class CouponsRepository {
         }
         sql.append("ORDER BY uc.expire_at");
 
-        return jdbc.query(sql.toString(), (rs, i) -> {
-            UserCouponsVO v = new UserCouponsVO();
-            v.setId(rs.getLong("id"));
-            v.setTemplateId(rs.getLong("template_id"));
-            v.setTitle(rs.getString("title"));
-            v.setMinAmount(rs.getBigDecimal("min_amount"));
-            v.setOffAmount(rs.getBigDecimal("off_amount"));
-            v.setCategory(rs.getString("category"));
-            v.setUsed(rs.getBoolean("used"));
-            v.setExpireAt(rs.getTimestamp("expire_at").toLocalDateTime());
-            return v;
-        }, userId);
+        return jdbc.query(sql.toString(), (rs, i) -> toUserCouponsVO(rs), userId);
     }
     /*
     *根据user_coupon的id查优惠卷
     *过期的券按“不可用”处理，避免结算页停留在旧数据时把过期券算进优惠
      */
     public UserCouponsVO queryUserCouponById(Long userId, Long userCouponId) {
-        String sql =
-                "SELECT uc.id, uc.template_id, t.title, t.min_amount, t.off_amount, " +
-                        "       t.category, uc.used, uc.expire_at " +
-                        "FROM user_coupons uc " +
-                        "JOIN coupon_templates t ON t.id = uc.template_id " +
-                        "WHERE uc.id = ? AND uc.user_id = ? AND uc.expire_at > NOW()";
-        List<UserCouponsVO> list = jdbc.query(sql, (rs, i) -> {
-            UserCouponsVO v = new UserCouponsVO();
-            v.setId(rs.getLong("id"));
-            v.setTemplateId(rs.getLong("template_id"));
-            v.setTitle(rs.getString("title"));
-            v.setMinAmount(rs.getBigDecimal("min_amount"));
-            v.setOffAmount(rs.getBigDecimal("off_amount"));
-            v.setCategory(rs.getString("category"));
-            v.setUsed(rs.getBoolean("used"));
-            v.setExpireAt(rs.getTimestamp("expire_at").toLocalDateTime());
-            return v;
-        }, userCouponId, userId);
+        String sql = USER_COUPON_SELECT + "WHERE uc.id = ? AND uc.user_id = ? AND uc.expire_at > NOW()";
+        List<UserCouponsVO> list = jdbc.query(sql, (rs, i) -> toUserCouponsVO(rs), userCouponId, userId);
         return list.isEmpty() ? null : list.get(0);
     }
 

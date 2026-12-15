@@ -15,6 +15,8 @@ import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -56,33 +58,35 @@ public class ProductsRepository {
     };
 
     /*
+    *商品行转VO：列表、分页、秒杀、详情共用，避免字段对不齐
+     */
+    private static ProductsVO toProductsVO(ResultSet rs) throws SQLException {
+        ProductsVO v = new ProductsVO();
+        v.setId(rs.getInt("id"));
+        v.setAvatar(rs.getString("avatar"));
+        v.setName(rs.getString("name"));
+        v.setPrice(rs.getBigDecimal("price"));
+        v.setCategory(rs.getString("category"));
+        v.setOriginalPrice(rs.getBigDecimal("original_price"));
+        v.setSales(rs.getInt("sales"));
+        v.setStock(rs.getInt("stock"));
+        v.setFlashPrice(rs.getBigDecimal("flash_price"));
+        v.setFlashPercent(rs.getInt("flash_percent"));
+        var ts1 = rs.getTimestamp("created_at");
+        var ts2 = rs.getTimestamp("updated_at");
+        v.setCreateTime(ts1 == null ? null : ts1.toLocalDateTime());
+        v.setUpdateTime(ts2 == null ? null : ts2.toLocalDateTime());
+        return v;
+    }
+
+    /*
     *商品获取展示
     *
      */
     public List<ProductsVO> ListProducts(){
 
         String sql = "SELECT * FROM products";
-        return jdbc.query(sql,
-                (rs, i) -> {
-                    ProductsVO v = new ProductsVO();
-                    v.setId(rs.getInt("id"));
-                    v.setAvatar(rs.getString("avatar"));
-                    v.setName(rs.getString("name"));
-                    v.setPrice(rs.getBigDecimal("price"));
-                    v.setCategory(rs.getString("category"));
-                    v.setOriginalPrice(rs.getBigDecimal("original_price"));
-                    v.setSales(rs.getInt("sales"));
-                    v.setStock(rs.getInt("stock"));
-
-                    v.setFlashPrice(rs.getBigDecimal("flash_price"));
-                    v.setFlashPercent(rs.getInt("flash_percent"));
-                    var ts1 = rs.getTimestamp("created_at");
-                    var ts2 = rs.getTimestamp("updated_at");
-                    v.setCreateTime(ts1 == null ? null : ts1.toLocalDateTime());
-                    v.setUpdateTime(ts2 == null ? null : ts2.toLocalDateTime());
-                    return v;
-                }
-                );
+        return jdbc.query(sql, (rs, i) -> toProductsVO(rs));
     }
 
     public PageResult<ProductsVO> pageProduct(ProductQueryDTO productQueryDTO) {
@@ -120,25 +124,7 @@ public class ProductsRepository {
         long total = Objects.requireNonNullElse(
                 namedJdbc.queryForObject(countSql.toString(),p,Long.class),0L);
         List<ProductsVO> selectQuery = namedJdbc.query(selectSql.toString(), p,
-                (rs, i) -> {
-                    ProductsVO v = new ProductsVO();
-                    v.setId(rs.getInt("id"));
-                    v.setAvatar(rs.getString("avatar"));
-                    v.setName(rs.getString("name"));
-                    v.setPrice(rs.getBigDecimal("price"));
-                    v.setCategory(rs.getString("category"));
-                    v.setOriginalPrice(rs.getBigDecimal("original_price"));
-                    v.setSales(rs.getInt("sales"));
-                    v.setStock(rs.getInt("stock"));
-
-                    v.setFlashPrice(rs.getBigDecimal("flash_price"));
-                    v.setFlashPercent(rs.getInt("flash_percent"));
-                    var ts1 = rs.getTimestamp("created_at");
-                    var ts2 = rs.getTimestamp("updated_at");
-                    v.setCreateTime(ts1 == null ? null : ts1.toLocalDateTime());
-                    v.setUpdateTime(ts2 == null ? null : ts2.toLocalDateTime());
-                    return v;
-                });
+                (rs, i) -> toProductsVO(rs));
 
 
         return PageResult.<ProductsVO>of(selectQuery,total,productQueryDTO.getPage(),productQueryDTO.getSize());
@@ -183,24 +169,10 @@ public class ProductsRepository {
                 jdbc.queryForObject(countSql, long.class),0L
         );
         List<ProductsVO> query = jdbc.query(selectSql, (rs, i) -> {
-            ProductsVO v = new ProductsVO();
-            v.setId(rs.getInt("id"));
-            v.setName(rs.getString("name"));
-            v.setAvatar(rs.getString("avatar"));
-            v.setPrice(rs.getBigDecimal("price"));
-            v.setCategory(rs.getString("category"));
-            v.setOriginalPrice(rs.getBigDecimal("original_price"));
-            v.setSales(rs.getInt("sales"));
-            v.setStock(rs.getInt("stock"));
-            v.setFlashPrice(rs.getBigDecimal("flash_price"));
-            v.setFlashPercent(rs.getInt("flash_percent"));
-            var ts1 = rs.getTimestamp("created_at");
-            var ts2 = rs.getTimestamp("updated_at");
+            ProductsVO v = toProductsVO(rs);
             var ts3 = rs.getTimestamp("flash_start_at");
             var ts4 = rs.getTimestamp("flash_end_at");
             v.setFlashStock(rs.getInt("flash_stock"));
-            v.setCreateTime(ts1 == null ? null : ts1.toLocalDateTime());
-            v.setUpdateTime(ts2 == null ? null : ts2.toLocalDateTime());
             v.setFlashStartAt(ts3 == null ? null : ts3.toLocalDateTime());
             v.setFlashEndAt(ts4 == null ? null : ts4.toLocalDateTime());
             return v;
@@ -214,23 +186,11 @@ public class ProductsRepository {
         String selectSql  = "select * from products where id = ?";
         return jdbc.queryForObject(selectSql,
                 (rs,i)->{
-            ProductsVO v = new ProductsVO();
-            v.setId(rs.getInt("id"));
-            v.setName(rs.getString("name"));
-            v.setAvatar(rs.getString("avatar"));
+            ProductsVO v = toProductsVO(rs);
             String spec = rs.getString("spec");
             v.setSpecs(spec == null || spec.isBlank() ? List.of() : List.of(spec));
-            v.setPrice(rs.getBigDecimal("price"));
-            v.setCategory(rs.getString("category"));
-            v.setOriginalPrice(rs.getBigDecimal("original_price"));
-            v.setSales(rs.getInt("sales"));
-            v.setStock(rs.getInt("stock"));
-            v.setFlashPrice(rs.getBigDecimal("flash_price"));
-            v.setFlashPercent(rs.getInt("flash_percent"));
             var ts1 = rs.getTimestamp("created_at");
             var ts2 = rs.getTimestamp("updated_at");
-            v.setCreateTime(ts1 == null ? null : ts1.toLocalDateTime());
-            v.setUpdateTime(ts2 == null ? null : ts2.toLocalDateTime());
             v.setFlashStartAt(ts1 == null ? null : ts1.toLocalDateTime());
             v.setFlashEndAt(ts2 == null ? null : ts2.toLocalDateTime());
             return v;

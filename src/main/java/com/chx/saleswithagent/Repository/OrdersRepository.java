@@ -127,14 +127,13 @@ public class OrdersRepository {
     public Map<Long, List<OrdersItemsEntity>> getOrdersItems(List<Long> orderIds) {
         Map<Long, List<OrdersItemsEntity>> itemMap = new HashMap<>();
         if (!orderIds.isEmpty()) {
-            String placeholders = String.join(",", Collections.nCopies(orderIds.size(), "?"));
             String sql = "SELECT oi.order_id, oi.product_id, oi.product_name, oi.spec, oi.price, oi.quantity, " +
                     "EXISTS (SELECT 1 FROM reviews r " +
                     "        WHERE r.order_id = oi.order_id " +
                     "          AND r.product_id = oi.product_id " +
                     "          AND r.status = 1 " +
                     "          AND COALESCE(TRIM(r.spec),'') = COALESCE(TRIM(oi.spec),'')) AS reviewed " +
-                    "FROM order_items oi WHERE oi.order_id IN (" + placeholders + ") ORDER BY oi.id";
+                    "FROM order_items oi WHERE oi.order_id IN (" + placeholders(orderIds.size()) + ") ORDER BY oi.id";
             jdbc.query(sql, rs -> {
                 OrdersItemsEntity item = new OrdersItemsEntity();
                 item.setProductId(rs.getLong("product_id"));
@@ -384,10 +383,9 @@ public class OrdersRepository {
         if (ids.isEmpty()) {
             return Map.of();
         }
-        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
         Map<Long, ProductRow> products = new HashMap<>();
         jdbc.query(
-                "SELECT id, name, spec, price, stock FROM products WHERE id IN (" + placeholders + ")",
+                "SELECT id, name, spec, price, stock FROM products WHERE id IN (" + placeholders(ids.size()) + ")",
                 rs -> {
                     products.put(rs.getLong("id"), new ProductRow(
                             rs.getLong("id"), rs.getString("name"), rs.getString("spec"),
@@ -429,14 +427,7 @@ public class OrdersRepository {
      */
     @Transactional
     public OrdersVO cancelOrders(String orderNo, Long userId) {
-        OrdersEntity order = lockOrder(orderNo, userId);
-        if (order == null) {
-            throw new BizException(ErrorCode.ORDER_NOT_FOUND);
-        }
-        if (!STATUS_PENDING_SHIP.equals(order.getStatus())) {
-            throw new BizException(ErrorCode.ORDER_STATUS_INVALID,
-                    "当前状态为「" + order.getStatus() + "」，不能取消");
-        }
+        OrdersEntity order = lockOrderForTransition(orderNo, userId, STATUS_PENDING_SHIP, "取消");
 
         List<OrderLine> lines = loadOrderLines(order.getId());
         releaseStock(order, lines);
@@ -446,12 +437,7 @@ public class OrdersRepository {
             log.info("取消订单退回优惠券 orderNo={} rows={}", orderNo, couponRows);
         }
 
-        int rows = jdbc.update(
-                "UPDATE orders SET status = ? WHERE id = ? AND status = ?",
-                STATUS_CANCELED, order.getId(), STATUS_PENDING_SHIP);
-        if (rows != 1) {
-            throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "订单状态已变化，请刷新后重试");
-        }
+        updateOrderStatus(order, STATUS_PENDING_SHIP, STATUS_CANCELED, null);
 
         // 取消事件同样走 Outbox：通知、索引、AI 上下文由消费者异步更新
         appendOrderEvent(OutboxEventTypes.ORDER_CANCELED, orderNo, order.getUserId(), lines, List.of());
@@ -463,20 +449,8 @@ public class OrdersRepository {
      */
     @Transactional
     public OrdersVO shipOrders(String orderNo) {
-        OrdersEntity order = lockOrder(orderNo, null);
-        if (order == null) {
-            throw new BizException(ErrorCode.ORDER_NOT_FOUND);
-        }
-        if (!STATUS_PENDING_SHIP.equals(order.getStatus())) {
-            throw new BizException(ErrorCode.ORDER_STATUS_INVALID,
-                    "当前状态为「" + order.getStatus() + "」，不能发货");
-        }
-        int rows = jdbc.update(
-                "UPDATE orders SET status = ?, ship_time = NOW() WHERE id = ? AND status = ?",
-                STATUS_SHIPPED, order.getId(), STATUS_PENDING_SHIP);
-        if (rows != 1) {
-            throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "订单状态已变化，请刷新后重试");
-        }
+        OrdersEntity order = lockOrderForTransition(orderNo, null, STATUS_PENDING_SHIP, "发货");
+        updateOrderStatus(order, STATUS_PENDING_SHIP, STATUS_SHIPPED, "ship_time");
         return getTrueOrdersVO(orderNo);
     }
 
@@ -485,21 +459,38 @@ public class OrdersRepository {
      */
     @Transactional
     public OrdersVO receiveOrders(String orderNo, Long userId) {
+        OrdersEntity order = lockOrderForTransition(orderNo, userId, STATUS_SHIPPED, "确认收货");
+        updateOrderStatus(order, STATUS_SHIPPED, STATUS_DONE, "receive_time");
+        return getTrueOrdersVO(orderNo);
+    }
+
+    /*
+     *状态迁移前校验：锁单 + 归属 + 当前状态，任何一步不满足都按业务异常返回
+     */
+    private OrdersEntity lockOrderForTransition(String orderNo, Long userId, String expectedStatus, String action) {
         OrdersEntity order = lockOrder(orderNo, userId);
         if (order == null) {
             throw new BizException(ErrorCode.ORDER_NOT_FOUND);
         }
-        if (!STATUS_SHIPPED.equals(order.getStatus())) {
+        if (!expectedStatus.equals(order.getStatus())) {
             throw new BizException(ErrorCode.ORDER_STATUS_INVALID,
-                    "当前状态为「" + order.getStatus() + "」，不能确认收货");
+                    "当前状态为「" + order.getStatus() + "」，不能" + action);
         }
-        int rows = jdbc.update(
-                "UPDATE orders SET status = ?, receive_time = NOW() WHERE id = ? AND status = ?",
-                STATUS_DONE, order.getId(), STATUS_SHIPPED);
+        return order;
+    }
+
+    /*
+     *带旧状态条件更新订单，影响 0 行说明状态已被并发请求改掉
+     *timeColumn 为空表示只改状态，如取消；发货/收货额外写对应时间列
+     */
+    private void updateOrderStatus(OrdersEntity order, String expectedStatus, String nextStatus, String timeColumn) {
+        String sql = timeColumn == null
+                ? "UPDATE orders SET status = ? WHERE id = ? AND status = ?"
+                : "UPDATE orders SET status = ?, " + timeColumn + " = NOW() WHERE id = ? AND status = ?";
+        int rows = jdbc.update(sql, nextStatus, order.getId(), expectedStatus);
         if (rows != 1) {
             throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "订单状态已变化，请刷新后重试");
         }
-        return getTrueOrdersVO(orderNo);
     }
 
     /*
@@ -647,6 +638,13 @@ public class OrdersRepository {
                         order.getOrderNo(), line.productId(), line.quantity());
             }
         }
+    }
+
+    /*
+     *IN 查询占位符：订单明细和商品批量查询共用
+     */
+    private static String placeholders(int count) {
+        return String.join(",", Collections.nCopies(count, "?"));
     }
 
     private OrdersEntity mapOrder(ResultSet rs) throws SQLException {

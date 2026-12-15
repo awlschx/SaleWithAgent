@@ -1,7 +1,7 @@
 # Agent 完成步骤清单
 
-> 更新时间：2026-12-11
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始。
+> 更新时间：2026-12-15
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
@@ -406,3 +406,25 @@ OUTBOX_MODE=kafka ./mvnw spring-boot:run
 #      SELECT * FROM consume_log ORDER BY consumed_at DESC LIMIT 10;
 #      SELECT * FROM user_notifications ORDER BY id DESC LIMIT 5;
 ```
+
+---
+
+## 八、Repository 重复代码提取（2026-12-15）
+
+> 本轮只改 `Repository` 包，Controller / Service / 接口契约 / SQL 表结构不变；保留原有注解（`@Repository`、`@Slf4j`、`@Transactional`、`@Resource` 等）和中文块注释风格。
+
+### 现状盘点
+
+| 位置 | 重复代码 | 本轮处理 |
+|---|---|---|
+| `Repository/ProductsRepository.java` | 列表、分页、秒杀、详情四处重复手写 `ProductsVO` 行映射 | 提取 `toProductsVO(ResultSet)` 公共映射，秒杀/详情只补各自额外字段 |
+| `Repository/CouponsRepository.java` | 领取回显、我的券、按 id 查询三处重复 `user_coupons + coupon_templates` 查询字段与 `UserCouponsVO` 映射 | 提取 `USER_COUPON_SELECT` 公共查询片段和 `toUserCouponsVO(ResultSet)` |
+| `Repository/LoginRepository.java` | 注册/登录重复 `SELECT EXISTS` 判手机号；注册/登录/当前用户三处重复 `LoginVO` 映射 | 提取 `toLoginVO(ResultSet)` 和 `findUserByPhone(...)`；登录回显同时带出 `phone` |
+| `Repository/SupportRepository.java` | 用户消息与助手回复落库逻辑相同；消息列表重复写 `SELECT` 列清单 | 提取 `saveMessage(...)`，`sendMessage`/`insertReply` 复用；`getMessages` 复用 `MESSAGE_SQL` |
+| `Repository/OrdersRepository.java` | 取消/发货/收货重复「锁单 → 判空 → 校验状态 → 条件 UPDATE → 判影响行」；两处重复拼接 `IN (?,?)` 占位符 | 提取 `lockOrderForTransition(...)`、`updateOrderStatus(...)`、`placeholders(int)` |
+
+### 行为与验证
+
+- 公开方法签名、`@Transactional` 边界、异常码与提示文案、SQL 语义均保持不变；取消订单仍先锁单再校验状态，补偿顺序不变。
+- 唯一可见差异：`login` 返回的 `login.phone` 由原来的 `null` 变为当前手机号（`LoginVO` 本就包含该字段，与原查询字段补齐）。
+- 阻塞项：本机 Maven wrapper 无法写入 `C:/Users/aswe/.m2/repository/.locks`（沙箱限制），未能跑完整 `mvnw compile`；已用 JDK 25 `javac` 对 5 个改动文件针对 `target/classes` + 本地依赖 jar 编译通过（exit 0）。

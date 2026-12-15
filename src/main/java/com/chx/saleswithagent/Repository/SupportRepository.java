@@ -76,8 +76,8 @@ public class SupportRepository {
     }
 
     public SliceResult<MessageVO> getMessages(int conversationId, int limit, Long cursor) {
-        StringBuilder sql = new StringBuilder("select id,role,content,created_at from agent_messages " +
-                "where conversation_id = :conversationId " );
+        StringBuilder sql = new StringBuilder(MESSAGE_SQL +
+                " where conversation_id = :conversationId " );
         MapSqlParameterSource p = new MapSqlParameterSource();
         if(cursor!=null){
             sql.append(" and id < :cursor ");
@@ -107,15 +107,20 @@ public class SupportRepository {
     *把用户消息落库，返回落库后的消息（带真实 id 与时间，前端用它替换本地临时消息）
      */
     public MessageVO sendMessage(int conversationId, String message, String role) {
-        MessageVO vo = insertMessage(conversationId, role, message);
-        touchConversation(conversationId, message);
-        return vo;
+        return saveMessage(conversationId, message, role);
     }
 
     /*
     *把助手回复落库，返回落库后的消息
      */
     public MessageVO insertReply(int conversationId, String content, String role) {
+        return saveMessage(conversationId, content, role);
+    }
+
+    /*
+    *消息落库并更新会话摘要：用户消息和助手回复共用
+     */
+    private MessageVO saveMessage(int conversationId, String content, String role) {
         MessageVO vo = insertMessage(conversationId, role, content);
         touchConversation(conversationId, content);
         return vo;
@@ -147,7 +152,7 @@ public class SupportRepository {
      */
     private void touchConversation(int conversationId, String lastMessage) {
         //截取lastmessage，防止太长
-        lastMessage = lastMessage.length() > 20 ? lastMessage.substring(0, LASTMESSAGE_LENGTH) : lastMessage;
+        lastMessage = lastMessage.length() > LASTMESSAGE_LENGTH ? lastMessage.substring(0, LASTMESSAGE_LENGTH) : lastMessage;
         long userId = UserContext.getUserId();
         String sql = "update agent_conversations set last_message = :lastMessage," +
                 " last_at = now(), message_count = message_count + 1 " +

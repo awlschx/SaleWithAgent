@@ -18,6 +18,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Repository;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.Date;
 import java.util.List;
@@ -31,6 +33,27 @@ public class LoginRepository {
     private JdbcTemplate jdbc;
     @Resource
     private PasswordEncoder passwordEncoder;
+
+    /*
+    *用户行映射：注册回显、登录、当前用户信息共用
+     */
+    private static LoginVO toLoginVO(ResultSet rs) throws SQLException {
+        LoginVO lv = new LoginVO();
+        lv.setId(rs.getLong("id"));
+        lv.setNickname(rs.getString("nickname"));
+        lv.setPhone(rs.getString("phone"));
+        return lv;
+    }
+
+    /*
+    *按手机号查用户：注册判重、注册回显、登录共用，查不到返回 null
+     */
+    private LoginVO findUserByPhone(String phone) {
+        String sql = "SELECT id, nickname, phone FROM users WHERE phone = ?";
+        List<LoginVO> list = jdbc.query(sql, (rs, i) -> toLoginVO(rs), phone);
+        return list.isEmpty() ? null : list.get(0);
+    }
+
     /*
     *用户注册
     *
@@ -40,9 +63,7 @@ public class LoginRepository {
         //能否注册成功要查users表，看看该用户是否存在，如果存在返回false，、
         //否则就可以注册
         //一个手机号只可以注册一个，nickname可以重复
-        String existSql = "SELECT EXISTS(" +
-                "SELECT id FROM users WHERE phone = ?)";
-        Boolean res = jdbc.queryForObject(existSql, Boolean.class,registerDTO.getPhone());
+        Boolean res = findUserByPhone(registerDTO.getPhone()) != null;
         log.info(String.valueOf(res));
         if (Boolean.TRUE.equals(res)){
             throw new BizException(ErrorCode.PHONE_EXIST);
@@ -58,16 +79,7 @@ public class LoginRepository {
         log.info(String.valueOf(j));
 
         UserVO userVO = new UserVO();
-        String querySql = "SELECT nickname,id,phone FROM users WHERE phone = ?";
-        LoginVO loginVO = jdbc.queryForObject(querySql,
-                (rs,i)->
-                {
-                    LoginVO lVO = new LoginVO();
-                    lVO.setNickname(rs.getString("nickname"));
-                    lVO.setId(rs.getLong("id"));
-                    lVO.setPhone(rs.getString("phone"));
-                    return lVO;
-                },registerDTO.getPhone());
+        LoginVO loginVO = findUserByPhone(registerDTO.getPhone());
         userVO.setToken(registerDTO.getToken());
         userVO.setLogin(loginVO);
         return userVO;
@@ -79,23 +91,12 @@ public class LoginRepository {
     *
      */
     public UserVO login(LoginDTO loginDTO) {
-        String sql = "SELECT id,nickname FROM users WHERE phone = ?";
-        String existSql = "SELECT EXISTS(" +
-                " SELECT id FROM users WHERE phone = ?)";
-        Boolean res = jdbc.queryForObject(existSql, Boolean.class,loginDTO.getPhone());
+        LoginVO loginVO = findUserByPhone(loginDTO.getPhone());
         UserVO userVO = new UserVO();
-        if ( !Boolean.TRUE.equals(res) ) {
+        if (loginVO == null) {
             throw new BizException(ErrorCode.USER_EXIST);
         }
 
-        LoginVO loginVO = jdbc.queryForObject(sql,
-                (rs,i)-> {
-                    LoginVO lv = new LoginVO();
-                    lv.setId(rs.getLong("id"));
-                    lv.setNickname(rs.getString("nickname"));
-                    return lv;
-                }
-                ,loginDTO.getPhone());
         userVO.setToken(loginDTO.getToken());
         String token = jwtTokenService.generateToken(loginVO.getId());
         Claims claims = jwtTokenService.parseClaims(token);
@@ -125,13 +126,7 @@ public class LoginRepository {
      */
     public LoginVO getCurrentUser(long userId) {
         String sql = "SELECT id, nickname, phone FROM users WHERE id = ?";
-        List<LoginVO> list = jdbc.query(sql, (rs, i) -> {
-            LoginVO lv = new LoginVO();
-            lv.setId(rs.getLong("id"));
-            lv.setNickname(rs.getString("nickname"));
-            lv.setPhone(rs.getString("phone"));
-            return lv;
-        }, userId);
+        List<LoginVO> list = jdbc.query(sql, (rs, i) -> toLoginVO(rs), userId);
         //token还没过期但用户已经被删掉，按未登录处理
         if (list.isEmpty()) {
             throw new BizException(ErrorCode.COMMON_ERROR, "用户不存在");
