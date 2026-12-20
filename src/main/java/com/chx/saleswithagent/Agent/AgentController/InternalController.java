@@ -1,6 +1,9 @@
 package com.chx.saleswithagent.Agent.AgentController;
 
+import com.chx.saleswithagent.Agent.AgentService.InternalQueryService;
 import com.chx.saleswithagent.Agent.AgentService.ProductSearchService;
+import com.chx.saleswithagent.Common.UserContext;
+import com.chx.saleswithagent.DTO.OrdersDTO;
 import com.chx.saleswithagent.DTO.Slot;
 import com.chx.saleswithagent.Repository.ReviewsRepository;
 import com.chx.saleswithagent.Repository.SupportRepository;
@@ -30,6 +33,8 @@ public class InternalController {
     private ReviewsRepository reviewsRepository;
     @Resource
     private SupportRepository supportRepository;
+    @Resource
+    private InternalQueryService internalQueryService;
 
     private static int  AGENT_LIMIT = 100 ;
     // 对应 Python 发的 {"query": "...", "slot": {...}}
@@ -83,5 +88,92 @@ public class InternalController {
     @GetMapping("/products/all")
     public Result agentGetAllProducts(@RequestParam int currentProductId,@RequestParam int limit){
         return Result.ok(productSearchService.getAllProducts(currentProductId,limit));
+    }
+
+    /*
+    *我的订单列表（分页）：status 默认 all，page 默认 1，size 默认 5、最大 20
+    *不返回 addressSnapshot，避免姓名/完整手机号进入模型上下文
+     */
+    @GetMapping("/orders")
+    public Result agentListOrders(@RequestParam(defaultValue = "all") String status,
+                                  @RequestParam(defaultValue = "1") Integer page,
+                                  @RequestParam(defaultValue = "5") Integer size) {
+        long userId = UserContext.requireUserId();
+        return Result.ok(internalQueryService.listOrders(userId, status, page, size));
+    }
+
+    /*
+    *订单详情：复用 OrdersService.getOrderDetail 的归属校验，地址快照手机号脱敏
+    *订单不存在或不属于当前用户时由服务层抛 ORDER_NOT_FOUND(40006)
+     */
+    @GetMapping("/orders/{orderNo}")
+    public Result agentGetOrderDetail(@PathVariable String orderNo) {
+        long userId = UserContext.requireUserId();
+        return Result.ok(internalQueryService.getOrderDetail(userId, orderNo));
+    }
+
+    /*
+    *订单试算：语义只读，不落库、不核销优惠券
+     */
+    @PostMapping("/orders/preview")
+    public Result agentPreviewOrder(@RequestBody OrdersDTO ordersDTO) {
+        long userId = UserContext.requireUserId();
+        return Result.ok(internalQueryService.previewOrder(ordersDTO, userId));
+    }
+
+    /*
+    *我的优惠券：status=ok|dead|all，过滤规则复用 CouponsRepository
+     */
+    @GetMapping("/coupons/mine")
+    public Result agentMyCoupons(@RequestParam(defaultValue = "all") String status) {
+        long userId = UserContext.requireUserId();
+        return Result.ok(internalQueryService.myCoupons(userId, status));
+    }
+
+    /*
+    *可领取的优惠券模板
+     */
+    @GetMapping("/coupons/available")
+    public Result agentAvailableCoupons() {
+        return Result.ok(internalQueryService.availableCoupons());
+    }
+
+    /*
+    *我的购物车
+     */
+    @GetMapping("/cart")
+    public Result agentGetCart() {
+        long userId = UserContext.requireUserId();
+        return Result.ok(internalQueryService.cart(userId));
+    }
+
+    /*
+    *我的收藏（裁剪字段）
+     */
+    @GetMapping("/favorites")
+    public Result agentGetFavorites() {
+        long userId = UserContext.requireUserId();
+        return Result.ok(internalQueryService.favorites(userId));
+    }
+
+    /*
+    *收货地址（phone 替换为 phoneMasked，不返回明文手机号）
+     */
+    @GetMapping("/addresses")
+    public Result agentGetAddresses() {
+        long userId = UserContext.requireUserId();
+        return Result.ok(internalQueryService.addresses(userId));
+    }
+
+    /*
+    *商品评价列表（分页，size 最大 10，可按星级筛选）
+    *与 /products/{id}/review 的汇总接口互补，用于分析差评集中在哪
+     */
+    @GetMapping("/products/{id}/reviews")
+    public Result agentGetProductReviewList(@PathVariable long id,
+                                            @RequestParam(defaultValue = "1") Integer page,
+                                            @RequestParam(defaultValue = "5") Integer size,
+                                            @RequestParam(required = false) Integer rating) {
+        return Result.ok(internalQueryService.productReviews(id, page, size, rating));
     }
 }

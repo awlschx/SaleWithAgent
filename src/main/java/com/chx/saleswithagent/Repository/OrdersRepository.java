@@ -147,6 +147,7 @@ public class OrdersRepository {
             jdbc.query(sql, rs -> {
                 OrdersItemsEntity item = new OrdersItemsEntity();
                 item.setProductId(rs.getLong("product_id"));
+                item.setProductName(rs.getString("product_name"));
                 item.setSpec(rs.getString("spec"));
                 item.setQuantity(rs.getInt("quantity"));
                 item.setPrice(rs.getBigDecimal("price"));

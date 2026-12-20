@@ -9,6 +9,7 @@ import com.chx.saleswithagent.Repository.OrdersRepository;
 import com.chx.saleswithagent.Repository.SeckillOrderRepository;
 import com.chx.saleswithagent.Repository.SeckillRedisRepository;
 import com.chx.saleswithagent.Service.SeckillOrderService;
+import com.chx.saleswithagent.Service.SeckillReleaseService;
 import com.chx.saleswithagent.VO.AddressVO;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -50,6 +51,9 @@ public class SeckillOrderServiceImpl implements SeckillOrderService {
 
     @Resource
     private SeckillRedisRepository seckillRedisRepository;
+
+    @Resource
+    private SeckillReleaseService seckillReleaseService;
 
     @Resource
     private OrdersRepository ordersRepository;
@@ -109,16 +113,10 @@ public class SeckillOrderServiceImpl implements SeckillOrderService {
         // 状态已结束或已到结束时间（即使生命周期任务尚未把 status 更新为已结束，时间一到也拒绝落单）
         if (activityProduct.activityStatus() == ACTIVITY_ENDED
                 || (activityProduct.endAt() != null && !now.isBefore(activityProduct.endAt()))) {
-            seckillOrderRepository.insertFailedQualification(
-                    qualificationId, activityProduct.activityId(), activityProduct.productId(),
-                    event.getUserId(), "ACTIVITY_ENDED");
-            seckillOrderRepository.releaseOneToProductStock(
-                    qualificationId, activityProduct.activityId(), activityProduct.productId());
+            // 统一释放路径：锁活动 → 资格 FAILED(ACTIVITY_ENDED) → 按结束时间退商品库存 + 清 Redis 槽位
+            seckillReleaseService.releaseQualifiedWithoutOrder(event, "ACTIVITY_ENDED");
             log.info("秒杀活动已结束，在途资格判失败并退回商品库存 qualificationId={} activityId={} productId={}",
                     qualificationId, activityProduct.activityId(), activityProduct.productId());
-            afterCommitProjection(() -> seckillRedisRepository.clearProcessingSlot(
-                    activityProduct.activityId(), activityProduct.productId(),
-                    event.getUserId(), qualificationId));
             return;
         }
 

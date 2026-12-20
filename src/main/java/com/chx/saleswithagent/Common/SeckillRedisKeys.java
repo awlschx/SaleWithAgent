@@ -46,4 +46,19 @@ public final class SeckillRedisKeys {
     public static String releaseMarker(long activityId, long productId, String qualificationId) {
         return "sk:{a" + activityId + "}:p:" + productId + ":rel:" + qualificationId;
     }
+
+    /** 活动结束回收可抢库存的幂等 marker：存已回收的数量，供 DB 失败重试复用 */
+    public static String endReturnMarker(long activityId, long productId) {
+        return "sk:{a" + activityId + "}:p:" + productId + ":end-return";
+    }
+
+    /** 在途元数据 hash：qualificationId -> userId，供卡住清扫不扫描用户槽位就能定位用户 */
+    public static String inflightData(long activityId, long productId) {
+        return "sk:{a" + activityId + "}:p:" + productId + ":inflight-data";
+    }
+
+    /** 管理库存调整幂等 marker：requestId -> 带符号 delta，供 Redis 投影重试 */
+    public static String adjustMarker(long activityId, long productId, String requestId) {
+        return "sk:{a" + activityId + "}:p:" + productId + ":adj:" + requestId;
+    }
 }

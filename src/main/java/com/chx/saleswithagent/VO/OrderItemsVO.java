@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 @Data
 public class OrderItemsVO {
     private Long productId;
+    private String productName;
     private String spec;
     private Integer quantity;
     private BigDecimal price;

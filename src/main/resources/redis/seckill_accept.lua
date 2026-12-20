@@ -4,6 +4,7 @@
 -- KEYS[3] 用户槽位 string: P|<qualificationId> 或 S|<orderNo>
 -- KEYS[4] 受理事件 stream
 -- KEYS[5] 在途 zset: qualificationId -> acceptedAtMs
+-- KEYS[6] 在途元数据 hash: qualificationId -> userId（供卡住清扫定位用户）
 -- ARGV[1] qualificationId
 -- ARGV[2] userId
 -- ARGV[3] activityId
@@ -71,8 +72,10 @@ redis.call('SET', KEYS[3], 'P|' .. ARGV[1])
 local expireAtStr = string.format('%.0f', tonumber(endAtMs) + tonumber(ARGV[7]))
 redis.call('PEXPIREAT', KEYS[3], expireAtStr)
 
--- 在途登记：score = Redis 受理时间，供后续卡住清扫使用
+-- 在途登记：score = Redis 受理时间；元数据 hash 保存 userId，供后续卡住清扫不扫 slot key 也能定位用户
 redis.call('ZADD', KEYS[5], nowStr, ARGV[1])
+redis.call('HSET', KEYS[6], ARGV[1], ARGV[2])
+redis.call('PEXPIREAT', KEYS[6], expireAtStr)
 
 -- 受理事件写入 Stream，等待中继转发 Kafka
 redis.call('XADD', KEYS[4], '*',

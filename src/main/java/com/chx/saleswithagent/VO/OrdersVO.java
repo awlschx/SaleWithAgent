@@ -24,5 +24,7 @@ public class OrdersVO {
     private AddressVO addressSnapshot;
     private Long userCouponId;
     private LocalDateTime createdAt;
+    private LocalDateTime shipTime;
+    private LocalDateTime receiveTime;
     private List<OrderItemsVO> items;
 }

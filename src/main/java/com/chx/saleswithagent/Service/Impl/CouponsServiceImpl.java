@@ -25,6 +25,10 @@ public class CouponsServiceImpl implements CouponsService {
         for (CouponsTemplateEntity couponsTemplateEntity : e) {
             CouponsTemplateVO couponsTemplateVO = new CouponsTemplateVO();
             BeanUtils.copyProperties(couponsTemplateEntity, couponsTemplateVO);
+            // 实体没有剩余数量字段：由发行总量 - 已领取数量推导，供客服回答“还剩多少张”
+            long total = couponsTemplateEntity.getTotalStock() == null ? 0L : couponsTemplateEntity.getTotalStock();
+            long claimed = couponsTemplateEntity.getClaimedCount() == null ? 0L : couponsTemplateEntity.getClaimedCount();
+            couponsTemplateVO.setRemainingStock(Math.max(0L, total - claimed));
             list.add(couponsTemplateVO);
         }
         return list;

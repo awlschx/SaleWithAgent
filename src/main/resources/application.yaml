@@ -84,6 +84,25 @@ app:
     relay-pending-idle-ms: ${SECKILL_RELAY_PENDING_IDLE_MS:30000}
     relay-delay-ms: ${SECKILL_RELAY_DELAY_MS:200}
     relay-initial-delay-ms: ${SECKILL_RELAY_INITIAL_DELAY_MS:3000}
+    # 统一释放任务：15 分钟超时关单 / 活动结束扫描
+    release-batch-size: ${SECKILL_RELEASE_BATCH_SIZE:100}
+    timeout-scan-ms: ${SECKILL_TIMEOUT_SCAN_MS:10000}
+    activity-end-scan-ms: ${SECKILL_ACTIVITY_END_SCAN_MS:1000}
+    release-initial-delay-ms: ${SECKILL_RELEASE_INITIAL_DELAY_MS:3000}
+    # 管理端接口第二因子（JWT 之外的 X-Admin-Token）；正式环境通过环境变量覆盖
+    admin-token: ${SECKILL_ADMIN_TOKEN:dev-seckill-admin-token}
+    # 卡住资格清扫：受理超过 60s 仍 in-flight 且确认不在途 → 判失败释放
+    stuck-after-ms: ${SECKILL_STUCK_AFTER_MS:60000}
+    stuck-scan-ms: ${SECKILL_STUCK_SCAN_MS:30000}
+    stuck-batch-size: ${SECKILL_STUCK_BATCH_SIZE:100}
+    stuck-pending-scan-limit: ${SECKILL_STUCK_PENDING_SCAN_LIMIT:500}
+    # 活动开始状态同步（0→1）扫描
+    activity-start-scan-ms: ${SECKILL_ACTIVITY_START_SCAN_MS:1000}
+    # 对账：不一致 → 写差异 + 冻结 + 人工处理，不自动修库存
+    reconcile-scan-ms: ${SECKILL_RECONCILE_SCAN_MS:60000}
+    reconcile-batch-size: ${SECKILL_RECONCILE_BATCH_SIZE:50}
+    reconcile-recheck-delay-ms: ${SECKILL_RECONCILE_RECHECK_DELAY_MS:200}
+    maintenance-initial-delay-ms: ${SECKILL_MAINTENANCE_INITIAL_DELAY_MS:15000}
 
   jwt:
     secret: "${JWT_SECRET:vIug98JVSsiSnLWva30E4rpzvziBYqJV20LsXUtofws=}"

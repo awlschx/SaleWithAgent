@@ -48,17 +48,18 @@ public class PythonAgentInterceptor implements HandlerInterceptor {
 //        String sql = "select user_id from agent_conversations where id = ? ";
 //        Long trueUserId = jdbc.queryForObject(sql,Long.class,ConversationId);
         long userId = Long.parseLong(request.getHeader("X-User-Id"));
-        UserContext.setUserId(userId);
 //        if (!Objects.equals(userId, trueUserId)){
 //            writeErrorResponse(response,"非当前用户会话");
 //            return false;
 //        }
-        boolean identify = internalTokenService.identify(Long.parseLong(request.getHeader("X-User-Id")),
+        boolean identify = internalTokenService.identify(userId,
         request.getHeader("X-Internal-Token"));
         if(!identify){
             writeErrorResponse(response,"请求头错误");
             return false;
         }
+        // 鉴权通过后再写入请求用户上下文，避免校验失败时 ThreadLocal 残留串用户
+        UserContext.setUserId(userId);
         return true;
     }
 

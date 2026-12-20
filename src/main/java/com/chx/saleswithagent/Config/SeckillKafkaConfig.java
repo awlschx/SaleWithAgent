@@ -1,5 +1,6 @@
 package com.chx.saleswithagent.Config;
 
+import com.chx.saleswithagent.Mq.SeckillSystemFailureHandler;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,6 +11,7 @@ import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.CommonErrorHandler;
+import org.springframework.kafka.listener.ConsumerRecordRecoverer;
 import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
@@ -52,10 +54,16 @@ public class SeckillKafkaConfig {
     public ConcurrentKafkaListenerContainerFactory<String, String> seckillKafkaListenerContainerFactory(
             ConsumerFactory<String, String> consumerFactory,
             KafkaTemplate<String, String> kafkaTemplate,
+            SeckillSystemFailureHandler systemFailureHandler,
             @Value("${app.seckill.qualified-dlt-topic:seckill.qualified.dlq.v1}") String dltTopic) {
-        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
+        DeadLetterPublishingRecoverer dltRecoverer = new DeadLetterPublishingRecoverer(
                 kafkaTemplate,
                 (record, exception) -> new TopicPartition(dltTopic, -1));
+        // 重试耗尽后先把资格判失败并释放库存（活动进行中回活动池/已结束退商品库存），再投递 DLT
+        ConsumerRecordRecoverer recoverer = (record, exception) -> {
+            systemFailureHandler.handle(record, exception);
+            dltRecoverer.accept(record, exception);
+        };
         ExponentialBackOffWithMaxRetries backOff = new ExponentialBackOffWithMaxRetries(3);
         backOff.setInitialInterval(1000L);
         backOff.setMultiplier(2.0);

@@ -6,6 +6,7 @@ import com.chx.saleswithagent.Entity.OrdersItemsEntity;
 import com.chx.saleswithagent.Repository.OrdersRepository;
 import com.chx.saleswithagent.Result.Result;
 import com.chx.saleswithagent.Service.OrdersService;
+import com.chx.saleswithagent.Service.SeckillReleaseService;
 import com.chx.saleswithagent.VO.OrderItemsVO;
 import com.chx.saleswithagent.VO.OrderPreviewVO;
 import com.chx.saleswithagent.VO.OrdersVO;
@@ -25,6 +26,10 @@ import java.util.Map;
 public class OrdersServiceImpl implements OrdersService {
     @Resource
     private OrdersRepository ordersRepository;
+
+    @Resource
+    private SeckillReleaseService seckillReleaseService;
+
     @Override
     @Transactional
     public List<OrdersVO> getOrders(Long userId, String status) {
@@ -69,6 +74,12 @@ public class OrdersServiceImpl implements OrdersService {
     @Override
     @Transactional
     public OrdersVO cancelOrders(String orderNo, Long userId) {
+        // 秒杀单取消入口分流到秒杀统一释放（待支付单：关单 + 资格释放 + 库存回活动池/商品库存）
+        OrdersEntity order = ordersRepository.getOrderById(orderNo);
+        if (order != null
+                && Integer.valueOf(OrdersRepository.ORDER_TYPE_SECKILL).equals(order.getOrderType())) {
+            return seckillReleaseService.cancelPendingOrder(orderNo, userId);
+        }
         return ordersRepository.cancelOrders(orderNo, userId);
     }
 

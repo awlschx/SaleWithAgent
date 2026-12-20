@@ -2,6 +2,7 @@ package com.chx.saleswithagent.Config;
 
 import com.chx.saleswithagent.Interceptor.JwtAuthenticationInterceptor;
 import com.chx.saleswithagent.Interceptor.PythonAgentInterceptor;
+import com.chx.saleswithagent.Interceptor.SeckillAdminInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.servlet.config.annotation.AsyncSupportConfigurer;
@@ -13,11 +14,15 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     private final JwtAuthenticationInterceptor jwtAuthenticationInterceptor;
     private final PythonAgentInterceptor pythonAgentInterceptor;
+    private final SeckillAdminInterceptor seckillAdminInterceptor;
 
 
-    public WebMvcConfig(JwtAuthenticationInterceptor jwtAuthenticationInterceptor, PythonAgentInterceptor pythonAgentInterceptor) {
+    public WebMvcConfig(JwtAuthenticationInterceptor jwtAuthenticationInterceptor,
+                        PythonAgentInterceptor pythonAgentInterceptor,
+                        SeckillAdminInterceptor seckillAdminInterceptor) {
         this.jwtAuthenticationInterceptor = jwtAuthenticationInterceptor;
         this.pythonAgentInterceptor = pythonAgentInterceptor;
+        this.seckillAdminInterceptor = seckillAdminInterceptor;
     }
 
     @Override
@@ -37,6 +42,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/payments/seckill/callback"
                         );
 
+
+        // 秒杀管理接口：JWT 先识别操作人，再由 X-Admin-Token 做管理权限校验
+        registry.addInterceptor(seckillAdminInterceptor)
+                .addPathPatterns("/api/admin/**");
 
         //agent拦截
         registry.addInterceptor(pythonAgentInterceptor)

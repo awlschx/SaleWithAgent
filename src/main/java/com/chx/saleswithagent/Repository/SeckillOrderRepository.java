@@ -1,7 +1,5 @@
 package com.chx.saleswithagent.Repository;
 
-import com.chx.saleswithagent.Common.BizException;
-import com.chx.saleswithagent.Constant.ErrorCode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -112,54 +110,6 @@ public class SeckillOrderRepository {
                         "(qualification_id, activity_id, product_id, user_id, status, order_no) " +
                         "VALUES (?, ?, ?, ?, 1, ?)",
                 qualificationId, activityId, productId, userId, orderNo);
-    }
-
-    /** 活动结束瞬间仍在途：落一条失败资格，原因 ACTIVITY_ENDED */
-    public void insertFailedQualification(String qualificationId,
-                                          long activityId,
-                                          long productId,
-                                          long userId,
-                                          String reasonCode) {
-        jdbc.update(
-                "INSERT INTO seckill_qualification " +
-                        "(qualification_id, activity_id, product_id, user_id, status, reason_code) " +
-                        "VALUES (?, ?, ?, ?, 2, ?)",
-                qualificationId, activityId, productId, userId, reasonCode);
-    }
-
-    /**
-     * 活动结束后的在途资格释放：把该资格占用的 1 件库存退回商品库存。
-     *
-     * 幂等由台账 uk_seckill_ledger_idem (idem_key = QUAL:<id>:RELEASE) 保证；
-     * 商品库存与活动划出净额（carve_stock）同事务变更，避免只退一边。
-     * 活动进行中因系统失败/超时/取消回活动池的释放由后续释放路径实现（需同步 Redis 池）。
-     */
-    public void releaseOneToProductStock(String qualificationId, long activityId, long productId) {
-        int ledgerRows = jdbc.update(
-                "INSERT INTO seckill_stock_ledger " +
-                        "(activity_id, product_id, qualification_id, biz_type, product_delta, carve_delta, " +
-                        "idem_key, remark) " +
-                        "VALUES (?, ?, ?, 'RELEASE_PRODUCT', 1, -1, ?, ?)",
-                activityId, productId, qualificationId,
-                "QUAL:" + qualificationId + ":RELEASE",
-                "活动结束后在途资格判失败，释放回商品库存");
-        if (ledgerRows != 1) {
-            throw new BizException(ErrorCode.COMMON_ERROR, "秒杀库存释放台账写入失败");
-        }
-
-        int productRows = jdbc.update(
-                "UPDATE products SET stock = stock + 1 WHERE id = ?", productId);
-        if (productRows != 1) {
-            throw new BizException(ErrorCode.COMMON_ERROR, "商品不存在，无法释放秒杀库存");
-        }
-
-        int carveRows = jdbc.update(
-                "UPDATE seckill_activity_product SET carve_stock = carve_stock - 1 " +
-                        "WHERE activity_id = ? AND product_id = ? AND carve_stock >= 1",
-                activityId, productId);
-        if (carveRows != 1) {
-            throw new BizException(ErrorCode.COMMON_ERROR, "活动库存台账不一致，无法释放秒杀库存");
-        }
     }
 
     private static LocalDateTime toLocalDateTime(Timestamp ts) {
