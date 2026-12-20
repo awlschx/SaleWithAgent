@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拾光百货 · 视觉方向提案（四套可选方案）</title>
+<!-- 由 build.mjs 生成：样式、脚本与字体子集全部内联，可离线打开 -->
+<!--FONTS-->
+<!--CSS-->
+</head>
+<body data-scheme="a" data-view="compare" data-vp="desktop">
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><path d="M3 4h2l2.2 11.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.6L20.5 8H6"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.4A4 4 0 0 1 12 8a4 4 0 0 1 7 2.6c0 5-7 9.4-7 9.4z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 5 7 7-7 7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+</svg>
+
+<header class="bar">
+  <div class="bar-brand"><b>拾光百货</b><span>视觉方向提案</span></div>
+  <nav class="bar-schemes" aria-label="切换方案"></nav>
+  <nav class="bar-views" aria-label="切换视图">
+    <button type="button" data-view="compare">对比总览</button>
+    <button type="button" data-view="page">首页</button>
+    <button type="button" data-view="controls">控件状态</button>
+    <button type="button" data-view="spec">设计规范</button>
+  </nav>
+  <div class="bar-vp" aria-label="切换视口">
+    <button type="button" data-vp="desktop">桌面 1440</button>
+    <button type="button" data-vp="tablet">平板 834</button>
+    <button type="button" data-vp="phone">手机 390</button>
+  </div>
+</header>
+
+<main>
+  <!-- ============ 对比总览 ============ -->
+  <section id="view-compare" class="view">
+    <div class="intro">
+      <h1>同一个首页，四种视觉世界</h1>
+      <p>四套方案使用同一批内容：项目内置的示例商品、分类、轮播与优惠券，保留现有首页的内容顺序和全部购物功能。四套都不延续现在的米白纸感、珊瑚橙、墨绿和圆角阴影卡片，彼此之间在版式、气质和细节处理上也刻意拉开。</p>
+      <p class="intro-note">商品图与活动图目前没有真实素材，统一用“分类首字 + 色相”的占位块表示（沿用现有 Thumb 组件的做法）。接入真实图片后，各方案的框体样式不变。</p>
+    </div>
+    <div class="ovs"></div>
+
+    <h2 class="sec-t">同框对比</h2>
+    <p class="sec-d">同一控件在四套方案里的默认状态。逐套查看悬停、点击、禁用等全部状态，请进入“控件状态”。</p>
+    <div class="cmp" id="cmp"></div>
+
+    <h2 class="sec-t">怎么选</h2>
+    <div class="tw"><table class="dec">
+      <thead><tr><th>维度</th><th>A 纸间百货</th><th>B 夜幕橱窗</th><th>C 明快卖场</th><th>D 精密货架</th></tr></thead>
+      <tbody>
+        <tr><th>一句话</th><td>一本可以下单的生活月刊</td><td>夜里亮着灯的百货橱窗</td><td>灯光明亮、价签醒目的卖场</td><td>在整齐的货架间快速拣货</td></tr>
+        <tr><th>明暗</th><td>纯白浅色</td><td>墨绿黑深色（附浅色令牌）</td><td>白色为底，蓝 / 黄色带</td><td>浅钢灰 + 石墨黑页头</td></tr>
+        <tr><th>字体气质</th><td>宋体标题，克制文气</td><td>高对比衬线，宽字距，华丽</td><td>圆头粗黑体，直白热情</td><td>黑体 + 等宽数字，冷静</td></tr>
+        <tr><th>圆角</th><td>全部直角</td><td>2px，容器切角</td><td>卡片 16px，按钮胶囊</td><td>统一 4px</td></tr>
+        <tr><th>分区方式</th><td>发丝栏线与留白，无卡片阴影</td><td>黄铜双线框与四角角标</td><td>整条平涂色带</td><td>白面板 + 发丝线 + 价格轨</td></tr>
+        <tr><th>首屏布局</th><td>左图右文，图片出血到左边缘</td><td>对称舞台，横向双栏</td><td>左文右图，大字标题</td><td>左通道导航 + 右侧货架</td></tr>
+        <tr><th>商品陈列</th><td>4 栏词条，栏线分隔</td><td>4 栏展台卡</td><td>4 栏白卡，悬停上浮</td><td>每排 5 个货位，底部价格轨</td></tr>
+        <tr><th>信息密度</th><td>中</td><td>偏低</td><td>中</td><td>高</td></tr>
+        <tr><th>动效</th><td>160ms，仅状态反馈</td><td>320ms，缓慢淡入</td><td>200ms，按键式回弹</td><td>120ms，即改即变</td></tr>
+        <tr><th>最适合</th><td>想做出格调与辨识度，客群偏文艺</td><td>强调礼赠、氛围和怀旧感</td><td>面向年轻家庭，重视促销转化</td><td>SKU 多，用户以快速比较为主</td></tr>
+        <tr><th>需要留意</th><td>依赖高质量商品摄影</td><td>深色底上的小字对比度要盯紧</td><td>色块用多会显闹，需严守配色规则</td><td>气质偏冷，缺少人情味</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- ============ 首页 ============ -->
+  <section id="view-page" class="view">
+    <div class="stage"><div class="fitbox" id="fitbox"><div class="frame" id="frame"></div></div></div>
+    <div class="notes" id="page-notes"></div>
+  </section>
+
+  <!-- ============ 控件状态 ============ -->
+  <section id="view-controls" class="view"><div id="controls"></div></section>
+
+  <!-- ============ 设计规范 ============ -->
+  <section id="view-spec" class="view"><div id="spec"></div></section>
+</main>
+
+<button type="button" class="tw-fab" id="tw-fab">Tweaks</button>
+<aside class="tweaks" id="tweaks">
+  <h3>Tweaks</h3>
+  <label>缩放适应窗口<input type="checkbox" id="tw-fit" checked></label>
+  <label>显示 12 栏栅格<input type="checkbox" id="tw-grid"></label>
+  <label>文字放大 200%<input type="checkbox" id="tw-zoom"></label>
+  <label>减弱动效<input type="checkbox" id="tw-reduce"></label>
+</aside>
+
+<!-- ============ 首页模板 ============ -->
+<template id="page-a">
+  <div class="a-top"><div class="wrap"><span>欢迎来到拾光百货</span><nav><a href="#">登录 / 注册</a><a href="#">我的订单</a><a href="#">优惠券</a><a href="#">收货地址</a><a href="#">帮助中心</a></nav></div></div>
+  <header class="a-head wrap">
+    <a class="a-brand" href="#"><b>拾光百货</b><small>SHIGUANG SELECT</small></a>
+    <div class="a-search">
+      <label class="inp search"><svg class="ic"><use href="#i-search"/></svg><input type="search" placeholder="搜索商品，试试“耳机”"><button type="button" class="btn pri sm">搜索</button></label>
+      <div class="a-hot"><span>热搜</span><a href="#">耳机</a><a href="#">T恤</a><a href="#">保温杯</a><a href="#">咖啡</a><a href="#">跑鞋</a><a href="#">台灯</a></div>
+    </div>
+    <button type="button" class="btn sec a-cart"><svg class="ic"><use href="#i-cart"/></svg><span>购物车</span><span class="badge" data-cart>3</span></button>
+  </header>
+  <div class="wrap"><div class="hr dbl"></div></div>
+  <section class="a-hero wrap">
+    <div class="a-lead">
+      <figure class="a-media">
+        <div class="ph ph-hero" style="--sc:#ff5000"><b data-slide="g">服</b><i>16:10 活动图</i></div>
+        <button type="button" class="btn ico a-ar l" data-act="prev" aria-label="上一张"><svg class="ic"><use href="#i-left"/></svg></button>
+        <button type="button" class="btn ico a-ar r" data-act="next" aria-label="下一张"><svg class="ic"><use href="#i-right"/></svg></button>
+        <div class="a-dots"><i class="on" data-act="slide" data-i="0"></i><i data-act="slide" data-i="1"></i><i data-act="slide" data-i="2"></i></div>
+      </figure>
+      <div class="a-flash">
+        <div class="a-sh"><h2>限时秒杀</h2><a class="btn txt" href="#">全部活动</a></div>
+        <div class="a-fls" data-list="flash" data-n="3"></div>
+      </div>
+    </div>
+    <div class="a-side">
+      <nav class="a-cats" data-list="cats" aria-label="商品分类"></nav>
+      <h1 class="a-h1" data-slide="t">服饰精选</h1>
+      <p class="a-dek" data-slide="d">浏览服饰分类商品</p>
+      <a class="btn txt a-cta" href="#" data-slide="b">去选购</a>
+      <div class="a-cps">
+        <div class="a-sh"><h2>领券中心</h2><small>领取资格、有效期与使用规则由服务端校验</small></div>
+        <div data-list="coupons"></div>
+      </div>
+    </div>
+  </section>
+  <section class="a-cat wrap">
+    <div class="a-sec-hd"><h2>全部商品</h2><div class="tabs" data-act="sort"><a class="is-on" href="#">综合</a><a href="#">销量</a><a href="#">价格</a></div><span class="cnt num">共 16 件商品</span></div>
+    <div class="a-grid" data-list="products"></div>
+  </section>
+  <footer class="a-foot wrap">拾光百货 · 商品、订单与账户数据由服务端提供</footer>
+  <nav class="bn" data-list="bn" aria-label="移动端主导航"></nav>
+</template>
+
+<template id="page-b">
+  <div class="b-top"><nav><a href="#">登录 / 注册</a><a href="#">我的订单</a><a href="#">优惠券</a><a href="#">收藏夹</a><a href="#">收货地址</a><a href="#">帮助中心</a></nav></div>
+  <header class="b-mast">
+    <div class="b-tools"><button type="button" class="btn sec"><svg class="ic"><use href="#i-cart"/></svg><span>购物车</span><span class="badge" data-cart>3</span></button></div>
+    <div class="b-name"><i class="ln l"></i><h1 class="b-brand">拾光百货</h1><i class="ln r"></i></div>
+    <p class="b-latin">SHIGUANG SELECT</p>
+    <nav class="b-nav" data-list="cats" aria-label="商品分类"></nav>
+    <div class="b-search"><label class="inp search"><svg class="ic"><use href="#i-search"/></svg><input type="search" placeholder="搜索商品，试试“耳机”"><button type="button" class="btn pri">搜索</button></label></div>
+  </header>
+  <main class="wrap">
+    <section class="b-stage">
+      <figure class="b-media">
+        <div class="ph ph-hero" style="--sc:#ff5000"><b data-slide="g">服</b><i>16:10 活动图</i></div>
+        <button type="button" class="btn ico a-ar l" data-act="prev" aria-label="上一张"><svg class="ic"><use href="#i-left"/></svg></button>
+        <button type="button" class="btn ico a-ar r" data-act="next" aria-label="下一张"><svg class="ic"><use href="#i-right"/></svg></button>
+        <div class="b-dots"><i class="on" data-act="slide" data-i="0"></i><i data-act="slide" data-i="1"></i><i data-act="slide" data-i="2"></i></div>
+      </figure>
+      <div class="b-copy">
+        <h2 class="b-h1" data-slide="t">服饰精选</h2>
+        <p class="b-dek" data-slide="d">浏览服饰分类商品</p>
+        <button type="button" class="btn pri" data-slide="b">去选购</button>
+      </div>
+    </section>
+    <section class="b-wins" data-list="wins"></section>
+    <section class="b-cps">
+      <div class="b-sh"><i class="ln l"></i><h2>领券中心</h2><i class="ln r"></i></div>
+      <div class="b-cpgrid" data-list="coupons"></div>
+    </section>
+    <section class="b-flash">
+      <div class="b-sh"><i class="ln l"></i><h2>限时秒杀</h2><i class="ln r"></i></div>
+      <div class="b-flgrid" data-list="flash"></div>
+    </section>
+    <section class="b-cat">
+      <div class="b-sechd"><div class="b-sh"><i class="ln l"></i><h2>全部商品</h2><i class="ln r"></i></div><div class="tabs" data-act="sort"><a class="is-on" href="#">综合</a><a href="#">销量</a><a href="#">价格</a></div></div>
+      <div class="b-grid" data-list="products"></div>
+    </section>
+  </main>
+  <footer class="b-foot"><span>拾光百货</span>商品、订单与账户数据由服务端提供</footer>
+  <nav class="bn" data-list="bn" aria-label="移动端主导航"></nav>
+</template>
+
+<template id="page-c">
+  <header class="c-head band blue"><div class="wrap">
+    <div class="c-row1"><a class="c-brand" href="#">拾光百货</a><nav class="c-links"><a href="#">登录 / 注册</a><a href="#">我的订单</a><a href="#">优惠券</a><a href="#">收货地址</a><a href="#">帮助中心</a></nav></div>
+    <div class="c-row2">
+      <label class="inp search"><svg class="ic"><use href="#i-search"/></svg><input type="search" placeholder="搜索商品，试试“耳机”"><button type="button" class="btn pri">搜索</button></label>
+      <button type="button" class="btn sec c-cart"><svg class="ic"><use href="#i-cart"/></svg><span>购物车</span><span class="badge" data-cart>3</span></button>
+    </div>
+  </div></header>
+  <section class="c-hero">
+    <div class="wrap c-herogrid">
+      <div class="c-copy">
+        <h1 class="c-h1" data-slide="t">服饰精选</h1>
+        <p class="c-dek" data-slide="d">浏览服饰分类商品</p>
+        <button type="button" class="btn pri" data-slide="b">去选购</button>
+      </div>
+      <figure class="c-media">
+        <div class="ph ph-hero" style="--sc:#ff5000"><b data-slide="g">服</b><i>4:3 活动图</i></div>
+        <button type="button" class="btn ico a-ar l" data-act="prev" aria-label="上一张"><svg class="ic"><use href="#i-left"/></svg></button>
+        <button type="button" class="btn ico a-ar r" data-act="next" aria-label="下一张"><svg class="ic"><use href="#i-right"/></svg></button>
+        <div class="c-dots"><i class="on" data-act="slide" data-i="0"></i><i data-act="slide" data-i="1"></i><i data-act="slide" data-i="2"></i></div>
+      </figure>
+    </div>
+    <nav class="c-cats wrap" data-list="cats" aria-label="商品分类"></nav>
+  </section>
+  <section class="band yellow c-promo"><div class="wrap">
+    <div class="c-sh"><h2>领券中心</h2><small>领取资格、有效期与使用规则由服务端校验</small></div>
+    <div class="c-cpgrid" data-list="coupons"></div>
+  </div></section>
+  <section class="c-flash"><div class="wrap">
+    <div class="c-sh"><h2>限时秒杀</h2><span class="c-count num">距结束 02:14:36</span></div>
+    <div class="c-flgrid" data-list="flash"></div>
+  </div></section>
+  <section class="band grey c-cat"><div class="wrap">
+    <div class="c-sh"><h2>全部商品</h2><div class="tabs seg" data-act="sort"><a class="is-on" href="#">综合</a><a href="#">销量</a><a href="#">价格</a></div></div>
+    <div class="c-grid" data-list="products"></div>
+  </div></section>
+  <footer class="c-foot">拾光百货 · 商品、订单与账户数据由服务端提供</footer>
+  <nav class="bn" data-list="bn" aria-label="移动端主导航"></nav>
+</template>
+
+<template id="page-d">
+  <header class="d-head"><div class="wrap">
+    <div class="d-row1">
+      <a class="d-brand" href="#"><i></i><b>拾光百货</b><small>SHIGUANG SELECT</small></a>
+      <label class="inp search"><svg class="ic"><use href="#i-search"/></svg><input type="search" placeholder="搜索商品，试试“耳机”"><button type="button" class="btn pri">搜索</button></label>
+      <button type="button" class="btn sec d-cart"><svg class="ic"><use href="#i-cart"/></svg><span>购物车</span><span class="badge" data-cart>3</span></button>
+    </div>
+    <nav class="d-links"><a href="#">登录 / 注册</a><a href="#">我的订单</a><a href="#">优惠券</a><a href="#">收货地址</a><a href="#">帮助中心</a></nav>
+  </div></header>
+  <div class="hr hz"></div>
+  <div class="d-body wrap">
+    <aside class="d-aisle"><div class="d-ah">通道</div><nav data-list="cats" aria-label="商品分类"></nav></aside>
+    <main class="d-main">
+      <section class="panel d-banner">
+        <div class="d-bcopy"><h1 class="d-h1" data-slide="t">服饰精选</h1><p class="d-dek" data-slide="d">浏览服饰分类商品</p><button type="button" class="btn pri" data-slide="b">去选购</button></div>
+        <figure class="d-bmedia">
+          <div class="ph ph-hero" style="--sc:#ff5000"><b data-slide="g">服</b><i>活动图</i></div>
+          <button type="button" class="btn ico a-ar l" data-act="prev" aria-label="上一张"><svg class="ic"><use href="#i-left"/></svg></button>
+          <button type="button" class="btn ico a-ar r" data-act="next" aria-label="下一张"><svg class="ic"><use href="#i-right"/></svg></button>
+          <div class="d-dots"><i class="on" data-act="slide" data-i="0"></i><i data-act="slide" data-i="1"></i><i data-act="slide" data-i="2"></i></div>
+        </figure>
+      </section>
+      <section class="panel"><div class="ph-hd"><b>可领优惠券</b><span class="num">4 张</span></div><div class="d-cpgrid" data-list="coupons"></div></section>
+      <section class="panel"><div class="ph-hd"><b>限时秒杀</b><span class="num d-cd">距结束 02:14:36</span></div><div class="d-flgrid" data-list="flash"></div></section>
+      <section class="panel"><div class="ph-hd"><b>全部商品</b><div class="tabs" data-act="sort"><a class="is-on" href="#">综合</a><a href="#">销量</a><a href="#">价格</a></div><span class="num">共 16 件</span></div><div class="d-shelf" data-list="products"></div></section>
+    </main>
+  </div>
+  <footer class="d-foot wrap">拾光百货 · 商品、订单与账户数据由服务端提供</footer>
+  <nav class="bn" data-list="bn" aria-label="移动端主导航"></nav>
+</template>
+
+<!-- ============ 设计规范模板 ============ -->
+<!--INC:spec-a-->
+<!--INC:spec-b-->
+<!--INC:spec-c-->
+<!--INC:spec-d-->
+
+<!--JS-->
+</body>
+</html>

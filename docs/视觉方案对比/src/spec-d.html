@@ -1,0 +1,261 @@
+<template id="spec-d">
+<article class="doc">
+<header>
+  <p class="doc-k">方案 D · 仓储拣选</p>
+  <h1>精密货架</h1>
+  <p class="lead">把选购做得像在整齐的仓储货架间拣货：浅钢灰底、石墨黑的装卸口式页头、等宽数字和清楚的库位标签。没有装饰，所有线条都在帮你比较价格和库存。</p>
+</header>
+
+<section>
+  <h2>1. 设计命题与谱系</h2>
+  <dl>
+    <dt>参照</dt><dd>Vignelli 为纽约地铁做的导视系统、仓储货架上的价格条，以及 Dieter Rams 的功能诚实。</dd>
+    <dt>为什么适合</dt><dd>SKU 多、用户以快速比较价格和库存为主时效率最高；版式最中性，不受品类限制。</dd>
+    <dt>视觉记忆点</dt><dd>页头下那一条黄黑斜纹警戒带，以及每个货位底部的黑色价格轨。</dd>
+    <dt>必须克制</dt><dd>只有一种圆角（4px）、一种线宽（1px）、一个信号色（亮黄）。等宽字体只用于数字与编码。</dd>
+    <dt>可以形成个性</dt><dd>货位四角的定位角线、悬停时出现的“拣选角标”、面板标题条里的等宽数量。</dd>
+    <dt>这套方案里不该出现</dt><dd>用等宽字体排正文、纯装饰的编号（01 / 02）、超过 4px 的圆角、面板阴影、第二种强调色。</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>2. 配色</h2>
+  <div class="s s-d specimen">
+    <div class="sw-g">
+      <div><i style="background:#eceef1"></i><span>钢灰<code>#ECEEF1</code>页面底色</span></div>
+      <div><i style="background:#fff"></i><span>白<code>#FFFFFF</code>面板、货位、输入框</span></div>
+      <div><i style="background:#15181c"></i><span>石墨黑<code>#15181C</code>页头、价格轨、主按钮</span></div>
+      <div><i style="background:#ffc61a"></i><span>信号黄<code>#FFC61A</code>价签、拣选标记、警戒带</span></div>
+      <div><i style="background:#c0261f"></i><span>缺货红<code>#C0261F</code>缺货、错误、危险操作</span></div>
+    </div>
+  </div>
+  <div class="tw"><table>
+    <thead><tr><th>角色</th><th>色值</th><th>用在哪</th><th>对比度</th></tr></thead>
+    <tbody>
+      <tr><th>文字</th><td><code>#1C2026</code></td><td>标题、正文、数字</td><td>15.6 : 1（白底）</td></tr>
+      <tr><th>次要文字</th><td><code>#4B535E</code></td><td>说明、未选中的筛选片</td><td>7.6 : 1</td></tr>
+      <tr><th>辅助文字</th><td><code>#5F6874</code></td><td>占位、销量、提示</td><td>5.4 : 1（白底）、4.9 : 1（钢灰底）</td></tr>
+      <tr><th>禁用文字</th><td><code>#9AA3AF</code></td><td>只用于禁用态</td><td>2.7 : 1（禁用态豁免）</td></tr>
+      <tr><th>发丝线</th><td><code>#D3D8DF</code></td><td>面板与货位描边、分隔线</td><td>非文字</td></tr>
+      <tr><th>描边</th><td><code>#B9C0CA</code></td><td>输入框、次按钮、步进器</td><td>非文字</td></tr>
+      <tr><th>石墨黑</th><td><code>#15181C</code></td><td>页头、主按钮、价格轨、选中项</td><td>白字在石墨黑底上 15.9 : 1</td></tr>
+      <tr><th>信号黄</th><td><code>#FFC61A</code></td><td>价签、徽标、拣选标记</td><td>石墨黑字在亮黄底上 13 : 1</td></tr>
+      <tr><th>状态色</th><td><code>#15803D</code> / <code>#A16207</code> / <code>#C0261F</code></td><td>有货、库存紧张、缺货或错误</td><td>均不低于 4.5 : 1</td></tr>
+    </tbody>
+  </table></div>
+  <p>深色主题（可选）：钢灰换 <code>#111417</code>，白换 <code>#1A1E23</code>，石墨黑换 <code>#F2F4F7</code>（页头反转为浅色），发丝线换 <code>#2C3138</code>，其余不变。</p>
+</section>
+
+<section>
+  <h2>3. 字体</h2>
+  <div class="s s-d specimen" style="display:grid;gap:14px">
+    <div class="d-brand" style="display:flex;align-items:center;gap:10px"><i style="width:12px;height:12px;background:var(--tag)"></i><b style="font:900 20px/1 var(--sans);letter-spacing:.06em">拾光百货</b><small style="font:400 10px/1 var(--mono);letter-spacing:.18em;color:var(--ink-4)">SHIGUANG SELECT</small></div>
+    <div style="font:900 40px/1.15 var(--sans);letter-spacing:-.02em">服饰精选</div>
+    <div style="font:700 18px/1 var(--mono);font-variant-numeric:tabular-nums"><span style="font-size:11px">¥</span>169 <s style="font:400 12px/1 var(--mono);color:var(--ink-4)">¥299</s> <span style="font:400 11px/1 var(--mono);color:var(--ink-3)">已售 23400</span></div>
+    <div style="max-width:46ch">正文使用思源黑体 14px / 1.6：领取资格、有效期与使用规则由服务端校验。</div>
+  </div>
+  <div class="tw"><table>
+    <thead><tr><th>层级</th><th>字体</th><th>桌面</th><th>平板</th><th>手机</th><th>字重 / 行高 / 字距</th></tr></thead>
+    <tbody>
+      <tr><th>品牌字标</th><td>思源黑体</td><td>20px</td><td>20px</td><td>20px</td><td>900 / 字距 .06em；前面是 12px 亮黄方块</td></tr>
+      <tr><th>英文小标</th><td>IBM Plex Mono</td><td>10px</td><td>10px</td><td>隐藏</td><td>400 / 字距 .18em</td></tr>
+      <tr><th>首屏标题</th><td>思源黑体</td><td>40px</td><td>32px</td><td>26px</td><td>900 / 1.15 / 字距 -.02em</td></tr>
+      <tr><th>面板标题</th><td>思源黑体</td><td>12px</td><td>12px</td><td>12px</td><td>600 / 字距 .06em</td></tr>
+      <tr><th>商品名</th><td>思源黑体</td><td>13px</td><td>13px</td><td>13px</td><td>500 / 1.5，最多两行</td></tr>
+      <tr><th>正文与控件</th><td>思源黑体</td><td>14px</td><td>14px</td><td>14px</td><td>400 / 1.6（按钮 500）</td></tr>
+      <tr><th>价格</th><td>IBM Plex Mono</td><td>16px（秒杀 18px）</td><td>同左</td><td>14px</td><td>600，等宽数字；“¥”11px</td></tr>
+      <tr><th>销量、件数、倒计时</th><td>IBM Plex Mono</td><td>11–12px</td><td>同左</td><td>同左</td><td>400</td></tr>
+    </tbody>
+  </table></div>
+  <p>标题用思源黑体的 Black 字重，靠字号与字重建立层级；数字全部用 IBM Plex Mono，方便纵向对齐比较。</p>
+</section>
+
+<section>
+  <h2>4. 间距、网格与层级</h2>
+  <dl>
+    <dt>间距刻度</dt><dd>4 的倍数：4 / 8 / 12 / 16 / 24 / 32。面板之间 24px（手机 12px）；面板内边距 16px（手机 12px）；比另外三套更紧凑。</dd>
+    <dt>页面留白</dt><dd>左右 32px（手机 16px）；内容最大宽度 1280px。</dd>
+    <dt>栅格</dt><dd>主体两栏：左 208px 的通道导航，右侧自适应；右侧依次是横幅（左文右图）、优惠券（两栏）、秒杀（四栏）、商品货架（每排 5 个货位，间距 12px）。</dd>
+    <dt>层级</dt><dd>三层：页面底色（钢灰）、白色面板（带标题条）、面板内的描边元素。标题条里的等宽数字负责提供“这是哪一类、有几件”的信息。</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>5. 形状：圆角、边框与阴影</h2>
+  <div class="tw"><table>
+    <thead><tr><th>属性</th><th>规则</th></tr></thead>
+    <tbody>
+      <tr><th>圆角</th><td>统一 4px（面板、卡片、按钮、输入框）；标签 2px。</td></tr>
+      <tr><th>发丝线</th><td>1px <code>#D3D8DF</code>，用于面板、货位、分隔线。</td></tr>
+      <tr><th>描边</th><td>1px <code>#B9C0CA</code>，用于输入框、次按钮、步进器；悬停时变为墨黑。</td></tr>
+      <tr><th>粗线</th><td>2px 石墨黑，只用于区块顶线。</td></tr>
+      <tr><th>定位角线</th><td>图片位四角有 6px 的浅灰 L 形细线，像标签纸的对位线。</td></tr>
+      <tr><th>阴影</th><td>没有；只有弹窗和抽屉带一层柔和阴影。</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>6. 控件规格</h2>
+  <h3>按钮</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>状态</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th rowspan="6">主按钮</th><td>默认</td><td>高 40px；内边距 0 16px；底色石墨黑；白字 13px / 500；圆角 4px；无阴影、无底边</td></tr>
+      <tr><td>悬停</td><td>底色 <code>#2A3038</code>（120ms）</td></tr>
+      <tr><td>点击</td><td>底色 <code>#0D0F12</code>；下移 1px</td></tr>
+      <tr><td>焦点</td><td>墨黑 2px 外框线，偏移 2px（页头内为白色）</td></tr>
+      <tr><td>禁用</td><td>底色 <code>#C7CCD3</code>；白字</td></tr>
+      <tr><td>加载中</td><td>白色圆环转圈 + 文字“处理中…”；不透明度 .86</td></tr>
+      <tr><th rowspan="5">次按钮</th><td>默认</td><td>白底；1px <code>#B9C0CA</code> 描边；墨黑文字 13px / 500；圆角 4px</td></tr>
+      <tr><td>悬停</td><td>描边变墨黑</td></tr>
+      <tr><td>点击</td><td>底色 <code>#ECEEF1</code>；下移 1px</td></tr>
+      <tr><td>焦点</td><td>墨黑 2px 外框线</td></tr>
+      <tr><td>禁用</td><td>底色 <code>#ECEEF1</code>；描边 <code>#D3D8DF</code>；文字 <code>#9AA3AF</code></td></tr>
+      <tr><th rowspan="4">文字按钮</th><td>默认</td><td>墨黑 13px / 500；下划线偏移 3px，颜色同描边</td></tr>
+      <tr><td>悬停</td><td>下划线变墨黑并加粗到 2px</td></tr>
+      <tr><td>点击</td><td>文字变 <code>#4B535E</code></td></tr>
+      <tr><td>禁用</td><td>文字 <code>#9AA3AF</code>，无下划线</td></tr>
+      <tr><th rowspan="6">图标按钮</th><td>默认</td><td>36×36（手机 44×44）；白底；1px <code>#B9C0CA</code> 描边；18px 线性图标</td></tr>
+      <tr><td>悬停</td><td>描边变墨黑</td></tr>
+      <tr><td>点击</td><td>底色 <code>#ECEEF1</code>；缩到 .96</td></tr>
+      <tr><td>焦点</td><td>墨黑 2px 外框线</td></tr>
+      <tr><td>已激活</td><td>亮黄底、墨黑描边（用于“已收藏”）</td></tr>
+      <tr><td>禁用</td><td>同次按钮的禁用态</td></tr>
+      <tr><th rowspan="4">危险操作</th><td>默认</td><td>缺货红 <code>#C0261F</code> 文字按钮，无下划线</td></tr>
+      <tr><td>悬停</td><td>底色 <code>#FBE9E7</code>；出现下划线</td></tr>
+      <tr><td>点击</td><td>不透明度 .8</td></tr>
+      <tr><td>禁用</td><td>文字 <code>#9AA3AF</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>输入</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>状态</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th rowspan="6">文本输入</th><td>默认</td><td>高 40px；内边距 0 12px；白底；1px <code>#B9C0CA</code> 描边；圆角 4px；文字 14px 墨黑；占位 <code>#5F6874</code></td></tr>
+      <tr><td>悬停</td><td>描边变 <code>#7C8794</code></td></tr>
+      <tr><td>焦点</td><td>描边变石墨黑；外圈 3px rgba(21,24,28,.14) 的灰环</td></tr>
+      <tr><td>错误</td><td>缺货红描边 + 3px <code>#FBE9E7</code> 光环；下方 12px 缺货红提示</td></tr>
+      <tr><td>禁用</td><td>底色 <code>#ECEEF1</code>；描边 <code>#D3D8DF</code>；文字 <code>#9AA3AF</code></td></tr>
+      <tr><td>只读</td><td>同默认，去掉悬停反馈</td></tr>
+      <tr><th>搜索框</th><td>全部</td><td>描边输入框，右侧嵌入主按钮的小号版（高 34px，内边距 0 12px，文字 12px）；页头内最大宽 680px</td></tr>
+      <tr><th>下拉选择</th><td>全部</td><td>同文本输入；右侧 18px 向下箭头</td></tr>
+      <tr><th>多行文本</th><td>全部</td><td>同文本输入；上内边距 9px；最小高 88px</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>选择</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>状态</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th rowspan="6">筛选片</th><td>默认</td><td>高 32px（手机 40px）；内边距 0 12px；白底；1px 发丝线；圆角 4px；<code>#4B535E</code> 13px / 500</td></tr>
+      <tr><td>悬停</td><td>描边变 <code>#4B535E</code>；文字变墨黑</td></tr>
+      <tr><td>点击</td><td>底色 <code>#ECEEF1</code></td></tr>
+      <tr><td>选中</td><td>石墨黑底；白字</td></tr>
+      <tr><td>焦点</td><td>墨黑 2px 外框线</td></tr>
+      <tr><td>禁用</td><td>文字 <code>#9AA3AF</code>；底色 <code>#ECEEF1</code></td></tr>
+      <tr><th rowspan="4">规格选项</th><td>默认</td><td>高 36px；内边距 0 14px；其余同筛选片</td></tr>
+      <tr><td>悬停</td><td>描边变 <code>#4B535E</code></td></tr>
+      <tr><td>选中</td><td>墨黑描边 + 内侧再描 1px（2px 粗线）；字重 700；文字前出现 8px 亮黄方块（带墨黑描边）作为拣选标记</td></tr>
+      <tr><td>禁用</td><td>同筛选片的禁用态</td></tr>
+      <tr><th rowspan="4">复选 / 单选</th><td>默认</td><td>16px 方框，圆角 2px（单选为圆）；1px <code>#B9C0CA</code> 描边</td></tr>
+      <tr><td>选中</td><td>石墨黑底；白色对勾（单选为 6px 白点）</td></tr>
+      <tr><td>焦点</td><td>墨黑 2px 外框线，偏移 2px</td></tr>
+      <tr><td>禁用</td><td>描边 <code>#D3D8DF</code>；选中态为 <code>#9AA3AF</code> 底</td></tr>
+      <tr><th rowspan="4">数量步进器</th><td>默认</td><td>三格相连，1px 描边，圆角 4px；“−”“+”32×32（手机 40×40）；数字 IBM Plex Mono 13px / 600，最小宽 44px；左右 1px 发丝线分隔</td></tr>
+      <tr><td>悬停</td><td>按钮底色 <code>#ECEEF1</code></td></tr>
+      <tr><td>点击</td><td>按钮底色 <code>#CDD3DA</code></td></tr>
+      <tr><td>禁用</td><td>按钮文字 <code>#9AA3AF</code></td></tr>
+      <tr><th rowspan="4">排序标签页</th><td>默认</td><td><code>#5F6874</code> 13px / 500；内边距 0 12px；下方 2px 透明线</td></tr>
+      <tr><td>悬停</td><td>文字变墨黑</td></tr>
+      <tr><td>选中</td><td>墨黑、字重 600，下方 2px 石墨黑实线</td></tr>
+      <tr><td>禁用</td><td>文字 <code>#9AA3AF</code>；选中线变 <code>#9AA3AF</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>卡片</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>状态</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th rowspan="6">货位（商品）</th><td>默认</td><td>白底；1px 发丝线；圆角 4px；无阴影；图片区底色为商品色相的 12% 饱和度、94% 明度，四角有 6px 浅灰定位角线，分类首字黑体 900 / 56px；名称 13px / 500，最多两行；标签高 18px、亮黄底、墨黑 11px / 600、圆角 2px；底部黑色价格轨高 32px：价格 IBM Plex Mono 16px / 600 白色，销量 11px 白色 72% 不透明度；“加入购物车”为次按钮，悬停时填满为石墨黑</td></tr>
+      <tr><td>悬停</td><td>描边变 <code>#4B535E</code>；四角出现 12px 墨黑 L 形角标（120ms）</td></tr>
+      <tr><td>点击</td><td>底色 <code>#F3F5F8</code></td></tr>
+      <tr><td>已收藏</td><td>右上角图标按钮变亮黄底</td></tr>
+      <tr><td>售罄</td><td>图片不透明度 .6；图片上覆盖浅灰层与缺货红“已售罄”；加入购物车按钮禁用</td></tr>
+      <tr><td>加载中</td><td>圆角 3px 的灰条骨架 <code>#E3E7EC</code> + 高光</td></tr>
+      <tr><th rowspan="3">优惠券（拣货单行）</th><td>默认</td><td>白底；1px 发丝线；圆角 4px；内边距 12px；左侧亮黄金额块（内边距 6px 8px，金额 IBM Plex Mono 18px / 700，门槛 11px）；中间名称 13px / 600 与适用范围 12px；右侧主按钮“立即领取”，高 34px</td></tr>
+      <tr><td>悬停</td><td>描边加深为 <code>#B9C0CA</code></td></tr>
+      <tr><td>已领取 / 已过期</td><td>按钮禁用；已领取整行不透明度 .7 且金额块变浅灰，已过期 .55 并去色 50%</td></tr>
+      <tr><th>秒杀货位</th><td>全部</td><td>同货位；价格 IBM Plex Mono 18px / 700；“限时”为亮黄标签；进度线 4px（底 <code>#E4E8ED</code>，填充石墨黑）；进度文字 IBM Plex Mono 11px</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>容器、框体与分隔线</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>状态</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th>内容面板</th><td>默认</td><td>白底；1px 发丝线；圆角 4px；顶部标题条高 40px、底色 <code>#F5F6F8</code>、下方 1px 发丝线，标题 12px / 600 / 字距 .06em，右侧可放等宽数字；内容内边距 16px</td></tr>
+      <tr><th>强调框</th><td>默认</td><td>白底；1px 石墨黑边框；圆角 4px；内边距 16px；用于需要核对的信息</td></tr>
+      <tr><th>横幅面板</th><td>默认</td><td>同内容面板但没有标题条；左文右图，文字区内边距 32px（手机 18px）</td></tr>
+      <tr><th>色带</th><td>默认</td><td>石墨黑（页头，白字）与钢灰（页面底色）；上下内边距 20px</td></tr>
+      <tr><th>警戒带</th><td>默认</td><td>高 6px；45° 黄黑相间斜纹（<code>#FFC61A</code> 与 <code>#15181C</code>，每 8px 一换）；全页只在页头下出现一次</td></tr>
+      <tr><th>弹窗</th><td>默认</td><td>白底；1px 石墨黑边框；圆角 4px；内边距 24px；阴影 0 16px 40px -12px rgba(21,24,28,.45)；最大宽 460px；遮罩 rgba(21,24,28,.5)</td></tr>
+      <tr><th>抽屉</th><td>默认</td><td>白底；1px 石墨黑边框；左侧圆角 4px；内边距 20px；宽 400px（手机满宽）</td></tr>
+      <tr><th>标签</th><td>默认</td><td>高 18px；内边距 0 6px；圆角 2px；11px / 600；促销为亮黄底墨黑字，普通为白底灰描边，有货为 <code>#DCFCE7</code> 底 <code>#15803D</code> 字</td></tr>
+      <tr><th>数量徽标</th><td>默认</td><td>18px；亮黄底；石墨黑 IBM Plex Mono 11px / 600；圆角 2px</td></tr>
+      <tr><th>分隔线</th><td>全部</td><td>细线 1px <code>#D3D8DF</code>；粗线 2px 石墨黑；虚线 1px <code>#B9C0CA</code>；警戒带 6px 斜纹</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>反馈</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th>提示条</th><td>石墨黑底；白字 13px；内边距 10px 16px；圆角 4px</td></tr>
+      <tr><th>状态提示</th><td>白底；1px 描边；圆角 4px；内边距 11px 14px；文字前有 8px 方形色标：成功 <code>#15803D</code>，警告 <code>#A16207</code>，错误 <code>#C0261F</code></td></tr>
+      <tr><th>进度条</th><td>高 4px；底 <code>#E4E8ED</code>；填充石墨黑</td></tr>
+      <tr><th>骨架屏</th><td>圆角 3px 的灰条 <code>#E3E7EC</code>，1.4 秒循环高光</td></tr>
+      <tr><th>空状态</th><td>1px 虚线框；加粗标题 + 说明 + 文字按钮</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>7. 响应式</h2>
+  <div class="tw"><table>
+    <thead><tr><th>视口宽度</th><th>留白与栅格</th><th>页头</th><th>主体</th><th>商品</th><th>导航</th></tr></thead>
+    <tbody>
+      <tr><th>≥ 1200px</th><td>左右 32px；内容宽 1280px</td><td>字标、搜索、购物车一行；账户链接第二行；警戒带 6px</td><td>左 208px 通道导航（吸顶）+ 右侧内容</td><td>每排 5 个货位</td><td>通道导航</td></tr>
+      <tr><th>900–1199px</th><td>同上</td><td>同上</td><td>通道导航收成顶部横向标签</td><td>每排 4 个</td><td>顶部标签</td></tr>
+      <tr><th>&lt; 900px</th><td>左右 32px</td><td>同上</td><td>横幅上下堆叠；优惠券单栏</td><td>每排 3 个</td><td>顶部标签</td></tr>
+      <tr><th>&lt; 768px</th><td>左右 16px；间距 10–12px</td><td>字标 + 购物车图标；搜索独占一行；账户链接隐藏；警戒带保留</td><td>横幅上下堆叠；标题 26px；秒杀与货架两栏</td><td>2 栏；价格 14px；原价隐藏</td><td>顶部标签横向滚动；出现底部导航</td></tr>
+    </tbody>
+  </table></div>
+  <p>底部导航：白底，顶部 1px 石墨黑线，四等分，每项最小高 54px；当前项墨黑加粗，并在底边压一条 3px 亮黄线；购物车角标为 16px 亮黄方块。</p>
+</section>
+
+<section>
+  <h2>8. 动效与无障碍</h2>
+  <dl>
+    <dt>动效</dt><dd>即改即变：颜色变化 120ms，cubic-bezier(.2,.6,.3,1)；位置变化 80ms；没有放大、回弹、入场与循环动画（加载转圈除外）。</dd>
+    <dt>减少动效</dt><dd>系统开启“减少动态效果”时，所有过渡与动画时长降为 0。</dd>
+    <dt>焦点</dt><dd>所有可操作元素统一墨黑 2px 外框线，偏移 2px；页头内为白色；输入框用石墨黑描边加灰环表示焦点。</dd>
+    <dt>对比度</dt><dd>正文与辅助文字在白底与钢灰底上均不低于 4.5 : 1。</dd>
+    <dt>触控目标</dt><dd>桌面按钮高 40px；手机端按钮、筛选片、步进器按钮均不小于 40px，图标按钮 44px。</dd>
+    <dt>浏览器细节</dt><dd>文字选中为亮黄底；光标为石墨黑；滚动条为细灰色条。</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>9. 落地提示</h2>
+  <ul>
+    <li>变量映射：<code>--bg</code> 改为钢灰，<code>--card</code> 为白，<code>--pr</code> 改为石墨黑，另设 <code>--tag</code> 为亮黄；删除全部 <code>--shadow-*</code>，圆角统一 4px。</li>
+    <li>商品图组件沿用现有的分类首字占位逻辑，底色公式换成“12% 饱和度、94% 明度”。</li>
+    <li>字体需要自托管：思源黑体 400–900、IBM Plex Mono 400 与 600（只有拉丁字符与数字）。</li>
+    <li>现有的 Zen Kaku Gothic New 可以直接被 IBM Plex Mono 取代；商品详情页（<code>.pdp</code>）需按同一套规则重做。</li>
+    <li>警戒带只用 CSS 渐变实现，没有图片；它只允许出现在页头下方，不要复用到其他区块。</li>
+  </ul>
+</section>
+</article>
+</template>

@@ -32,7 +32,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/products/**",
                         "/api/coupons/available",
                         //"/api/support/**",
-                        "/api/categories"
+                        "/api/categories",
+                        // 秒杀支付回调由支付渠道调用，不走用户 JWT；由 SeckillPaymentController 校验 X-Payment-Token
+                        "/api/payments/seckill/callback"
                         );
 
 

@@ -11,6 +11,12 @@ public class OrdersVO {
     private Long id;
     private String orderNo;
     private String status;
+    /** 0=普通订单，1=秒杀订单 */
+    private Integer orderType;
+    /** 待支付截止时间，非待支付单为 null */
+    private LocalDateTime payExpireAt;
+    /** 支付成功时间 */
+    private LocalDateTime paidAt;
     private BigDecimal itemAmount;
     private BigDecimal shipFee;
     private BigDecimal discount;

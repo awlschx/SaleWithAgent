@@ -51,6 +51,11 @@ app:
   internal:
     token: "kfcvivo50"
 
+  # 秒杀支付回调共享密钥（当前无真实支付模块，先用它作为回调入口鉴权；
+  # 正式接入支付渠道后应替换为渠道签名验签 + 时间戳防重放）
+  payment:
+    callback-token: ${PAYMENT_CALLBACK_TOKEN:dev-seckill-payment-callback-token}
+
   # 阶段1.5：outbox 投递模式。in-process 本地开发；kafka 走真实 broker
   outbox:
     mode: ${OUTBOX_MODE:in-process}
@@ -68,6 +73,17 @@ app:
     consumer-group: ${KAFKA_CONSUMER_GROUP:order-consumers}
     partitions: 3
     replicas: 1
+
+  # 秒杀资格事件 → 落单消费者 / Redis Stream → Kafka 中继（仅在 app.outbox.mode=kafka 时启用监听容器与中继）
+  seckill:
+    qualified-topic: ${SECKILL_QUALIFIED_TOPIC:seckill.qualified.v1}
+    qualified-dlt-topic: ${SECKILL_QUALIFIED_DLT_TOPIC:seckill.qualified.dlq.v1}
+    consumer-group: ${SECKILL_CONSUMER_GROUP:seckill-order-consumer}
+    relay-group: ${SECKILL_RELAY_GROUP:relay}
+    relay-batch-size: ${SECKILL_RELAY_BATCH_SIZE:100}
+    relay-pending-idle-ms: ${SECKILL_RELAY_PENDING_IDLE_MS:30000}
+    relay-delay-ms: ${SECKILL_RELAY_DELAY_MS:200}
+    relay-initial-delay-ms: ${SECKILL_RELAY_INITIAL_DELAY_MS:3000}
 
   jwt:
     secret: "${JWT_SECRET:vIug98JVSsiSnLWva30E4rpzvziBYqJV20LsXUtofws=}"

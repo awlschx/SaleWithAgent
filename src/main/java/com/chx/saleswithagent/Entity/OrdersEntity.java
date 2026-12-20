@@ -14,6 +14,16 @@ public class OrdersEntity {
     private Long userId;
     private String orderNo;
     private String status;
+    /** 0=普通订单，1=秒杀订单 */
+    private Integer orderType;
+    /** 秒杀资格 id，普通订单为 null */
+    private String seckillQualificationId;
+    /** 待支付截止时间（秒杀单落单后 15 分钟） */
+    private LocalDateTime payExpireAt;
+    /** 支付成功时间：支付回调幂等判断 */
+    private LocalDateTime paidAt;
+    /** 支付流水号：支付回调幂等与对账 */
+    private String paymentNo;
     private BigDecimal itemAmount;
     private BigDecimal shipFee;
     private BigDecimal discount;

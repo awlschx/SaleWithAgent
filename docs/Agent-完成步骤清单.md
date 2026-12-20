@@ -1,7 +1,7 @@
 # Agent 完成步骤清单
 
-> 更新时间：2026-12-15
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
+> 更新时间：2026-12-20
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者，已实现；Redis/Kafka 运行时待环境联调）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
@@ -372,7 +372,7 @@ in-process 模式由 relay 和 dispatcher 直接恢复 MDC；Kafka 模式由 lis
 2. **Kafka DLT 与归档**：DLT 重放脚本/控制台、`outbox_event` / `consume_log` 定期归档、DLT 告警。
 3. **可观测性补强**：消费者积压/P99/失败率面板与告警、`/actuator/metrics` 鉴权后暴露、OpenTelemetry（traceId 已有，下一步接 span/指标）。
 4. **通知/索引/AI 的读取端**：通知 API/UI、搜索切到 `product_search_doc` 或 ES、`SupportService` 读取 `agent_user_context` 缓存；AI 向量化仍在 Python 侧。
-5. **支付/超时取消**：延迟消息 + `payment.timeout` 事件，订单状态增加「待付款」；销量计入时点随支付成功迁移。
+5. **支付/超时取消**：秒杀 Step 1 已增加订单「待支付」状态、支付字段与支付成功/迟到回调（见第九节）；普通订单支付化、15 分钟超时关单任务、支付成功事件/销量口径迁移仍未完成。
 6. **退款/日粒度销量与对账**：退款流程与销量回退、`product_sales_daily` 聚合、上线基线快照与定时对账。
 7. **Flyway/Liquibase**：当前为幂等 SQL 脚本，后续应纳入版本化迁移。
 8. **发货接口权限**：`ship` 目前任何登录用户可调，正式环境需管理员/内部服务鉴权。
@@ -387,6 +387,7 @@ in-process 模式由 relay 和 dispatcher 直接恢复 MDC；Kafka 模式由 lis
 mysql -u root -p saleswithagent < docs/sql/stage0_hardening.sql
 mysql -u root -p saleswithagent < docs/sql/sales_metric.sql
 mysql -u root -p saleswithagent < docs/sql/stage1_outbox.sql
+mysql -u root -p saleswithagent < docs/sql/seckill_step1_schema.sql
 
 # 2) 本地 Kafka（可选，Kafka 模式需要）
 docker compose -f docs/docker-compose.kafka.yml up -d
@@ -428,3 +429,249 @@ OUTBOX_MODE=kafka ./mvnw spring-boot:run
 - 公开方法签名、`@Transactional` 边界、异常码与提示文案、SQL 语义均保持不变；取消订单仍先锁单再校验状态，补偿顺序不变。
 - 唯一可见差异：`login` 返回的 `login.phone` 由原来的 `null` 变为当前手机号（`LoginVO` 本就包含该字段，与原查询字段补齐）。
 - 阻塞项：本机 Maven wrapper 无法写入 `C:/Users/aswe/.m2/repository/.locks`（沙箱限制），未能跑完整 `mvnw compile`；已用 JDK 25 `javac` 对 5 个改动文件针对 `target/classes` + 本地依赖 jar 编译通过（exit 0）。
+
+---
+
+## 九、秒杀 Step 1：建表 + 订单“待支付”/支付回调前置（2026-12-20）
+
+> 对应秒杀落地顺序第 1 步。本轮只做**表结构、订单状态与支付回调前置**；Lua/Stream、秒杀落单消费者、活动结束/超时/取消释放、卡住清扫与对账、前端轮询均未在本轮实现。
+
+### 1. 数据库（`docs/sql/seckill_step1_schema.sql`，幂等）
+
+**新增 6 张表**
+
+| 表 | 作用 | 关键约束 |
+|---|---|---|
+| `seckill_activity` | 秒杀活动 | `status`(0未开始/1进行中/2已结束)、`frozen`(0/1)；窗口索引 `(status,start_at)`、`(status,end_at)` |
+| `seckill_activity_product` | 活动商品/库存单元 | `seckill_price`、`carve_stock`（当前划出净额）、`per_user_limit`、`version`；唯一 `(activity_id,product_id)` |
+| `seckill_qualification` | 资格/尝试记录 | 状态 0处理中/1已成单/2失败/3已释放/4已退款；`active_flag` 生成列（status∈0,1,4 时为1，否则 NULL）+ 唯一 `(activity_id,product_id,user_id,active_flag)` 保证同活动商品同用户最多一个有效资格 |
+| `seckill_stock_ledger` | 库存 append-only 台账 | `idem_key` 唯一；`product_delta` / `carve_delta` 记录对商品库存/活动划出净额的有符号影响 |
+| `seckill_admin_audit` | 管理操作审计 | `request_id` 唯一 |
+| `seckill_reconcile_diff` | 对账差异证据 | `status` OPEN/FIXED |
+
+**`orders` 增量**
+
+- `order_type` TINYINT NOT NULL DEFAULT 0（0 普通单，1 秒杀单）
+- `seckill_qualification_id` CHAR(36) NULL + 唯一索引 `uk_orders_seckill_qualification`（一张资格最多一张订单）
+- `pay_expire_at` DATETIME(3) NULL（待支付截止时间）
+- `paid_at` DATETIME(3) NULL（支付成功时间，回调幂等）
+- `payment_no` VARCHAR(64) NULL + 唯一索引 `uk_orders_payment_no`（支付流水号幂等/对账；本次为回调契约新增，原表结构设计未列）
+- 索引 `idx_orders_seckill_timeout (order_type,status,pay_expire_at)`（后续超时关单扫描用）
+- 脚本可重复执行，自检输出 `SECKILL_STEP1_SCHEMA_OK`。
+
+### 2. Java 改动与旧代码的关联
+
+| 文件 | 改动 / 关联 |
+|---|---|
+| `Entity/OrdersEntity.java` | 增加 `orderType`、`seckillQualificationId`、`payExpireAt`、`paidAt`、`paymentNo`，对应 `orders` 新列 |
+| `VO/OrdersVO.java` | 增加 `orderType`、`payExpireAt`、`paidAt` 供后续订单列表展示待支付倒计时；不影响既有字段 |
+| `Repository/OrdersRepository.java` | `ORDER_COLUMNS`、`mapOrder` 接入新列；新增 `STATUS_PENDING_PAYMENT` 与 `ORDER_TYPE_*` 常量。新增 `confirmSeckillPayment`：复用现有 `lockOrder(... FOR UPDATE)`、`OrderLine`、`loadOrderLines`、`increaseSales`、`sales_counted` 语义，完成 待支付→待发货 的 CAS 入账。`cancelOrders` 增加秒杀单保护，避免普通取消误按 products.stock/销量回退（秒杀释放由后续步骤处理）。`loadOrderLines` 补选 `product_name`，让支付入账时的下架提示可读 |
+| `Service/SeckillPaymentService.java` / `Impl/SeckillPaymentServiceImpl.java` | 回调参数归一与校验（订单号/流水号长度、result 只支持 SUCCESS/FAILED、SUCCESS 必填 paidAt），事务内委托 `OrdersRepository.confirmSeckillPayment` |
+| `DTO/SeckillPaymentCallbackDTO.java` | 回调请求：`orderNo`、`paymentNo`、`paidAt`、`result` |
+| `VO/SeckillPaymentCallbackVO.java` | 回调结果：`outcome`、`accepted`、`orderStatus`、`message`；outcome 常量 PAID / ALREADY_PAID / PAYMENT_FAILED_ACK / LATE_PAYMENT_REFUND |
+| `Controller/SeckillPaymentController.java` | 新入口 `POST /api/payments/seckill/callback`，校验 Header `X-Payment-Token`；正式接支付渠道时替换为渠道签名验签 |
+| `Config/WebMvcConfig.java` | JWT 拦截器排除 `/api/payments/seckill/callback`，其余 `/api/**` 规则不变 |
+| `application.yaml` | 新增 `app.payment.callback-token`（环境变量 `PAYMENT_CALLBACK_TOKEN`，本地默认 dev token） |
+
+### 3. 支付回调契约
+
+请求：`POST /api/payments/seckill/callback`，Header `X-Payment-Token: <token>`，JSON：
+
+```json
+{"orderNo":"SG...","paymentNo":"PAY...","paidAt":"2026-12-20T13:30:00","result":"SUCCESS"}
+```
+
+处理（`OrdersRepository.confirmSeckillPayment` 在一个事务内）：
+
+1. `SELECT ... FROM orders WHERE order_no=? FOR UPDATE`，与后续超时/结束关单共用同一订单行锁。
+2. 非 `order_type=1` → 400「非秒杀订单不支持该支付回调」。
+3. 已有 `paid_at/payment_no`：同流水号幂等返回 `ALREADY_PAID`，不重复计销量；不同流水号 → 400 拒绝重复入账。
+4. `result=FAILED`：返回 `PAYMENT_FAILED_ACK`，订单保持待支付。
+5. 订单为 `已取消`（关单 CAS 先赢）→ 返回 `LATE_PAYMENT_REFUND`、`accepted=false`，不改订单/销量/库存；记录 warn 日志，支付侧按失败交易退款（当前工程无真实退款渠道，退款执行不在本轮）。
+6. 订单为 `待支付`：校验流水号未被其他订单使用；执行 `UPDATE orders SET status='待发货', paid_at=?, payment_no=?, sales_counted=1 WHERE id=? AND status='待支付' AND sales_counted=0`；同事务内调用现有 `increaseSales(loadOrderLines(...))`，即 `products.sales += 件数`。任何一步失败回滚。
+
+> 与旧逻辑的边界：普通订单仍在下单事务内直接待发货并计销量（`addOrders` 未改）；秒杀订单由后续落单消费者插入时置 `status='待支付', sales_counted=0`，支付成功才由本回调计销量。两张路径共用 `sales_counted` 防重标志。
+
+### 4. 实测（本地 MySQL 8.0.45 + 启动应用）
+
+- SQL 脚本执行两次：第一次 `SECKILL_STEP1_SCHEMA_OK`；第二次全部输出“已存在，跳过”并仍为 `SECKILL_STEP1_SCHEMA_OK`。
+- 本机 Maven 仍受 `.m2` 锁与 `target/classes` 写权限限制；使用 `MAVEN_OPTS=-Daether.syncContext.named.factory=noop` + `dependency:build-classpath` 生成依赖清单，JDK 25 `javac --release 21` 编译全部源码 exit 0；用 `build/classes` + `target/classes` + 依赖启动应用成功。
+- 临时测试订单（已清理，商品 1 销量 8939 已还原）结果：
+  - 错 token → HTTP 401 `支付回调鉴权失败`
+  - 待支付秒杀单 SUCCESS → HTTP 200 `PAID`；订单转待发货、`sales_counted=1`、写入 `payment_no/paid_at`；商品 1 销量 8939→8940
+  - 同流水号重复回调 → `ALREADY_PAID`，销量仍 8940（不重复）
+  - 不同流水号回调已支付订单 → HTTP 400 拒绝
+  - 已取消秒杀单 SUCCESS → HTTP 200 `LATE_PAYMENT_REFUND`、`accepted=false`；订单仍已取消、`payment_no` 为空、销量不变
+  - 待支付秒杀单 FAILED → `PAYMENT_FAILED_ACK`，订单保持待支付
+  - 普通订单 SUCCESS → HTTP 400 非秒杀订单
+  - SUCCESS 缺 `paidAt` → HTTP 400
+- 普通订单流程、前端订单展示未在本轮改动；订单列表/详情接口新增返回 `orderType/payExpireAt/paidAt` 字段（加法变更）。
+
+### 5. 本轮未做 / 下一步
+
+1. ~~秒杀落单消费者：创建 `待支付` 秒杀单（`sales_counted=0`、`pay_expire_at=落单+15min`）及资格状态联动。~~ 已完成，见第十节。
+2. Lua 库存/槽位/Stream + 中继 + Kafka 消费（原设计第 2 步）。
+3. 活动结束、15 分钟超时、取消三条释放路径与台账（原设计第 3 步）；届时可调用同一订单行锁 + `STATUS_CANCELED`，本轮的 `LATE_PAYMENT_REFUND` 分支即生效。
+4. 卡住清扫、对账、冻结/解冻、管理接口（原设计第 4 步）。
+5. 前端「待支付」展示、支付倒计时与轮询（原设计第 5 步）。
+6. 真实支付渠道签名验签/防重放，以及迟到支付的退款执行；当前回调 token 仅为前置契约。
+
+---
+
+## 十、秒杀 Step 2a：落单消费者（2026-12-20）
+
+> 对应第九节「本轮未做」第 1 项：消费秒杀资格事件，幂等创建 `待支付` 秒杀单（`sales_counted=0`、`pay_expire_at=落单时间+15 分钟`）并联动资格。本轮未接 Lua/Redis 槽位/Stream 中继（无生产者），也未能做真实 Kafka broker 端到端测试；验证使用 Spring Boot harness 直接调用落单服务。
+
+### 1. 新增文件
+
+| 文件 | 作用 / 与旧代码关联 |
+|---|---|
+| `DTO/SeckillQualifiedEvent.java` | 秒杀资格事件消息体：`qualificationId`、`activityId`、`productId`、`userId`、`acceptedAt`（审计用字符串）、`addressId`；对应 Kafka topic `seckill.qualified.v1`（key = qualificationId） |
+| `Listener/SeckillQualifiedConsumer.java` | `@KafkaListener`（groupId `seckill-order-consumer`，containerFactory `seckillKafkaListenerContainerFactory`）；只在 `app.outbox.mode=kafka` 时启用，解析 JSON、校验 key 与 qualificationId 一致、恢复 `trace_id` MDC 后调用落单服务；异常交给 Kafka 错误处理重试/DLT |
+| `Config/SeckillKafkaConfig.java` | 也只在 Kafka 模式生效：新增秒杀 topic/DLT topic、秒杀消费者专用 retry（3 次，退避 1s/2s/4s，仍失败发 `seckill.qualified.dlq.v1`），复用既有 `ConsumerFactory`/`KafkaTemplate`；不新声明 CommonErrorHandler Bean，避免与 Outbox 的 error handler 同类型歧义 |
+| `Service/SeckillOrderService.java` + `Impl/SeckillOrderServiceImpl.java` | 落单编排 + `@Transactional`：先幂等查订单/资格 → 查活动商品与时间窗 → 活动结束则失败释放 → 校验地址归属并做 AddressVO 快照 → 查商品名称/规格 → 调 `OrdersRepository.createSeckillPendingOrder` → 写已成单资格 |
+| `Repository/SeckillOrderRepository.java` | 秒杀活动/商品/资格/台账 SQL：`findQualification`、`findActivityProduct`、`findProduct`、`insertOrderedQualification`、`insertFailedQualification`、`releaseOneToProductStock`（写 `RELEASE_PRODUCT` 台账、`products.stock +1`、`seckill_activity_product.carve_stock -1`，台账 `idem_key=QUAL:<id>:RELEASE` 幂等） |
+
+### 2. `OrdersRepository` 增量
+
+- 新增 `SECKILL_PAY_TIMEOUT_MINUTES = 15` 和 `createSeckillPendingOrder(qualificationId, userId, productId, productName, spec, seckillPrice, addressJson)`：
+  - 沿用原 `newOrderNo()`（SG+时间+随机，冲突重试 3 次）、`ORDER_NO_MAX_RETRY`、`pending` 常量与 `ORDER_TYPE_SECKILL`；
+  - 插入 `orders`：`status='待支付'`、`order_type=1`、`seckill_qualification_id=qualificationId`、`pay_expire_at=DATE_ADD(NOW(), INTERVAL 15 MINUTE)`、`created_at=NOW()`（落单时间与截止时间同一语句 NOW），`item_amount=pay_amount=seckillPrice`、`ship_fee=0`、`discount=0`、`address_snapshot=addressJson`、`user_coupon_id=NULL`、`stock_deducted=0`、`sales_counted=0`、`idempotency_key=qualificationId`；
+  - 插入 `order_items`：`quantity=1`、`price=seckillPrice`、`product_name/products.spec` 快照；
+  - 幂等：`uk_orders_seckill_qualification` / `uk_orders_idempotency` 冲突时用 `findOrderNoBySeckillQualificationId(qualificationId, true)` 锁定读返回已有订单（`SeckillOrderCreation.created=false`），不重复插明细；订单号冲突换号重试。
+  - 不扣 `products.stock`、不计销量、不写普通 `order.created` Outbox 事件（避免误触发普通订单通知/清购物车/索引消费者）。
+- 新增 `findOrderNoBySeckillQualificationId(qualificationId)` 供落单服务幂等快路径。
+- 原有 `addOrders`/`cancelOrders`/`confirmSeckillPayment` 逻辑未改。
+
+### 3. 落单消费者行为契约
+
+1. **幂等**：已有订单（按 `seckill_qualification_id`）直接返回；已有资格行（任意状态）跳过重复/迟到消息。
+2. **活动结束**：活动 `status=2` 或服务端当前时间 `>= end_at`（即使生命周期任务未改 status）→ 资格记为 `status=2, reason_code=ACTIVITY_ENDED`，按台账幂等键把 1 件库存退回 `products.stock` 并减 `carve_stock`，不落订单；重复消息不会二次释放（第二次看到资格已存在即跳过）。
+3. **活动进行/未结束**：`frozen` 不影响在途消费者（只停新提交）；校验 `addressId` 属于该 userId，地址序列化为 `AddressVO` 快照。
+4. **正常落单**：订单 `待支付`、`sales_counted=0`、`pay_expire_at=created_at+15min`；同事务写 `seckill_qualification(status=1, order_no=...)`。
+5. **失败**：异常回滚并抛给 Kafka；由秒杀消费者错误处理器重试 3 次（1s/2s/4s）后进 DLT；临时失败不会留下订单/资格半成品。若仍卡住，属后续步骤的卡住清扫/对账范围（本轮未做）。
+
+### 4. 配置（`application.yaml`）
+
+```yaml
+app:
+  seckill:
+    qualified-topic: ${SECKILL_QUALIFIED_TOPIC:seckill.qualified.v1}
+    qualified-dlt-topic: ${SECKILL_QUALIFIED_DLT_TOPIC:seckill.qualified.dlq.v1}
+    consumer-group: ${SECKILL_CONSUMER_GROUP:seckill-order-consumer}
+```
+
+> 监听容器仅在 `app.outbox.mode=kafka` 时启动（与已有 Kafka 配置/工厂一致）；默认 `in-process` 本地启动不会连接 Kafka。等后续 Lua/Stream 中继接入 Kafka 后，该消费者即可直接消费 `seckill.qualified.v1`。
+
+### 5. 实测（本地 MySQL 8.0.45 + 临时 Spring harness）
+
+Maven 仍受沙箱限制；使用 `MAVEN_OPTS=-Daether.syncContext.named.factory=noop` 生成依赖清单，`javac --release 21 -parameters` 编译全部源码 exit 0。用临时 harness 启动 Spring 上下文直接调用 `SeckillOrderService`（不依赖 Kafka broker），临时数据已清理、商品库存/销量已还原：
+
+- 有效活动（status=1，未到结束时间）事件：
+  - 落单 1 条订单：`status=待支付`、`order_type=1`、`item_amount/pay_amount=9.90`、`stock_deducted=0`、`sales_counted=0`、`idempotency_key=seckill_qualification_id=qualificationId`；
+  - `created_at=2026-12-20 15:50:40`、`pay_expire_at=2026-12-20 16:05:40`，`TIMESTAMPDIFF(SECOND,created_at,pay_expire_at)=900`；
+  - `address_snapshot` 为该用户地址 JSON；`order_items`：product 1、名称/规格快照、price=9.90、quantity=1；
+  - `seckill_qualification`：status=1、order_no 关联、active_flag=1；product 1 stock=379/sales=8939 不变（未扣商品库存/未计销量）；
+  - 同一事件重复投递：无新订单、无变化。
+- 已到结束时间的活动（status=1 但 `end_at` 已过）事件：
+  - 无订单；资格 status=2、reason_code=ACTIVITY_ENDED；
+  - 台账新增一条 `RELEASE_PRODUCT`：product_delta=1、carve_delta=-1、idem_key=`QUAL:<id>:RELEASE`；
+  - `products.stock` 688→689，`seckill_activity_product.carve_stock` 5→4；
+  - 重复投递：不再二次释放。
+- 未做真实 Kafka broker 端到端验证（本机未启动 broker；监听器与 topic/DLT/重试配置已编译，待 Lua/Stream 中继完成后联调）。
+
+### 6. 本轮未做 / 下一步
+
+1. ~~Lua 预扣 + Redis 用户槽位 + Stream 中继 + Kafka 生产者（当前 `seckill.qualified.v1` 无生产者，消费者未在真实 Kafka 模式联调）。~~ 已实现，见第十一节（Redis/Kafka 运行时待环境联调）。
+2. 活动进行中的系统失败释放回活动池（需同步 Redis 池，留给释放路径步骤）；当前消费者对这类异常依赖 Kafka 重试/DLT 与后续卡住清扫/对账。
+3. 活动结束/15 分钟超时/用户取消的统一释放任务（订单状态 CAS 已预留 `已取消` 与支付回调迟到分支）。
+4. 结果查询/提交接口、前端待支付展示与轮询。
+5. `RESERVE` 类台账事件、Redis 槽位更新、Outbox 秒杀订单通知/索引事件仍未实现。
+6. 真正 Kafka 模式下启动验证（涉及 topic 创建、消费组、DLT 重试、并发分区）需在有 broker 的环境补测。
+
+---
+
+## 十一、秒杀 Step 2b：Lua 受理 + Redis 用户槽位 + Stream 中继 + Kafka 生产者（2026-12-20）
+
+> 补齐第十节剩余链路：提交抢购 → Lua 原子预扣 → Redis Stream → 中继转发 Kafka `seckill.qualified.v1` → 落单消费者（第十节）。本轮实现了受理接口、槽位投影更新、Stream 中继与 Kafka 生产者；**本机没有 Redis（6379 未监听、无 redis-cli）也没有 Kafka broker，未做真实运行时联调**，只完成了全量编译、Spring 上下文启动和“Redis 不可用时失败关闭”验证。
+
+### 1. 新增/修改文件
+
+| 文件 | 作用 / 与旧代码关联 |
+|---|---|
+| `Common/SeckillRedisKeys.java` | 秒杀 Redis 键约定；同一活动全部键使用 hash tag `{a<activityId>}`，保证 Cluster 同 slot；含槽位前缀 `P|`/`S|`、state hash 字段名 |
+| `src/main/resources/redis/seckill_accept.lua` | 受理 Lua：校验 state hash（status/frozen/startAtMs/endAtMs）→ 校验时间窗、用户槽位、库存 → 原子 DECR 库存 + 写槽位 + ZADD inflight + XADD Stream |
+| `src/main/resources/redis/seckill_slot_ordered.lua` | 落单后投影：`P|qualId` → `S|orderNo`（保留原 TTL）+ ZREM inflight |
+| `src/main/resources/redis/seckill_slot_clear.lua` | 终态失败/释放后投影：删除匹配的 `P|qualId` 槽位 + ZREM inflight |
+| `Repository/SeckillRedisRepository.java` | 封装 `StringRedisTemplate` + `DefaultRedisScript`：`accept`、`markOrdered`、`clearProcessingSlot`；使用项目现有 Redis 连接配置（与 JWT 黑名单同一个 Redis） |
+| `DTO/SeckillSubmitDTO.java` / `VO/SeckillSubmitVO.java` | 提交请求（`addressId`）与响应（state/message/qualificationId/orderNo/payExpireAt/reason） |
+| `Service/SeckillAdmissionService.java` + `Impl/SeckillAdmissionServiceImpl.java` | 提交受理：校验参数与地址归属 → 生成 UUID 资格 id → 调 Lua → 解释返回码；Redis 异常按 `SYSTEM_BUSY` 返回；`EXISTING_SUCCESS` 时用 `OrdersRepository.getOrderById` 补 `payExpireAt`/qualificationId |
+| `Controller/SeckillController.java` | 新增登录态接口 `POST /api/seckill/activities/{activityId}/products/{productId}/orders`，Body `{"addressId":...}`；`/api/**` 仍走 JWT 拦截器，未登录由鉴权层处理 |
+| `Repository/SeckillOrderRepository.java` | 增加 `listActivityProductRefs()`：中继用 `seckill_activity_product` 作为 Stream 目录发现流键，不新增目录表/键 |
+| `Mq/SeckillStreamRelay.java` | 新增 Redis Stream → Kafka 中继（见下） |
+| `Service/Impl/SeckillOrderServiceImpl.java` | 落单成功/重复命中/活动结束失败后，通过 `TransactionSynchronization.afterCommit` 尽力更新 Redis 槽位投影（失败只告警不回滚 DB；DB 是权威） |
+| `application.yaml` | 新增 `app.seckill.relay-group/relay-batch-size/relay-pending-idle-ms/relay-delay-ms/relay-initial-delay-ms` 配置，均带默认值 |
+
+### 2. Redis 键契约与初始化要求
+
+```
+sk:{a<id>}:state                      HASH   status / frozen / startAtMs / endAtMs
+sk:{a<id>}:p:<pid>:stock              STRING 活动池可抢库存
+sk:{a<id>}:p:<pid>:u:<userId>         STRING P|<qualId> 或 S|<orderNo>（TTL = endAtMs + 1 天）
+sk:{a<id>}:p:<pid>:stream             STREAM 受理事件
+sk:{a<id>}:p:<pid>:inflight           ZSET   qualificationId -> acceptedAtMs
+sk:{a<id>}:p:<pid>:rel:<qualId>       STRING 释放幂等标记（键约定已定义，释放路径后续实现）
+```
+
+- `startAtMs` / `endAtMs` 必须写 Unix 毫秒时间戳；`status`: 0 未开始/1 进行中/2 已结束；`frozen`: 0/1。
+- Lua 使用 Redis `TIME` 计算当前毫秒，避免多应用节点时钟漂移；槽位 TTL 在脚本里按 `endAtMs + 86400000` 设置。
+- **目前还没有活动创建/预热的接口来初始化 state/stock**（属于管理接口/对账阶段）；在补齐前 Redis 里没有 state/stock 时 Lua 返回 `SYSTEM_BUSY`（失败关闭）。
+
+初始化示例（手工联调，非代码自动完成）：
+```bash
+HSET sk:{a1}:state status 1 frozen 0 startAtMs <毫秒> endAtMs <毫秒>
+SET  sk:{a1}:p:1:stock 10
+```
+
+### 3. 受理返回码与接口状态
+
+| Lua 返回 | 提交接口 `state` | `reason` / 文案 |
+|---|---|---|
+| `ACCEPTED\|qualId\|acceptedAtMs` | `PROCESSING` | message「已受理，处理中」，返回 qualificationId |
+| `EXISTING_SUCCESS\|orderNo` | `SUCCESS` | message「已有成功订单」，返回 orderNo/payExpireAt；重复提交直接展示已有成功结果 |
+| `DUPLICATE_CLICK` | `DUPLICATE_CLICK` | 「请勿重复点击」 |
+| `FROZEN` | `FAILED` | `FROZEN` /「活动已停止」 |
+| `NOT_STARTED` | `FAILED` | `NOT_STARTED` /「活动未开始」 |
+| `ENDED` | `FAILED` | `ENDED` /「活动已结束」 |
+| `SOLD_OUT` | `FAILED` | `SOLD_OUT` /「已售罄」 |
+| `SYSTEM_BUSY`/Redis 异常/缺 state/stock | `FAILED` | `SYSTEM_BUSY` /「系统繁忙」 |
+
+Lua 判定顺序（与定稿一致）：state 缺失 → `SYSTEM_BUSY`；`frozen=1` → `FROZEN`；未到开始时间 → `NOT_STARTED`；`status=2` 或到达 `endAtMs` → `ENDED`；用户槽位 `P|` → `DUPLICATE_CLICK`、`S|` → `EXISTING_SUCCESS`；库存 ≤0 → `SOLD_OUT`；然后原子执行 DECR 库存 + SET 槽位 + PEXPIREAT + ZADD inflight + XADD Stream。未登录由 JWT 拦截器处理，不进入 Lua；addressId 参数/归属校验在 Lua 前（不属于六类失败文案）。
+
+### 4. Stream 中继与 Kafka 生产者
+
+`Mq/SeckillStreamRelay.java`（`@ConditionalOnProperty(app.outbox.mode=kafka)`，`@Scheduled`）：
+
+- **流发现**：每轮从 `seckill_activity_product` 拿 `(activityId, productId)` 列表，计算 `sk:{a<id>}:p:<pid>:stream`；不依赖额外目录键。
+- **消费组**：组名 `relay`（`app.seckill.relay-group`）；用 `XGROUP CREATE <stream> relay 0 MKSTREAM` 初始化（已存在 BUSYGROUP 忽略）；每个实例消费者名 `seckill-relay-<uuid>`。
+- **pending 重投**：先 `XPENDING`（按 `relay-pending-idle-ms` 过滤空闲消息）再 `XCLAIM` 认领，随后 `XREADGROUP ... >` 读新消息；Kafka 发送失败不 ack，保留 pending 等待 min-idle 后重领；Kafka ack 后才 `XACK`。
+- **Kafka 投递**：ProducerRecord key=`qualificationId`，value 为事件 JSON（`qualificationId/activityId/productId/userId/acceptedAt/addressId`）；复用 `KafkaOutboxConfig` 的 `KafkaTemplate<String,String>` 与 producer 配置（acks=all、enable.idempotence=true，`app.outbox.publish-timeout-seconds` 超时）；等待 `send().get(timeout)` broker ack；写 `trace_id`、`event_id`、`event_type`、`version` 头（沿用 `KafkaEventHeaders`）。
+- **毒消息**：流字段缺失/非数字/非正数 → 包装成 JSON（error/streamKey/recordId/fields）投递到 DLT `seckill.qualified.dlq.v1`，成功后 XACK，不阻塞消费组；DLT 也失败则保留 pending。
+- **指标**：`seckill.relay.forwarded`、`seckill.relay.failed`、`seckill.relay.dlt` 计数器（MeterRegistry）。
+- 中继与消费者都只在 `app.outbox.mode=kafka` 时启用；默认 `in-process` 下不连 Redis/Kafka。
+
+### 5. 与落单消费者的衔接
+
+- 受理成功后 Lua 已写用户槽位 `P|qualId`、inflight ZSET、Stream 事件；`SeckillStreamRelay` 转发 Kafka 后，第十节 `SeckillQualifiedConsumer` → `SeckillOrderServiceImpl` 幂等落待支付订单。
+- `SeckillOrderServiceImpl` 新增 `SeckillRedisRepository` 依赖：
+  - 新落单成功 / 重复消息命中已有订单或已成单资格：事务提交后（`afterCommit`）调用 `markOrdered`，把槽位从 `P|qualId` 更新为 `S|orderNo`，并 ZREM inflight；
+  - 活动已结束判失败、或命中的资格已是失败/已释放终态：事务提交后调用 `clearProcessingSlot`，删除匹配的 `P|qualId` 并 ZREM inflight；
+  - 投影更新失败只 `WARN` 不回滚已提交的 DB 订单/资格（DB 权威，后续对账修复）。
+- 这样重复提交时 Lua 能读到 `S|orderNo` 返回 `EXISTING_SUCCESS`，满足“已有成功订单直接展示已有成功结果”。
+
+### 6. 实测/阻塞项
+
+- 全量源码 `javac --release 21 -parameters` 编译 exit 0（Maven 仍受本机 `.m2` 锁与 `target/classes` 写权限限制）。
+- 用临时 Spring 上下文（非 Web、in-process 模式）启动：`SeckillRedisRepository` 的 3 个 Lua 资源加载成功、Bean 装配成功；调用受理服务但本机 Redis 6379 未启动时，正确返回 `state=FAILED, reason=SYSTEM_BUSY, message=系统繁忙`（并记录 RedisConnectionException 日志，未抛到接口外）。
+- **未能验证**：真实 Redis 上 Lua 的原子性/返回码/槽位 TTL/inflight；Redis Stream 中继的 XGROUP/XREADGROUP/XCLAIM/XACK；Kafka producer → topic → 消费者的端到端；Kafka 失败 pending 重投与 DLT 路径。阻塞原因：本机无 Redis server/redis-cli（6379 未监听）且未启动 Kafka broker。后续有环境后按：初始化活动 DB + Redis state/stock → 调受理接口 → 观察 Stream 消费组 `relay`、Kafka topic、订单表/资格表/槽位 `S|orderNo` 的链路补测。
+- 尚未实现：活动创建/预热与管理接口；冻结/结束/freeze 状态在 Redis 的同步；释放路径（回活动池/商品库存、释放标记）；结果查询接口与前端轮询；卡住清扫/对账/解冻；`RESERVE` 台账；对槽位投影失败的自动修复；指标告警面板。

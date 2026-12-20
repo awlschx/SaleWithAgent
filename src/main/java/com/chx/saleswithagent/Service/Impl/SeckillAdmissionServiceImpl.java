@@ -1,0 +1,130 @@
+package com.chx.saleswithagent.Service.Impl;
+
+import com.chx.saleswithagent.Common.BizException;
+import com.chx.saleswithagent.Common.TraceContext;
+import com.chx.saleswithagent.Constant.ErrorCode;
+import com.chx.saleswithagent.Entity.OrdersEntity;
+import com.chx.saleswithagent.Repository.AddressRepository;
+import com.chx.saleswithagent.Repository.OrdersRepository;
+import com.chx.saleswithagent.Repository.SeckillRedisRepository;
+import com.chx.saleswithagent.Service.SeckillAdmissionService;
+import com.chx.saleswithagent.VO.SeckillSubmitVO;
+import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
+import org.springframework.stereotype.Service;
+
+import java.util.UUID;
+
+/**
+ * 秒杀受理服务。
+ *
+ * 只做：参数/地址归属校验 → 生成资格 id → 调 Lua 原子预扣 → 解释 Lua 返回码。
+ * 活动时间窗、冻结、库存、用户槽位都以 Redis state/stock/slot 为准（Lua 内完成）；
+ * 活动状态/初始库存的预热由后续管理接口/初始化任务负责，缺 state/stock 时脚本返回 SYSTEM_BUSY（失败关闭）。
+ * 真实业务动作（落待支付订单、资格状态变化）由 Kafka 消费者 SeckillOrderServiceImpl 异步完成。
+ */
+@Service
+@Slf4j
+public class SeckillAdmissionServiceImpl implements SeckillAdmissionService {
+
+    @Resource
+    private SeckillRedisRepository seckillRedisRepository;
+
+    @Resource
+    private AddressRepository addressRepository;
+
+    @Resource
+    private OrdersRepository ordersRepository;
+
+    @Override
+    public SeckillSubmitVO submit(long activityId, long productId, long userId, Long addressId) {
+        if (activityId <= 0 || productId <= 0 || userId <= 0) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "参数不合法");
+        }
+        if (addressId == null || addressId <= 0) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "请选择收货地址");
+        }
+        if (addressRepository.getAddressByIdAndUserId(addressId, userId) == null) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "收货地址不存在");
+        }
+
+        String qualificationId = UUID.randomUUID().toString();
+        String raw;
+        try {
+            raw = seckillRedisRepository.accept(
+                    activityId, productId, userId, qualificationId, addressId,
+                    MDC.get(TraceContext.MDC_KEY));
+        } catch (Exception e) {
+            log.error("秒杀受理 Lua 执行失败，按系统繁忙返回 activityId={} productId={} userId={}",
+                    activityId, productId, userId, e);
+            return failed("SYSTEM_BUSY", "系统繁忙");
+        }
+
+        if (raw == null || raw.isBlank()) {
+            return failed("SYSTEM_BUSY", "系统繁忙");
+        }
+        String[] parts = raw.split("\\|", 3);
+        String code = parts[0];
+        switch (code) {
+            case "ACCEPTED" -> {
+                log.debug("秒杀受理成功 qualificationId={} activityId={} productId={} userId={}",
+                        qualificationId, activityId, productId, userId);
+                SeckillSubmitVO vo = new SeckillSubmitVO();
+                vo.setState(SeckillSubmitVO.STATE_PROCESSING);
+                vo.setMessage("已受理，处理中");
+                vo.setQualificationId(parts.length > 1 ? parts[1] : qualificationId);
+                return vo;
+            }
+            case "EXISTING_SUCCESS" -> {
+                String orderNo = parts.length > 1 ? parts[1] : null;
+                return existingSuccess(orderNo);
+            }
+            case "DUPLICATE_CLICK" -> {
+                SeckillSubmitVO vo = new SeckillSubmitVO();
+                vo.setState(SeckillSubmitVO.STATE_DUPLICATE_CLICK);
+                vo.setMessage("请勿重复点击");
+                return vo;
+            }
+            case "SOLD_OUT" -> {
+                return failed("SOLD_OUT", "已售罄");
+            }
+            case "NOT_STARTED" -> {
+                return failed("NOT_STARTED", "活动未开始");
+            }
+            case "ENDED" -> {
+                return failed("ENDED", "活动已结束");
+            }
+            case "FROZEN" -> {
+                return failed("FROZEN", "活动已停止");
+            }
+            default -> {
+                log.warn("秒杀受理 Lua 返回未知码 raw={}", raw);
+                return failed("SYSTEM_BUSY", "系统繁忙");
+            }
+        }
+    }
+
+    private SeckillSubmitVO existingSuccess(String orderNo) {
+        SeckillSubmitVO vo = new SeckillSubmitVO();
+        vo.setState(SeckillSubmitVO.STATE_SUCCESS);
+        vo.setMessage("已有成功订单");
+        vo.setOrderNo(orderNo);
+        if (orderNo != null) {
+            OrdersEntity order = ordersRepository.getOrderById(orderNo);
+            if (order != null) {
+                vo.setPayExpireAt(order.getPayExpireAt());
+                vo.setQualificationId(order.getSeckillQualificationId());
+            }
+        }
+        return vo;
+    }
+
+    private SeckillSubmitVO failed(String reason, String message) {
+        SeckillSubmitVO vo = new SeckillSubmitVO();
+        vo.setState(SeckillSubmitVO.STATE_FAILED);
+        vo.setReason(reason);
+        vo.setMessage(message);
+        return vo;
+    }
+}

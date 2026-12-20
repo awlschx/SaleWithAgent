@@ -37,7 +37,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * 阶段 0 的目标：把“交易事实”写对，之后才谈事件与拆分。
  * 这里集中做四件事：
  * 1. 库存、优惠券都用带条件的 UPDATE 原子扣减，失败即回滚整单；
- * 2. 订单状态只能按 待发货 → 待收货 → 已完成 / 已取消 迁移；
+ * 2. 普通订单按 待发货 → 待收货 → 已完成 / 已取消 迁移；秒杀订单先落 待支付，
+ *    支付回调成功后再进入 待发货（见 confirmSeckillPayment）；
  * 3. 下单幂等（user_id + idempotency_key 唯一索引），重放返回同一张订单；
  * 4. 预结算与下单共用同一份计价逻辑，避免两处算钱不一致。
  */
@@ -45,18 +46,27 @@ import java.util.concurrent.ThreadLocalRandom;
 @Slf4j
 public class OrdersRepository {
 
+    public static final String STATUS_PENDING_PAYMENT = "待支付";
     private static final String STATUS_PENDING_SHIP = "待发货";
     private static final String STATUS_SHIPPED = "待收货";
     private static final String STATUS_DONE = "已完成";
     private static final String STATUS_CANCELED = "已取消";
 
+    /** 订单类型：普通订单（旧流程，下单即待发货并计销量） */
+    public static final int ORDER_TYPE_NORMAL = 0;
+    /** 订单类型：秒杀订单（先落待支付，支付成功后再待发货并计销量） */
+    public static final int ORDER_TYPE_SECKILL = 1;
+
     private static final DateTimeFormatter ORDER_NO_TIME =
             DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
     private static final int ORDER_NO_MAX_RETRY = 3;
     private static final int IDEMPOTENCY_KEY_MAX_LENGTH = 64;
+    /** 秒杀落单后的待支付时长（与审批的支付超时规则一致：落单时间 + 15 分钟） */
+    private static final int SECKILL_PAY_TIMEOUT_MINUTES = 15;
 
     private static final String ORDER_COLUMNS =
-            "id, order_no, user_id, status, item_amount, ship_fee, discount, pay_amount, " +
+            "id, order_no, user_id, status, order_type, seckill_qualification_id, " +
+                    "pay_expire_at, paid_at, payment_no, item_amount, ship_fee, discount, pay_amount, " +
                     "address_snapshot, user_coupon_id, stock_deducted, sales_counted, idempotency_key, " +
                     "created_at, ship_time, receive_time";
 
@@ -209,9 +219,10 @@ public class OrdersRepository {
             }
         }
 
-        // 3) 计入销量：当前系统没有支付环节，订单创建即视为支付成功，
+        // 3) 普通订单计入销量：当前普通下单没有支付环节，创建即视为支付成功，
         //    按商品件数累加 products.sales；取消订单时按同一口径回退。
-        //    接入支付后，这一步应移到 payment.succeeded 的消费者里，由 sales_counted 防止重复。
+        //    秒杀订单走独立落单路径：创建时 sales_counted=0，支付回调成功后才在这里的
+        //    increaseSales 口径上计销量（confirmSeckillPayment），由 sales_counted 防止重复。
         increaseSales(pricing.lines());
 
         // 4) 写订单明细（价格、名称、规格都是下单那一刻的快照）
@@ -234,6 +245,78 @@ public class OrdersRepository {
         appendOrderEvent(OutboxEventTypes.ORDER_CREATED, orderNo, userId, pricing.lines(), cartItemIds);
 
         return getTrueOrdersVO(orderNo);
+    }
+
+    /**
+     * 秒杀落单：只创建“待支付”秒杀单，不扣 products.stock、不计销量、不写普通 order.created 事件。
+     *
+     * 与普通下单的边界：
+     * - 普通 addOrders 是“下单即待发货、扣商品库存、计销量、清购物车/通知”的完整交易链路；
+     * - 秒杀落单前，商品库存已在创建活动时划出，资格受理时已在活动池预扣；
+     *   因此这里 stock_deducted=0、sales_counted=0，订单状态为待支付，
+     *   支付成功由 confirmSeckillPayment 完成“待支付→待发货”和计销量。
+     *
+     * 幂等：
+     * - idempotency_key = qualificationId，复用 uk_orders_idempotency(user_id,idempotency_key)；
+     * - seckill_qualification_id 唯一索引保证一张资格最多一张订单；
+     * - 订单号冲突换号重试；撞资格唯一键时用锁定读返回已有订单（created=false）。
+     */
+    @Transactional
+    public SeckillOrderCreation createSeckillPendingOrder(String qualificationId,
+                                                          Long userId,
+                                                          Long productId,
+                                                          String productName,
+                                                          String spec,
+                                                          BigDecimal seckillPrice,
+                                                          String addressJson) {
+        String safeSpec = (spec == null || spec.isBlank()) ? "默认" : spec;
+        String sql = "INSERT INTO orders (order_no, user_id, status, order_type, seckill_qualification_id, " +
+                "pay_expire_at, item_amount, ship_fee, discount, pay_amount, address_snapshot, " +
+                "user_coupon_id, stock_deducted, sales_counted, idempotency_key, created_at) " +
+                "VALUES (?, ?, ?, " + ORDER_TYPE_SECKILL + ", ?, " +
+                "DATE_ADD(NOW(), INTERVAL " + SECKILL_PAY_TIMEOUT_MINUTES + " MINUTE), " +
+                "?, 0, 0, ?, ?, NULL, 0, 0, ?, NOW())";
+
+        for (int attempt = 1; attempt <= ORDER_NO_MAX_RETRY; attempt++) {
+            String orderNo = newOrderNo();
+            try {
+                jdbc.update(sql,
+                        orderNo, userId, STATUS_PENDING_PAYMENT, qualificationId,
+                        seckillPrice, seckillPrice, addressJson, qualificationId);
+                Long orderId = jdbc.queryForObject(
+                        "SELECT id FROM orders WHERE order_no = ?", Long.class, orderNo);
+                jdbc.update(
+                        "INSERT INTO order_items (order_id, product_id, product_name, spec, price, quantity) " +
+                                "VALUES (?, ?, ?, ?, ?, 1)",
+                        orderId, productId, productName, safeSpec, seckillPrice);
+                return new SeckillOrderCreation(orderNo, true);
+            } catch (DuplicateKeyException e) {
+                // 锁定读确保看到并发事务刚提交的订单（REPEATABLE READ 快照读看不到）
+                String existing = findOrderNoBySeckillQualificationId(qualificationId, true);
+                if (existing != null) {
+                    return new SeckillOrderCreation(existing, false);
+                }
+                log.warn("秒杀订单号冲突，重新生成 attempt={} qualificationId={}",
+                        attempt, qualificationId);
+            }
+        }
+        throw new BizException(ErrorCode.COMMON_ERROR, "秒杀订单创建冲突，请稍后重试");
+    }
+
+    /** 按资格 id 查已落订单号（幂等快路径） */
+    public String findOrderNoBySeckillQualificationId(String qualificationId) {
+        return findOrderNoBySeckillQualificationId(qualificationId, false);
+    }
+
+    private String findOrderNoBySeckillQualificationId(String qualificationId, boolean forUpdate) {
+        String sql = "SELECT order_no FROM orders WHERE seckill_qualification_id = ?"
+                + (forUpdate ? " FOR UPDATE" : "");
+        List<String> list = jdbc.query(sql, (rs, i) -> rs.getString(1), qualificationId);
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    /** 秒杀落单结果：orderNo + 是否本次新建（false 表示命中已有订单，属幂等重放） */
+    public record SeckillOrderCreation(String orderNo, boolean created) {
     }
 
     /*
@@ -428,6 +511,12 @@ public class OrdersRepository {
     @Transactional
     public OrdersVO cancelOrders(String orderNo, Long userId) {
         OrdersEntity order = lockOrderForTransition(orderNo, userId, STATUS_PENDING_SHIP, "取消");
+        // 秒杀单的库存来自活动池，不走普通取消的 products.stock 回补与销量回退；
+        // 后续由秒杀取消/超时/结束任务按活动状态统一释放，这里先挡住普通取消入口。
+        if (Integer.valueOf(ORDER_TYPE_SECKILL).equals(order.getOrderType())) {
+            throw new BizException(ErrorCode.ORDER_STATUS_INVALID,
+                    "秒杀订单不支持普通取消，请等待秒杀订单关闭流程处理");
+        }
 
         List<OrderLine> lines = loadOrderLines(order.getId());
         releaseStock(order, lines);
@@ -442,6 +531,110 @@ public class OrdersRepository {
         // 取消事件同样走 Outbox：通知、索引、AI 上下文由消费者异步更新
         appendOrderEvent(OutboxEventTypes.ORDER_CANCELED, orderNo, order.getUserId(), lines, List.of());
         return getTrueOrdersVO(orderNo);
+    }
+
+    /*
+     *秒杀订单支付回调入账。
+     *
+     * 迁移只有一条：待支付 → 待发货（复用现有“待发货及之后”的履约/退货状态机）。
+     * 关键约束：
+     * 1. 先 FOR UPDATE 锁单，与将来的超时关单/活动结束关单串行化，谁先提交谁生效；
+     * 2. 只有 status=待支付 且 sales_counted=0 才允许更新，同时写 paid_at/payment_no/sales_counted=1；
+     * 3. 销量用现有 increaseSales 口径（products.sales += 件数），与状态更新同事务；
+     * 4. 已支付订单重复回调按支付流水号幂等；不同流水号拒绝重复入账；
+     * 5. 订单已是已取消（关单先赢）时返回 LATE_PAYMENT_REFUND：拒绝入账，由支付侧按失败交易退款；
+     * 6. 普通订单本来就是下单即待发货并计销量，不接受该回调。
+     */
+    @Transactional
+    public SeckillPaymentCallbackVO confirmSeckillPayment(String orderNo,
+                                                          String paymentNo,
+                                                          LocalDateTime paidAt,
+                                                          String result) {
+        OrdersEntity order = lockOrder(orderNo, null);
+        if (order == null) {
+            throw new BizException(ErrorCode.ORDER_NOT_FOUND);
+        }
+        if (!Integer.valueOf(ORDER_TYPE_SECKILL).equals(order.getOrderType())) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "非秒杀订单不支持该支付回调");
+        }
+
+        // 已入账：同一流水号重复回调幂等返回；不同流水号说明支付冲突，拒绝二次入账
+        if (order.getPaidAt() != null || order.getPaymentNo() != null) {
+            if (order.getPaymentNo() != null && !order.getPaymentNo().equals(paymentNo)) {
+                throw new BizException(ErrorCode.COMMON_ERROR, "订单已由其他支付流水支付，拒绝重复入账");
+            }
+            return paymentCallbackVO(order, paymentNo,
+                    SeckillPaymentCallbackVO.OUTCOME_ALREADY_PAID, true,
+                    "订单已支付，重复回调按幂等处理");
+        }
+
+        // 支付失败回调：只确认收到，不改订单；订单继续待支付，由用户重付或超时关单
+        if (!"SUCCESS".equals(result)) {
+            return paymentCallbackVO(order, paymentNo,
+                    SeckillPaymentCallbackVO.OUTCOME_PAYMENT_FAILED, true,
+                    "支付失败回调已确认，订单保持待支付");
+        }
+
+        // 关单先赢：迟到支付一律拒绝入账
+        if (STATUS_CANCELED.equals(order.getStatus())) {
+            log.warn("秒杀订单已关闭，收到迟到支付成功回调，拒绝入账并按失败交易退款 orderNo={} paymentNo={}",
+                    orderNo, paymentNo);
+            return paymentCallbackVO(order, paymentNo,
+                    SeckillPaymentCallbackVO.OUTCOME_LATE_PAYMENT_REFUND, false,
+                    "订单已关闭，拒绝入账，请按失败交易退款");
+        }
+
+        if (!STATUS_PENDING_PAYMENT.equals(order.getStatus())) {
+            throw new BizException(ErrorCode.ORDER_STATUS_INVALID,
+                    "当前状态为「" + order.getStatus() + "」，不能确认支付");
+        }
+
+        Integer used = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM orders WHERE payment_no = ? AND order_no <> ?",
+                Integer.class, paymentNo, orderNo);
+        if (used != null && used > 0) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "支付流水号已被其他订单使用");
+        }
+
+        LocalDateTime paidTime = paidAt == null ? LocalDateTime.now() : paidAt;
+        try {
+            int rows = jdbc.update(
+                    "UPDATE orders SET status = ?, paid_at = ?, payment_no = ?, sales_counted = 1 " +
+                            "WHERE id = ? AND status = ? AND sales_counted = 0",
+                    STATUS_PENDING_SHIP, paidTime, paymentNo, order.getId(), STATUS_PENDING_PAYMENT);
+            if (rows != 1) {
+                throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "订单状态已变化，请刷新后重试");
+            }
+        } catch (DuplicateKeyException e) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "支付流水号已被其他订单使用");
+        }
+
+        // 与订单状态 CAS 同事务：商品已删除/下架会抛业务异常并回滚整个入账。
+        increaseSales(loadOrderLines(order.getId()));
+
+        order.setStatus(STATUS_PENDING_SHIP);
+        order.setPaidAt(paidTime);
+        order.setPaymentNo(paymentNo);
+        order.setSalesCounted(true);
+        log.info("秒杀订单支付成功，已转入待发货并计入销量 orderNo={} paymentNo={}", orderNo, paymentNo);
+        return paymentCallbackVO(order, paymentNo,
+                SeckillPaymentCallbackVO.OUTCOME_PAID, true,
+                "支付成功，订单已转入待发货");
+    }
+
+    private SeckillPaymentCallbackVO paymentCallbackVO(OrdersEntity order,
+                                                        String paymentNo,
+                                                        String outcome,
+                                                        boolean accepted,
+                                                        String message) {
+        SeckillPaymentCallbackVO vo = new SeckillPaymentCallbackVO();
+        vo.setOrderNo(order.getOrderNo());
+        vo.setPaymentNo(paymentNo);
+        vo.setOrderStatus(order.getStatus());
+        vo.setOutcome(outcome);
+        vo.setAccepted(accepted);
+        vo.setMessage(message);
+        return vo;
     }
 
     /*
@@ -546,8 +739,9 @@ public class OrdersRepository {
      */
     private List<OrderLine> loadOrderLines(Long orderId) {
         return jdbc.query(
-                "SELECT product_id, quantity FROM order_items WHERE order_id = ?",
-                (rs, i) -> new OrderLine(rs.getLong("product_id"), null, null, null, rs.getInt("quantity")),
+                "SELECT product_id, product_name, quantity FROM order_items WHERE order_id = ?",
+                (rs, i) -> new OrderLine(rs.getLong("product_id"), rs.getString("product_name"),
+                        null, null, rs.getInt("quantity")),
                 orderId);
     }
 
@@ -603,9 +797,9 @@ public class OrdersRepository {
     }
 
     /*
-     *下单计入销量：按商品件数累加 products.sales。
-     *当前系统没有支付环节，“待发货”即视为支付成功；接入支付后，
-     *这一步应移到 payment.succeeded 的消费者里，靠 orders.sales_counted 防止重复。
+     *计入销量：按商品件数累加 products.sales。
+     *普通订单在下单事务里调用；秒杀订单在支付成功回调里调用（confirmSeckillPayment），
+     *两者都靠 orders.sales_counted 防止同一订单重复计入。
      */
     private void increaseSales(List<OrderLine> lines) {
         List<Object[]> args = lines.stream()
@@ -653,6 +847,11 @@ public class OrdersRepository {
         e.setOrderNo(rs.getString("order_no"));
         e.setUserId(rs.getLong("user_id"));
         e.setStatus(rs.getString("status"));
+        e.setOrderType(rs.getInt("order_type"));
+        e.setSeckillQualificationId(rs.getString("seckill_qualification_id"));
+        e.setPayExpireAt(toLocalDateTime(rs.getTimestamp("pay_expire_at")));
+        e.setPaidAt(toLocalDateTime(rs.getTimestamp("paid_at")));
+        e.setPaymentNo(rs.getString("payment_no"));
         e.setItemAmount(rs.getBigDecimal("item_amount"));
         e.setShipFee(rs.getBigDecimal("ship_fee"));
         e.setDiscount(rs.getBigDecimal("discount"));

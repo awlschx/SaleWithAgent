@@ -1,0 +1,258 @@
+<template id="spec-a">
+<article class="doc">
+<header>
+  <p class="doc-k">方案 A · 编辑刊物</p>
+  <h1>纸间百货</h1>
+  <p class="lead">把商城排成一本可以下单的生活月刊：宋体标题、发丝栏线、粗细双线报头和大片留白建立秩序，通篇只有墨黑、纸白和一点朱砂红。不用卡片、不用阴影、不用圆角。</p>
+</header>
+
+<section>
+  <h2>1. 设计命题与谱系</h2>
+  <dl>
+    <dt>参照</dt><dd>Monocle 与《纽约时报》的版面传统，加上线装书“朱墨二色”的用色方式。</dd>
+    <dt>为什么适合</dt><dd>商品以“读”的方式呈现：名称像词条、价格像书价，适合想要“有格调、不喧闹”的百货定位；栏线和留白让比较价格反而更容易。</dd>
+    <dt>视觉记忆点</dt><dd>报头下的“粗 + 细”双线，以及出血到页面左边缘的封面图。</dd>
+    <dt>必须克制</dt><dd>颜色只有三种角色；朱砂红只出现在促销价、选中项、焦点环和危险操作上。</dd>
+    <dt>可以形成个性</dt><dd>宋体标题的字距与字号对比、栏线的粗细节奏、图片的出血方式。</dd>
+    <dt>这套方案里不该出现</dt><dd>圆角卡片、任何阴影、第二种强调色、小于 12px 的宋体正文、发光与毛玻璃。</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>2. 配色</h2>
+  <div class="s s-a specimen">
+    <div class="sw-g">
+      <div><i style="background:#fff"></i><span>纸白<code>#FFFFFF</code>页面底色</span></div>
+      <div><i style="background:#161616"></i><span>墨黑<code>#161616</code>文字、主按钮、粗线</span></div>
+      <div><i style="background:#a93626"></i><span>朱砂<code>#A93626</code>促销价、选中、焦点、危险</span></div>
+      <div><i style="background:#dcdcd7"></i><span>栏线<code>#DCDCD7</code>所有细分隔线</span></div>
+      <div><i style="background:#f4f4f1"></i><span>浅灰<code>#F4F4F1</code>交替带、禁用底</span></div>
+    </div>
+  </div>
+  <div class="tw"><table>
+    <thead><tr><th>角色</th><th>色值</th><th>用在哪</th><th>对比度（白底）</th></tr></thead>
+    <tbody>
+      <tr><th>文字</th><td><code>#161616</code></td><td>标题、正文、主按钮底</td><td>17.4 : 1</td></tr>
+      <tr><th>次要文字</th><td><code>#4A4A46</code></td><td>说明、副标题、未选中的筛选片</td><td>9.0 : 1</td></tr>
+      <tr><th>辅助文字</th><td><code>#6F6F6A</code></td><td>占位、销量、原价、提示</td><td>5.1 : 1</td></tr>
+      <tr><th>禁用文字</th><td><code>#A9A9A2</code></td><td>只用于禁用态，不用于可读信息</td><td>2.5 : 1（禁用态豁免）</td></tr>
+      <tr><th>栏线</th><td><code>#DCDCD7</code></td><td>细分隔线、描边</td><td>非文字，仅作分隔</td></tr>
+      <tr><th>朱砂</th><td><code>#A93626</code></td><td>促销价、数量徽标、危险操作、焦点环</td><td>6.3 : 1；白字在朱砂底上 6.3 : 1</td></tr>
+    </tbody>
+  </table></div>
+  <p>深色主题（可选，“夜读”）：纸白换 <code>#141414</code>，墨黑换 <code>#F2F2EF</code>，栏线换 <code>#333333</code>，朱砂提亮为 <code>#E0705F</code>，浅灰换 <code>#1E1E1E</code>。</p>
+</section>
+
+<section>
+  <h2>3. 字体</h2>
+  <div class="s s-a specimen" style="display:grid;gap:14px">
+    <div class="serif" style="font:900 44px/1.2 var(--serif);letter-spacing:.14em">拾光百货</div>
+    <div style="font:600 28px/1.3 var(--serif)">服饰精选 · 纯棉宽松短袖T恤</div>
+    <div style="font:700 20px/1.3 var(--serif);font-variant-numeric:tabular-nums"><span style="font-size:12px">¥</span>59 <s style="font:400 12px/1 var(--sans);color:var(--ink-3)">¥99</s></div>
+    <div style="max-width:46ch">正文使用思源黑体 14px / 1.75：领取资格、有效期与使用规则由服务端校验。搜索商品，试试“耳机”。</div>
+  </div>
+  <div class="tw"><table>
+    <thead><tr><th>层级</th><th>字体</th><th>桌面</th><th>平板</th><th>手机</th><th>字重 / 行高 / 字距</th></tr></thead>
+    <tbody>
+      <tr><th>品牌字标</th><td>思源宋体</td><td>34px</td><td>34px</td><td>26px</td><td>900 / 1.1 / 字距 .14em（手机 .1em）</td></tr>
+      <tr><th>首屏标题</th><td>思源宋体</td><td>44px</td><td>36px</td><td>28px</td><td>600 / 1.25</td></tr>
+      <tr><th>区块标题</th><td>思源宋体</td><td>22px</td><td>22px</td><td>22px</td><td>600 / 1.4</td></tr>
+      <tr><th>商品名</th><td>思源宋体</td><td>16px</td><td>16px</td><td>14px</td><td>600 / 1.6，最多两行</td></tr>
+      <tr><th>正文与控件</th><td>思源黑体</td><td>14px</td><td>14px</td><td>14px</td><td>400 / 1.75</td></tr>
+      <tr><th>辅助文字</th><td>思源黑体</td><td>12px</td><td>12px</td><td>12px</td><td>400 / 1.5</td></tr>
+      <tr><th>按钮文字</th><td>思源黑体</td><td>13px</td><td>13px</td><td>13px</td><td>500 / 字距 .06em</td></tr>
+      <tr><th>价格</th><td>思源宋体</td><td>20px</td><td>20px</td><td>18px</td><td>700，等宽数字；“¥”12px</td></tr>
+    </tbody>
+  </table></div>
+  <p>标题与正文的比例约 3 : 1。宋体只用于 15px 以上的标题、商品名和价格，小字一律黑体，避免低分屏上笔画发虚。</p>
+</section>
+
+<section>
+  <h2>4. 间距、网格与层级</h2>
+  <dl>
+    <dt>间距刻度</dt><dd>4 的倍数：4 / 8 / 12 / 16 / 24 / 32 / 48 / 64。标题与下方内容的间距固定 12px，区块之间的间距 56px（手机 40px）。</dd>
+    <dt>页面留白</dt><dd>左右 32px（手机 16px）；内容最大宽度 1280px；首屏图片出血到视口左边缘，出血量 = max(0, (视口宽 − 1280) / 2)。</dd>
+    <dt>栅格</dt><dd>12 栏，栏间距 24px（手机 16px）；首屏为左 7 栏、右 5 栏，栏间距 40px（平板 28px）；商品 4 栏（平板 3 栏，手机 2 栏）。</dd>
+    <dt>层级</dt><dd>只靠三样东西分层：栏线粗细（1px 细 / 2px 粗 / 双线）、字号与字重、留白。没有底色块，也没有阴影。</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>5. 形状：圆角、边框与阴影</h2>
+  <div class="tw"><table>
+    <thead><tr><th>属性</th><th>规则</th></tr></thead>
+    <tbody>
+      <tr><th>圆角</th><td>全部 0。图片、按钮、输入框、弹窗一律直角。</td></tr>
+      <tr><th>细线</th><td>1px <code>#DCDCD7</code>，用于词条分隔、输入框、次级描边。</td></tr>
+      <tr><th>粗线</th><td>2px 墨黑，用于区块标题上沿、选中的筛选片。</td></tr>
+      <tr><th>双线</th><td>3px 墨黑 + 间隔 3px + 1px 墨黑，全页只用在报头下方一次。</td></tr>
+      <tr><th>阴影</th><td>没有。浮层靠 1px 墨黑边框和半透明遮罩分层。</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>6. 控件规格</h2>
+  <h3>按钮</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>状态</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th rowspan="6">主按钮</th><td>默认</td><td>高 40px；内边距 0 20px；底色墨黑；文字纸白 13px / 500 / 字距 .06em；1px 墨黑描边；直角；无阴影</td></tr>
+      <tr><td>悬停</td><td>底色 <code>#2B2B28</code>，160ms 过渡</td></tr>
+      <tr><td>点击</td><td>底色 <code>#000</code>，整体下移 1px</td></tr>
+      <tr><td>焦点</td><td>朱砂 2px 外框线，偏移 3px</td></tr>
+      <tr><td>禁用</td><td>底色与描边 <code>#E6E6E2</code>，文字 <code>#A9A9A2</code></td></tr>
+      <tr><td>加载中</td><td>文字变“处理中…”，前面加一枚 6px 朱砂方块闪烁，整体不透明度 .82</td></tr>
+      <tr><th rowspan="5">次按钮</th><td>默认</td><td>透明底；1px 墨黑描边；墨黑文字</td></tr>
+      <tr><td>悬停</td><td>反白：墨黑底、纸白字</td></tr>
+      <tr><td>点击</td><td>底色 <code>#000</code>，下移 1px</td></tr>
+      <tr><td>焦点</td><td>朱砂 2px 外框线，偏移 3px</td></tr>
+      <tr><td>禁用</td><td>描边 <code>#DCDCD7</code>，文字 <code>#A9A9A2</code></td></tr>
+      <tr><th rowspan="5">文字按钮</th><td>默认</td><td>无底无边框；墨黑 13px / 400；下方 1px 下划线，颜色 <code>#DCDCD7</code>，偏移 5px</td></tr>
+      <tr><td>悬停</td><td>下划线变墨黑</td></tr>
+      <tr><td>点击</td><td>文字变 <code>#4A4A46</code></td></tr>
+      <tr><td>焦点</td><td>朱砂 2px 外框线</td></tr>
+      <tr><td>禁用</td><td>文字 <code>#A9A9A2</code>，无下划线</td></tr>
+      <tr><th rowspan="6">图标按钮</th><td>默认</td><td>40×40；1px <code>#DCDCD7</code> 描边；18px 线性图标，线宽 1.6</td></tr>
+      <tr><td>悬停</td><td>描边变墨黑</td></tr>
+      <tr><td>点击</td><td>底色 <code>#F4F4F1</code></td></tr>
+      <tr><td>焦点</td><td>朱砂 2px 外框线</td></tr>
+      <tr><td>已激活</td><td>墨黑底、纸白实心图标（用于“已收藏”）</td></tr>
+      <tr><td>禁用</td><td>描边 <code>#EDEDE9</code>，图标 <code>#A9A9A2</code></td></tr>
+      <tr><th rowspan="4">危险操作</th><td>默认</td><td>朱砂色文字按钮，无下划线</td></tr>
+      <tr><td>悬停</td><td>底色 <code>#F6ECE9</code>，出现朱砂下划线</td></tr>
+      <tr><td>点击</td><td>文字变 <code>#7D271C</code></td></tr>
+      <tr><td>禁用</td><td>文字 <code>#A9A9A2</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>输入</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>状态</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th rowspan="6">文本输入</th><td>默认</td><td>高 44px；透明底；只有一条 1px <code>#DCDCD7</code> 底线；文字 14px 墨黑；占位文字 <code>#6F6F6A</code></td></tr>
+      <tr><td>悬停</td><td>底线变 <code>#6F6F6A</code></td></tr>
+      <tr><td>焦点</td><td>底线变墨黑并加粗到 2px（底线 + 1px 投影），没有外发光</td></tr>
+      <tr><td>错误</td><td>底线 2px 朱砂；下方 12px 朱砂提示文字</td></tr>
+      <tr><td>禁用</td><td>底色 <code>#F4F4F1</code>；底线改 1px 点线 <code>#A9A9A2</code>；文字 <code>#A9A9A2</code></td></tr>
+      <tr><td>只读</td><td>同默认，去掉悬停反馈</td></tr>
+      <tr><th>搜索框</th><td>全部</td><td>下划线输入框，右侧嵌入小号主按钮（高 32px，文字 12px，内边距 0 14px）；整组最大宽 620px</td></tr>
+      <tr><th>下拉选择</th><td>全部</td><td>同文本输入；右侧 18px 向下箭头；展开时箭头翻转</td></tr>
+      <tr><th>多行文本</th><td>全部</td><td>同文本输入；上内边距 10px；最小高 96px；可纵向拖动</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>选择</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>状态</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th rowspan="6">筛选片</th><td>默认</td><td>无底无边框；<code>#4A4A46</code> 13px；高 32px（手机 40px）</td></tr>
+      <tr><td>悬停</td><td>文字变墨黑并出现 1px 下划线</td></tr>
+      <tr><td>点击</td><td>文字变朱砂</td></tr>
+      <tr><td>选中</td><td>墨黑、字重 700，下方 2px 墨黑实线</td></tr>
+      <tr><td>焦点</td><td>朱砂 2px 外框线</td></tr>
+      <tr><td>禁用</td><td><code>#A9A9A2</code>，无下划线</td></tr>
+      <tr><th rowspan="5">规格选项</th><td>默认</td><td>高 36px；内边距 0 14px；1px <code>#DCDCD7</code> 描边；直角</td></tr>
+      <tr><td>悬停</td><td>描边变墨黑</td></tr>
+      <tr><td>点击</td><td>底色 <code>#F4F4F1</code></td></tr>
+      <tr><td>选中</td><td>1px 墨黑描边 + 内侧再描 1px 墨黑（合成 2px 粗线）；字重 500</td></tr>
+      <tr><td>禁用</td><td>描边 <code>#DCDCD7</code>，文字 <code>#A9A9A2</code></td></tr>
+      <tr><th rowspan="4">复选 / 单选</th><td>默认</td><td>16px 方框（单选为圆）；1px 墨黑描边；纸白底</td></tr>
+      <tr><td>选中</td><td>墨黑底；白色对勾（单选为 6px 白点）</td></tr>
+      <tr><td>焦点</td><td>朱砂 2px 外框线，偏移 2px</td></tr>
+      <tr><td>禁用</td><td>描边 <code>#A9A9A2</code>；选中态为 <code>#A9A9A2</code> 底</td></tr>
+      <tr><th rowspan="4">数量步进器</th><td>默认</td><td>三格相连，整体 1px 墨黑描边；“−”“+”按钮 36×36（手机 40×40）；数字格最小宽 48px；左右各 1px 墨黑分隔线</td></tr>
+      <tr><td>悬停</td><td>按钮底色 <code>#F4F4F1</code></td></tr>
+      <tr><td>点击</td><td>按钮底色 <code>#DCDCD7</code></td></tr>
+      <tr><td>禁用</td><td>按钮文字 <code>#A9A9A2</code>（到达最小值或最大值时对应按钮禁用）</td></tr>
+      <tr><th rowspan="5">排序标签页</th><td>默认</td><td>文字 <code>#6F6F6A</code> 14px；下方 2px 透明线；项间距 22px</td></tr>
+      <tr><td>悬停</td><td>文字变墨黑</td></tr>
+      <tr><td>选中</td><td>墨黑、字重 700，下方 2px 墨黑实线</td></tr>
+      <tr><td>焦点</td><td>朱砂 2px 外框线</td></tr>
+      <tr><td>禁用</td><td>文字 <code>#A9A9A2</code>，选中线变 <code>#A9A9A2</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>卡片</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>状态</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th rowspan="6">商品（词条）</th><td>默认</td><td>顶部 1px 栏线；上内边距 20px、下 24px；正方形图（底色为商品色相的 14% 饱和度、95% 明度；分类首字用宋体 900 / 64px；右下角 10px 标注“1:1”占位）；名称宋体 16px / 600，最多两行；标签高 20px、1px 墨黑描边、10px；价格宋体 20px / 700，等宽数字；原价与销量 12px <code>#6F6F6A</code></td></tr>
+      <tr><td>悬停</td><td>分类首字放大到 1.04 倍（600ms）；名称出现 1px 下划线；价格下方出现“加入购物车”文字按钮（默认隐藏，触屏设备常显）</td></tr>
+      <tr><td>点击</td><td>底色 <code>#F4F4F1</code></td></tr>
+      <tr><td>已收藏</td><td>右上角图标按钮反白</td></tr>
+      <tr><td>售罄</td><td>图片不透明度 .5；图片底部出现朱砂“已售罄”条；加入购物车按钮禁用</td></tr>
+      <tr><td>加载中</td><td>灰条骨架（<code>#EDEDE9</code>）+ 自左向右高光</td></tr>
+      <tr><th rowspan="3">优惠券（一行）</th><td>默认</td><td>左：宋体 26px / 700 朱砂金额 + 12px 使用门槛；中：名称 14px / 500 + 适用范围 12px；右：墨黑“立即领取”小按钮（高 32px，内边距 0 12px）；行间 1px 栏线；行高约 72px</td></tr>
+      <tr><td>已领取</td><td>按钮变为 <code>#A9A9A2</code> 文字“已领取”，不可点；整行不透明度 .72</td></tr>
+      <tr><td>已过期</td><td>金额与文字变 <code>#A9A9A2</code></td></tr>
+      <tr><th>秒杀条目</th><td>全部</td><td>顶部 1px 墨黑线；朱砂价格 18px 宋体；2px 进度线（底 <code>#DCDCD7</code>，填充墨黑）；进度文字 11px <code>#6F6F6A</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>容器、框体与分隔线</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>状态</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th>内容面板</th><td>默认</td><td>顶部 2px 墨黑线；标题行高 40px，下方 1px 栏线；无底色、无左右与底部边框；内容上内边距 14px</td></tr>
+      <tr><th>全框容器</th><td>默认</td><td>四周 1px <code>#DCDCD7</code> 栏线；内边距 20px；直角；无阴影</td></tr>
+      <tr><th>交替带</th><td>默认</td><td>底色 <code>#F4F4F1</code>；上下各 1px 栏线；内边距 20px</td></tr>
+      <tr><th>弹窗</th><td>默认</td><td>纸白底；1px 墨黑边框；内边距 28px；直角；最大宽 460px；遮罩 rgba(22,22,22,.55)，不加模糊</td></tr>
+      <tr><th>抽屉</th><td>默认</td><td>纸白底；1px 墨黑边框；内边距 22px；宽 360px（手机满宽）</td></tr>
+      <tr><th>标签</th><td>默认</td><td>高 20px；内边距 0 6px；1px 墨黑描边；<code>#4A4A46</code> 10px / 500 / 字距 .06em；促销标签改为朱砂描边与文字</td></tr>
+      <tr><th>数量徽标</th><td>默认</td><td>18px 正方形；朱砂底；白字 11px / 700；等宽数字</td></tr>
+      <tr><th>分隔线</th><td>全部</td><td>细线 1px <code>#DCDCD7</code>；粗线 2px 墨黑；双线 3px 墨黑 + 间隔 3px + 1px 墨黑；虚线 1px <code>#DCDCD7</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>反馈</h3>
+  <div class="tw"><table>
+    <thead><tr><th>控件</th><th>样式</th></tr></thead>
+    <tbody>
+      <tr><th>提示条</th><td>墨黑底；纸白字 13px / 字距 .04em；内边距 11px 18px；直角；1.8 秒后消失</td></tr>
+      <tr><th>状态提示</th><td>1px 墨黑边框；内边距 12px 16px；13px；成功为墨黑边框与次要文字色，警告为虚线边框，错误为朱砂边框与文字</td></tr>
+      <tr><th>进度条</th><td>高 4px；底 <code>#DCDCD7</code>；填充墨黑（秒杀为朱砂）</td></tr>
+      <tr><th>骨架屏</th><td>高 12px 圆角 0 的灰条 <code>#EDEDE9</code>，1.4 秒循环高光</td></tr>
+      <tr><th>空状态</th><td>1px 虚线框；上内边距 48px；宋体标题 + 12px 说明 + 文字按钮</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>7. 响应式</h2>
+  <div class="tw"><table>
+    <thead><tr><th>视口宽度</th><th>留白与栅格</th><th>页头</th><th>首屏</th><th>商品</th><th>导航</th></tr></thead>
+    <tbody>
+      <tr><th>≥ 1200px</th><td>左右 32px；内容宽 1280px；12 栏，栏间距 24px</td><td>字标、搜索（含热搜）、购物车同一行</td><td>左 7 栏图出血到左边缘；右 5 栏为分类索引、标题、领券；秒杀三列在图下方</td><td>4 栏</td><td>顶部信息条</td></tr>
+      <tr><th>900–1199px</th><td>同上，首屏栏间距 28px</td><td>间距收窄到 24px</td><td>图片不再出血；首屏标题 36px</td><td>3 栏</td><td>顶部信息条</td></tr>
+      <tr><th>&lt; 900px</th><td>左右 32px</td><td>同上</td><td>首屏上下堆叠；图片两侧出血到视口边缘；标题 32px；秒杀列表回到页边距内</td><td>3 栏</td><td>顶部信息条</td></tr>
+      <tr><th>&lt; 768px</th><td>左右 16px；商品栏间距 16px</td><td>字标 + 购物车图标；搜索独占第二行；热搜隐藏</td><td>图片两侧出血；标题 28px</td><td>2 栏；商品名 14px；原价隐藏</td><td>顶部信息条隐藏；出现底部导航</td></tr>
+    </tbody>
+  </table></div>
+  <p>底部导航：白底，顶部 1px 墨黑线，四等分，每项最小高 52px；当前项墨黑加粗，并在导航条上沿压一条 3px 朱砂线；购物车角标为 16px 朱砂方块。</p>
+</section>
+
+<section>
+  <h2>8. 动效与无障碍</h2>
+  <dl>
+    <dt>动效</dt><dd>只有状态反馈：颜色与位置变化 160ms，cubic-bezier(.2,.6,.2,1)；图片放大 600ms；没有入场动画，也没有循环动画（加载中的闪烁除外）。</dd>
+    <dt>减少动效</dt><dd>系统开启“减少动态效果”时，所有过渡与动画时长降为 0。</dd>
+    <dt>焦点</dt><dd>所有可操作元素统一朱砂 2px 外框线，偏移 3px；输入框用加粗的底线表示焦点。</dd>
+    <dt>对比度</dt><dd>正文与辅助文字均不低于 4.5 : 1；朱砂色文字 6.3 : 1。</dd>
+    <dt>触控目标</dt><dd>手机端按钮、筛选片、步进器按钮不小于 40px。</dd>
+    <dt>浏览器细节</dt><dd>文字选中为浅朱砂底；光标为朱砂；滚动条为细灰色墨条。</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>9. 落地提示</h2>
+  <ul>
+    <li>变量映射：<code>--bg</code> 与 <code>--card</code> 合并为纸白，<code>--pr</code> 改为朱砂，<code>--ln</code> 改为栏线色，删除全部 <code>--shadow-*</code>，所有 <code>border-radius</code> 归零。</li>
+    <li>商品图组件沿用现有的分类首字占位逻辑，只需把底色公式换成“14% 饱和度 / 95% 明度”。</li>
+    <li>字体需要自托管：思源宋体 600 与 900、思源黑体 400–700，按实际用字做子集；替换现有的 Zen Kaku Gothic New。</li>
+    <li>商品详情页目前是独立的 Notion 风格（<code>.pdp</code>），需要按同一套规则重做；现有的模糊入场与品牌流光动画应移除。</li>
+    <li>这套方案最依赖真实商品摄影：没有图片时，出血的大图区域会是空的浅色块。</li>
+  </ul>
+</section>
+</article>
+</template>
