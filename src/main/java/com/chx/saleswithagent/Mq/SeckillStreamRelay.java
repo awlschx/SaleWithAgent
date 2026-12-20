@@ -181,9 +181,9 @@ public class SeckillStreamRelay {
         }
         for (MapRecord<String, String, String> record : records) {
             Map<String, String> fields = record.getValue();
-            String traceId = fields == null ? null : fields.get("traceId");
+            String traceId = fields.get("traceId");
             try (TraceContext.Scope ignored = TraceContext.withTraceId(traceId)) {
-                String qualificationId = fields == null ? null : fields.get("qualificationId");
+                String qualificationId = fields.get("qualificationId");
                 try {
                     String payload = toEventPayload(fields);
                     String key = qualificationId == null ? record.getId().getValue() : qualificationId;

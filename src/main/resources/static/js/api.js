@@ -160,6 +160,12 @@ const API = (() => {
     no: o.orderNo ?? o.no,
     t: toMs(o.createdAt ?? o.t),
     st: (o.status ?? o.st ?? '').trim(),
+    /* 0=普通订单，1=秒杀订单；待支付单才带 payExpireAt */
+    ot: num(o.orderType ?? o.ot),
+    exp: toMs(o.payExpireAt ?? o.exp),
+    paidAt: toMs(o.paidAt ?? o.paidAt),
+    shipT: toMs(o.shipTime ?? o.shipT),
+    receiveT: toMs(o.receiveTime ?? o.receiveT),
     addr: mapAddressSnapshot(o.addressSnapshot ?? o.addr),
     sub: num(o.itemAmount ?? o.sub),
     ship: num(o.shipFee ?? o.ship),
@@ -167,6 +173,7 @@ const API = (() => {
     pay: num(o.payAmount ?? o.pay),
     cu: o.userCouponId ?? o.cu ?? null,
     items: (o.items || []).map(i => ({
+      orderItemId: i.orderItemId ?? i.order_item_id ?? null,
       id: i.productId ?? i.id,
       n: i.productName ?? i.name ?? '',
       spec: i.spec ?? '',
@@ -174,6 +181,45 @@ const API = (() => {
       price: num(i.price),
       reviewed: !!i.reviewed,
     })),
+  });
+  /* 售后：状态/类型标签只做展示映射，资格与金额全部由服务端判定 */
+  const AFTER_SALE_TYPE_TEXT = { REFUND_ONLY: '仅退款', RETURN_REFUND: '退货退款' };
+  const AFTER_SALE_STATUS_TEXT = {
+    PENDING_REVIEW: '待审核', APPROVED: '已同意', RETURNING: '退货中',
+    COMPLETED: '已完成', REJECTED: '已拒绝', CANCELLED: '已取消',
+  };
+  const mapAfterSaleItem = i => ({
+    orderItemId: i.orderItemId ?? i.order_item_id ?? null,
+    productId: i.productId ?? null,
+    name: i.productName ?? i.name ?? '',
+    spec: i.spec ?? '',
+    price: num(i.price),
+    qty: num(i.quantity ?? i.qty),
+    refund: num(i.refundAmount),
+  });
+  const mapAfterSale = t => ({
+    ticketNo: t.ticketNo ?? '',
+    orderNo: t.orderNo ?? '',
+    type: t.afterSaleType ?? '',
+    typeText: AFTER_SALE_TYPE_TEXT[t.afterSaleType] || t.afterSaleType || '',
+    status: t.status ?? '',
+    statusText: AFTER_SALE_STATUS_TEXT[t.status] || t.status || '',
+    reasonCode: t.reasonCode ?? '',
+    reasonText: t.reasonText ?? '',
+    facts: t.selfReportedFacts && typeof t.selfReportedFacts === 'object' ? t.selfReportedFacts : {},
+    applyAmount: num(t.applyAmount),
+    refundAmount: t.refundAmount == null ? null : num(t.refundAmount),
+    policyVersion: t.policyVersion ?? '',
+    returnCompany: t.returnCompany ?? '',
+    returnTrackingNo: t.returnTrackingNo ?? '',
+    returnedAt: toMs(t.returnedAt),
+    reviewRemark: t.reviewRemark ?? '',
+    createdAt: toMs(t.createdAt),
+    updatedAt: toMs(t.updatedAt),
+    reviewedAt: toMs(t.reviewedAt),
+    refundedAt: toMs(t.refundedAt),
+    closedAt: toMs(t.closedAt),
+    items: (t.items || []).map(mapAfterSaleItem),
   });
   /* 列表响应统一成 { items, total, page, size, hasMore, serverPaged }
      数组 = 后端还没实现分页参数、返回的是完整集合；对象 = 服务端已分页，前端直接信任 */
@@ -459,6 +505,7 @@ const API = (() => {
     async claimCoupon(templateId) { return mapUserCoupon(await request('/coupons/' + templateId + '/claim', { method: 'POST' })); },
 
     async getOrders(status) { return ((await request('/orders' + qs(status && status !== '全部' ? { status } : {}))) || []).map(mapOrder); },
+    async getOrderDetail(orderNo) { return mapOrder(await request('/orders/' + encodeURIComponent(orderNo))); },
     async previewOrder(payload) { return mapOrder(await request('/orders/preview', { method: 'POST', body: payload })); },
     async createOrder(payload, key) {
       return mapOrder(await request('/orders', {
@@ -467,6 +514,27 @@ const API = (() => {
     },
     async cancelOrder(orderNo) { return mapOrder(await request('/orders/' + encodeURIComponent(orderNo) + '/cancel', { method: 'POST' })); },
     async receiveOrder(orderNo) { return mapOrder(await request('/orders/' + encodeURIComponent(orderNo) + '/receive', { method: 'POST' })); },
+
+    /* 售后：申请/列表/详情/取消/填写退货物流。资格、金额、状态迁移全部由服务端判定 */
+    async applyAfterSale(payload, key) {
+      return mapAfterSale(await request('/aftersales', {
+        method: 'POST', body: payload, headers: { 'Idempotency-Key': key || idempotencyKey() },
+      }));
+    },
+    async getAfterSales(params = {}) {
+      return toPage(await request('/aftersales' + qs(params)), params, mapAfterSale);
+    },
+    async getAfterSale(ticketNo) {
+      return mapAfterSale(await request('/aftersales/' + encodeURIComponent(ticketNo)));
+    },
+    async cancelAfterSale(ticketNo) {
+      return mapAfterSale(await request('/aftersales/' + encodeURIComponent(ticketNo) + '/cancel', { method: 'POST' }));
+    },
+    async submitAfterSaleReturn(ticketNo, payload) {
+      return mapAfterSale(await request('/aftersales/' + encodeURIComponent(ticketNo) + '/return-shipment', {
+        method: 'POST', body: payload,
+      }));
+    },
 
     async getFavorites() { return ((await request('/favorites')) || []).map(p => p.id ?? p.productId); },
     /* 收藏夹：商品返回完整对象，不用再按 id 逐个查 */

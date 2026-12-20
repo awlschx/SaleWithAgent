@@ -43,7 +43,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         );
 
 
-        // 秒杀管理接口：JWT 先识别操作人，再由 X-Admin-Token 做管理权限校验
+        // 管理接口（秒杀管理、售后审核等 /api/admin/**）：JWT 先识别操作人，再由 X-Admin-Token 做管理权限校验
         registry.addInterceptor(seckillAdminInterceptor)
                 .addPathPatterns("/api/admin/**");
 

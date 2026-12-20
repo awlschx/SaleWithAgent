@@ -38,7 +38,7 @@ const app = Vue.createApp({
     });
   },
 });
-Object.assign(app.config.globalProperties, { S: Store, byId, sold, stars, fmtTime, day, go, toast, Catalog, Cart, Coupons, Addr, Orders, Fav, Auth });
+Object.assign(app.config.globalProperties, { S: Store, byId, sold, stars, fmtTime, fmtCountdown, day, go, toast, Catalog, Cart, Coupons, Addr, Orders, Fav, Auth });
 Object.entries(Comps).forEach(([k, v]) => app.component(k, v));
 app.mount('#app');
 bootstrap();

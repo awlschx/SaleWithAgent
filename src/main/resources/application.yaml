@@ -48,6 +48,10 @@ app:
   agent:
     base_url: http://127.0.0.1:8000
 
+  # 售后服务（v1）：规则版本与 Python 侧政策文件对齐，写入售后单便于审计/联调
+  after-sale:
+    policy-version: ${AFTER_SALE_POLICY_VERSION:2026-12-20.1}
+
   internal:
     token: "kfcvivo50"
 

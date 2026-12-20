@@ -47,10 +47,10 @@ import java.util.concurrent.ThreadLocalRandom;
 public class OrdersRepository {
 
     public static final String STATUS_PENDING_PAYMENT = "待支付";
-    private static final String STATUS_PENDING_SHIP = "待发货";
-    private static final String STATUS_SHIPPED = "待收货";
-    private static final String STATUS_DONE = "已完成";
-    private static final String STATUS_CANCELED = "已取消";
+    public static final String STATUS_PENDING_SHIP = "待发货";
+    public static final String STATUS_SHIPPED = "待收货";
+    public static final String STATUS_DONE = "已完成";
+    public static final String STATUS_CANCELED = "已取消";
 
     /** 订单类型：普通订单（旧流程，下单即待发货并计销量） */
     public static final int ORDER_TYPE_NORMAL = 0;
@@ -137,7 +137,7 @@ public class OrdersRepository {
     public Map<Long, List<OrdersItemsEntity>> getOrdersItems(List<Long> orderIds) {
         Map<Long, List<OrdersItemsEntity>> itemMap = new HashMap<>();
         if (!orderIds.isEmpty()) {
-            String sql = "SELECT oi.order_id, oi.product_id, oi.product_name, oi.spec, oi.price, oi.quantity, " +
+            String sql = "SELECT oi.id AS order_item_id, oi.order_id, oi.product_id, oi.product_name, oi.spec, oi.price, oi.quantity, " +
                     "EXISTS (SELECT 1 FROM reviews r " +
                     "        WHERE r.order_id = oi.order_id " +
                     "          AND r.product_id = oi.product_id " +
@@ -146,6 +146,7 @@ public class OrdersRepository {
                     "FROM order_items oi WHERE oi.order_id IN (" + placeholders(orderIds.size()) + ") ORDER BY oi.id";
             jdbc.query(sql, rs -> {
                 OrdersItemsEntity item = new OrdersItemsEntity();
+                item.setOrderItemId(rs.getLong("order_item_id"));
                 item.setProductId(rs.getLong("product_id"));
                 item.setProductName(rs.getString("product_name"));
                 item.setSpec(rs.getString("spec"));
@@ -518,6 +519,9 @@ public class OrdersRepository {
             throw new BizException(ErrorCode.ORDER_STATUS_INVALID,
                     "秒杀订单不支持普通取消，请等待秒杀订单关闭流程处理");
         }
+        if (hasActiveAfterSale(orderNo)) {
+            throw new BizException(ErrorCode.AFTER_SALE_IN_PROGRESS);
+        }
 
         List<OrderLine> lines = loadOrderLines(order.getId());
         releaseStock(order, lines);
@@ -661,6 +665,48 @@ public class OrdersRepository {
     /*
      *状态迁移前校验：锁单 + 归属 + 当前状态，任何一步不满足都按业务异常返回
      */
+    /**
+     * 待发货/待收货订单的“仅退款”审批通过后，按取消订单的同一套领域副作用收尾：
+     * 回补库存、回退销量、退回未过期优惠券、订单置为已取消、发 ORDER_CANCELED 事件。
+     * 不做售后单状态更新（由 AfterSaleService 在同一事务内完成），这里只负责订单域事实。
+     */
+    @Transactional
+    public OrdersVO completeUnreceivedAfterSaleRefund(String orderNo, Long userId) {
+        OrdersEntity order = lockOrder(orderNo, userId);
+        if (order == null) {
+            throw new BizException(ErrorCode.ORDER_NOT_FOUND, "订单不存在或无权查看");
+        }
+        String currentStatus = order.getStatus();
+        if (!STATUS_PENDING_SHIP.equals(currentStatus) && !STATUS_SHIPPED.equals(currentStatus)) {
+            throw new BizException(ErrorCode.ORDER_STATUS_INVALID,
+                    "当前状态为「" + currentStatus + "」，不能完成售后退款");
+        }
+        if (Integer.valueOf(ORDER_TYPE_SECKILL).equals(order.getOrderType())) {
+            throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "秒杀订单暂不支持普通售后");
+        }
+        List<OrderLine> lines = loadOrderLines(order.getId());
+        releaseStock(order, lines);
+        decreaseSales(order, lines);
+        if (order.getUserCouponId() != null) {
+            int couponRows = couponsRepository.releaseCoupon(orderNo);
+            log.info("售后退款退回优惠券 orderNo={} rows={}", orderNo, couponRows);
+        }
+        updateOrderStatus(order, currentStatus, STATUS_CANCELED, null);
+        appendOrderEvent(OutboxEventTypes.ORDER_CANCELED, orderNo, order.getUserId(), lines, List.of());
+        return getTrueOrdersVO(orderNo);
+    }
+
+    /**
+     * 订单是否存在未关闭的售后单；必须在锁定订单行之后调用，保证与售后单创建串行。
+     */
+    public boolean hasActiveAfterSale(String orderNo) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM after_sale_tickets WHERE order_no = ? " +
+                        "AND status IN ('PENDING_REVIEW','APPROVED','RETURNING')",
+                Integer.class, orderNo);
+        return count != null && count > 0;
+    }
+
     private OrdersEntity lockOrderForTransition(String orderNo, Long userId, String expectedStatus, String action) {
         OrdersEntity order = lockOrder(orderNo, userId);
         if (order == null) {
@@ -703,7 +749,7 @@ public class OrdersRepository {
     /*
      *锁定订单行：所有状态迁移先 FOR UPDATE，避免两个请求同时看到旧状态。
      */
-    private OrdersEntity lockOrder(String orderNo, Long userId) {
+    public OrdersEntity lockOrder(String orderNo, Long userId) {
         StringBuilder sql = new StringBuilder("SELECT " + ORDER_COLUMNS + " FROM orders WHERE order_no = ? ");
         List<Object> args = new ArrayList<>();
         args.add(orderNo);

@@ -7,6 +7,8 @@ import java.math.BigDecimal;
 @Data
 public class OrdersItemsEntity {
     private Long orderId;
+    /** order_items.id：售后按订单行申请时定位用 */
+    private Long orderItemId;
     private String productName;
     private Long productId;
     private String spec;

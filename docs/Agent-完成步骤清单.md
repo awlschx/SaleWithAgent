@@ -1,7 +1,7 @@
 # Agent 完成步骤清单
 
 > 更新时间：2026-12-20
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页，见第十六节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
@@ -675,7 +675,7 @@ Lua 判定顺序（与定稿一致）：state 缺失 → `SYSTEM_BUSY`；`frozen
 - 全量源码 `javac --release 21 -parameters` 编译 exit 0（Maven 仍受本机 `.m2` 锁与 `target/classes` 写权限限制）。
 - 用临时 Spring 上下文（非 Web、in-process 模式）启动：`SeckillRedisRepository` 的 Lua 资源加载成功、Bean 装配成功；调用受理服务但本机 Redis 6379 未启动时，正确返回 `state=FAILED, reason=SYSTEM_BUSY, message=系统繁忙`（并记录 RedisConnectionException 日志，未抛到接口外）。
 - **未能验证**：真实 Redis 上 Lua 的原子性/返回码/槽位 TTL/inflight；Redis Stream 中继的 XGROUP/XREADGROUP/XCLAIM/XACK；Kafka producer → topic → 消费者的端到端；Kafka 失败 pending 重投与 DLT 路径。阻塞原因：本机无 Redis server/redis-cli（6379 未监听）且未启动 Kafka broker。后续有环境后按：初始化活动 DB + Redis state/stock → 调受理接口 → 观察 Stream 消费组 `relay`、Kafka topic、订单表/资格表/槽位 `S|orderNo` 的链路补测。
-- 尚未实现：活动创建/预热与管理接口；冻结/结束/freeze 状态在 Redis 的同步（活动结束任务会通过回收 Lua 把 state.status 置 2）；结果查询接口与前端轮询；卡住清扫/对账/解冻；`RESERVE` 台账；对槽位/释放投影失败的自动修复；指标告警面板。统一释放路径已在第十二节实现。
+- 尚未实现：活动创建/预热与管理接口；冻结/结束/freeze 状态在 Redis 的同步（活动结束任务会通过回收 Lua 把 state.status 置 2）；结果查询接口与前端轮询；卡住清扫/对账/解冻；`RESERVE` 台账；对槽位/释放投影失败的自动修复；指标告警面板。统一释放路径已在第十二节实现；活动创建/管理/清扫/对账见第十四节；订单列表/详情待支付展示见第十五节；秒杀提交结果查询/轮询仍未实现。
 
 ---
 
@@ -921,6 +921,113 @@ sk:{a<id>}:p:<pid>:adj:<requestId> STRING 管理库存调整幂等 delta
 1. 真实 Redis + Kafka 环境联调管理接口、对账、卡住清扫、活动开始/结束自动任务、Kafka lag 确认，以及 Lua 脚本的原子性与重复执行。
 2. 对账目前只校验 state/carve/台账/活动池公式，不校验 `products.stock` 本身绝对值（缺少期初商品库存快照）；退款（资格 4/已支付单退款回商品库存）流程尚未实现，公式未覆盖 refund。
 3. 活动创建未做 Redis 初始化失败后的跨系统自动重放/对账修复（当前初始化在 DB 事务内执行，Redis 失败会回滚 DB；活动创建成功但 DB 提交失败时可能留下孤儿 Redis 键）。
-4. 结果查询 API、前端轮询/待支付展示、`RESERVE` 类台账、秒杀通知/搜索 Outbox 事件、指标告警面板仍待做；已有管理接口没有前端页面。
+4. 秒杀结果查询 API（提交结果轮询）、`RESERVE` 类台账、秒杀通知/搜索 Outbox 事件、指标告警面板仍待做；已有管理接口没有前端页面。订单列表/详情「待支付」展示与倒计时已完成，见第十五节。
 5. 对账差异与运维告警目前只记日志/Micrometer 计数，没有接入外部告警渠道；管理审计 `requestId` 重放校验只校验 action/activity，不校验请求参数是否与首次完全一致。
 6. 已有手工创建的历史活动没有 `CARVE_IN` 台账时，对账会报 `CARVE_LEDGER_MISMATCH`；正式数据应统一通过管理接口创建活动。
+
+---
+
+## 十五、前端订单列表/详情「待支付」展示与倒计时（2026-12-20）
+
+> 本轮只改 `src/main/resources/static` 下的前端文件，未改任何 Java/Controller/Service；复用已有 `GET /api/orders`、`GET /api/orders/{orderNo}`、`POST /api/orders/{orderNo}/cancel` 与订单 VO 中已经返回的 `orderType/payExpireAt/paidAt` 字段。
+
+### 1. 改动内容
+
+| 文件 | 改动 / 与旧代码的关联 |
+|---|---|
+| `js/api.js` | `mapOrder` 增加 `ot`（orderType）、`exp`（payExpireAt 转毫秒）、`paidAt/shipT/receiveT`；新增 `API.getOrderDetail(orderNo)` 映射 `GET /api/orders/{orderNo}`；不改接口请求/鉴权边界 |
+| `js/utils.js` + `js/app.js` | 新增全局 `fmtCountdown(ms)`（向上取整秒，`mm:ss` 或 `h:mm:ss`）；挂到 `app.config.globalProperties`，供订单列表/详情模板使用 |
+| `js/router.js` | 支持三段的 `#/me/orders/{orderNo}`，在 `Store.route` 上增加 `orderNo`；原有 `me` 登录守卫继续生效，订单列表仍为 `#/me/orders` |
+| `js/components/OrderPanel.js` | 订单列表新增「待支付」筛选；订单头显示 `待支付` 与剩余时间，最后 60 秒高亮；倒计时归零后显示「已超时，正在关闭…」，最多每 3s 拉一次订单列表、最多 8 次（等待后台 10s 超时关单任务），也提供手动刷新；待支付/待发货显示取消按钮（已支付秒杀单 `ot=1` 的待发货不显示普通取消）；新增「查看详情」入口 |
+| `js/components/OrderDetail.js`（新增） | 订单详情组件：通过 `API.getOrderDetail` 拉明细；待支付展示大号倒计时/已超时状态，超时后每 2s 刷新详情、最多 8 次；支持手动刷新（`refreshing`）、取消待支付/普通待发货单、返回列表；详情刷新后同步回 `Store.orders`，避免返回列表仍显示旧状态；商品/金额/地址/下单/支付/发货/收货时间按现有订单 VO 展示 |
+| `index.html` | 引入 `js/components/OrderDetail.js`（在 `OrderPanel.js` 之后、`Me.js` 之前），复用现有 Vue 全局组件注册方式 |
+| `css/pages.css` | 增加 `.st-待支付`、`.pcount/.urgent`、订单详情 `.od-detail/.od-hero/.paybox/.od-section` 等样式；复用现有 `--pr/--ln/--card/--surface/--shadow-*` 变量，兼容浅色/深色主题与移动端 |
+
+### 2. 行为细节
+
+- 倒计时基准：`payExpireAt` 经 `toMs` 转成本地毫秒；显示 `支付剩余 mm:ss`；最后 60 秒加 `.urgent`；到期后不再显示负数，改为 `已超时，正在关闭…`。
+- 超时后轮询：列表与详情都只在存在已过期且状态仍为 `待支付` 的订单时轮询，分别有 8 次上限；订单变为 `已取消` 或其他终态后自动停止。后台关单任务仍通过 `SeckillReleaseScheduler` 以 10s 间隔生效，前端不修改订单状态。
+- 取消：待支付秒杀单调用原有取消接口，后端 `OrdersServiceImpl` 分流到 `SeckillReleaseService`；已支付秒杀单（`待发货` 且 `ot=1`）不再展示普通取消，避免必然失败的操作；普通订单待发货取消行为不变。
+- 详情入口：列表每条订单有「查看详情」按钮，路由 `#/me/orders/<orderNo>`；详情页有返回列表链接。没有支付下单接口，本轮不伪造支付按钮或支付结果。
+- 数据更新：详情页每次刷新/取消成功后合并回 `Store.orders`，返回列表时 OrderPanel 会再拉一次订单列表。
+
+### 3. 验证结果
+
+- 修改的 6 个 JS 文件全部通过 `node --check` 语法检查（exit 0）。
+- Vue 模板按现有全局组件方式人工检查标签闭合与表达式；本机浏览器运行时/真实页面联调未执行（本轮无浏览器自动化环境），需在运行中的应用刷新页面验证倒计时、超时轮询与详情跳转。
+- 未改后端接口、未改数据库；若应用当前从已编译的 `target/classes/static` 提供服务，需要重启/重新构建应用以加载新的静态资源。
+
+### 4. 本轮未做 / 下一步
+
+1. 秒杀提交结果查询 API 与提交页轮询（当前是订单列表/详情展示，不是抢购提交结果查询）。
+2. 实际支付收银台/支付渠道接入（当前只有外部支付回调契约，前端不伪造支付成功）。
+3. 页面级浏览器自动化测试与移动端真机回归；当前只完成 JS 语法检查。
+4. 倒计时使用用户本机时钟，客户端时钟偏差可能导致显示与后端 `pay_expire_at` 有出入；后续可在接口返回服务端时间或用服务端状态校正。
+
+---
+
+## 十六、订单售后 v1：仅退款 / 退货退款 + 模拟退款 + 前端申请/进度页（2026-12-20）
+
+### 1. 规则与范围（v1）
+
+- 只支持**普通订单**（`order_type=0`）；秒杀订单不走普通售后（库存/释放走活动池）。
+- **待发货、待收货**：无时间限制，仅支持**整单仅退款**；
+- **已完成**：`receive_time + 7×24h` 内（含边界）支持仅退款与退货退款；退货退款/仅退款按订单行可部分数量，累计申请数量不超过购买数量扣除未关闭/已完成售后数量；
+- 其他状态、超出时间窗、类型×状态不匹配、规则未命中：统一 `AFTER_SALE_NOT_ALLOWED(40012)`，message = 「不好意思，不允许退货」；
+- 申请金额由服务端按订单快照计算（待发货/待收货整单用 `pay_amount` 按行分摊；已完成按行金额扣减优惠分摊后按申请数量计算），不信任前端金额；
+- 用户自述事实 `selfReportedFacts`（如 `itemOpened/qualityIssue/description`）只存 JSON 快照（未核验），不覆盖状态/时间等系统事实；
+- 真实退款为**模拟**：审核通过（仅退款）或管理员确认收到退货（退货退款）时直接置 `COMPLETED` 并记录 `refund_amount/refunded_at`，不接支付渠道。
+
+### 2. 数据模型
+
+新增幂等建表脚本 `docs/sql/after_sale.sql`（已在本机 MySQL 执行通过，自检 `AFTER_SALE_SCHEMA_OK`）：
+
+- `after_sale_tickets`：主单（`ticket_no` 唯一、`(user_id, idempotency_key)` 唯一、`self_reported_facts JSON`、金额/规则版本/回寄物流/审核备注/各时间点）；
+- `after_sale_items`：订单行快照（`order_item_id/product_id/product_name/spec/price/quantity/refund_amount`）；
+- `after_sale_logs`：每次状态流转审计（action/from/to/operator_type/operator_id/remark/trace_id）。
+
+### 3. 接口与鉴权
+
+- 用户端 `/api/aftersales`（JWT）：
+  - `POST /api/aftersales`（Header `Idempotency-Key` 必填）；
+  - `GET /api/aftersales?status=&orderNo=&page=&size=`；`GET /api/aftersales/{ticketNo}`；
+  - `POST /api/aftersales/{ticketNo}/cancel`；`POST /api/aftersales/{ticketNo}/return-shipment`。
+- 管理端 `/api/admin/aftersales`：`GET` 列表/详情、`POST /{ticketNo}/approve`、`/reject`、`/confirm-return`。
+  - **鉴权沿用现有 `/api/admin/**` 双因子**：JWT（`JwtAuthenticationInterceptor` 识别操作人）+ `X-Admin-Token`（`SeckillAdminInterceptor` 共享密钥，`app.seckill.admin-token`，默认 `dev-seckill-admin-token`，生产用 `SECKILL_ADMIN_TOKEN` 覆盖），没有新增另一套管理员 token；操作人 id 取 `UserContext.requireUserId()`。
+- Agent 只读 `/internal/aftersales`（`X-Internal-Token + X-User-Id`，`PythonAgentInterceptor`）：列表/详情，供后续 Python 回答售后进度；当前不提供 Agent 代提交接口。
+
+状态机：
+
+`PENDING_REVIEW` →（管理员同意，仅退款）`COMPLETED`；→（管理员同意，退货退款）`APPROVED` →（用户填回寄物流）`RETURNING` →（管理员确认收货）`COMPLETED`；
+`PENDING_REVIEW` →（管理员拒绝）`REJECTED`；`PENDING_REVIEW/APPROVED` →（用户取消）`CANCELLED`。
+所有迁移用带旧状态条件的 UPDATE，影响 0 行按 `AFTER_SALE_STATUS_INVALID` 处理；提交/审核对售后单或订单行 `FOR UPDATE` 锁。
+
+### 4. 与订单域的关联/一致性
+
+- 订单明细 VO/实体新增 `orderItemId`（`OrderItemsVO`、`OrdersItemsEntity`、`OrdersRepository.getOrdersItems` 查询 `oi.id AS order_item_id`），前端售后按订单行提交。
+- 待发货/待收货仅退款审核通过：`OrdersRepository.completeUnreceivedAfterSaleRefund` 复用取消订单的领域副作用（回补库存、回退销量、退回未过期优惠券、订单置 `已取消`、发 `ORDER_CANCELED` Outbox 事件），但不走普通取消接口；
+- 已完成退货退款确认收货：按售后明细回补 `products.stock`、按 `stock_deducted/sales_counted` 保护回退 `products.sales`，不退回已核销优惠券；已完成仅退款不回补库存/销量/券，订单保持 `已完成`；
+- 订单存在 `PENDING_REVIEW/APPROVED/RETURNING` 售后单时，`OrdersRepository.cancelOrders` 抛 `AFTER_SALE_IN_PROGRESS(40017)`；提交售后前锁订单行，与取消订单、重复提交串行化；
+- 幂等：`(user_id, idempotency_key)` 唯一；先查再锁订单后二次查，插入撞唯一键时回查返回已有单；`ticket_no` 冲突重试 3 次；
+- 错误码新增 40012~40017，见 `Constant/ErrorCode`。
+
+### 5. 前端
+
+- 新增 `js/components/AfterSaleForm.js`：订单详情内售后申请弹窗。待发货/待收货固定整单仅退款；已完成可选仅退款/退货退款，勾选商品行与数量；选择原因、填写说明与**用户自述事实**（已拆封/质量问题/描述）；复用 `idempotencyKey()` 作为 Header，失败保留同一个键可安全重试。
+- 新增 `js/components/AfterSalePanel.js`：`#/me/aftersales` 我的售后，状态筛选、取消申请、填写退货物流（公司+单号），展示自述事实/审核备注/退款金额。
+- `OrderDetail.js`：显示申请售后按钮（待发货/待收货/已完成 7×24h 内，存在进行中售后或秒杀单时隐藏）、售后记录区块；存在进行中售后时禁用取消订单；申请成功后刷新详情与售后记录。
+- `index.html` 顶部增加「我的售后」入口并加载新组件；`router.js`/`Me.js` 增加 `aftersales` 标签；`api.js` 增加 `mapAfterSale` 与 `applyAfterSale/getAfterSales/getAfterSale/cancelAfterSale/submitAfterSaleReturn`，`mapOrder` 带出 `orderItemId`；`pages.css` 增加售后样式（复用现有 CSS 变量）；`HelpCenter.js` 引导文案改为指向「我的-我的售后」。
+
+### 6. 验证结果
+
+- `mvnw.cmd -q -DskipTests compile` 通过。
+- 新增 `AfterSaleServiceIntegrationTest`（`@SpringBootTest` + `@Transactional`，真实本地 MySQL、测试回滚）：9 个用例全部通过 —— 待发货仅退款全流程（含幂等重放、审核后模拟退款完成、订单取消、库存/销量回补、已取消订单再次申请被拒 40012 文案）、重复进行中售后 40015、进行中售后时取消订单 40017、待发货退货退款不允许、待发货部分数量不允许、已完成退货退款全流程（同意→填物流→确认收货→回补库存/销量）、已完成仅退款不动库存/订单状态、已完成超 7×24h 拒绝 40012、已完成 167h 边界内允许。
+- 启动应用后验证：`/api/aftersales`、`/api/admin/aftersales` 无凭证返回 401（映射生效）；新增前端 JS 文件经应用 200 可访问；改动的 JS 文件全部 `node --check` 通过。
+- 未做：真实浏览器登录态点击联调（本机 Redis 未运行，JWT 黑名单校验依赖 Redis）；真实支付渠道退款（按约定模拟）。
+
+### 7. 新增/修改文件
+
+- Java 新增：`Constant/AfterSaleType|AfterSaleStatus`、`Entity/AfterSaleTicket|Item|LogEntity`、`DTO/AfterSaleApply|Item|ReturnShipment|ReviewDTO`、`VO/AfterSaleTicket|ItemVO`、`Repository/AfterSaleRepository`、`Service/AfterSaleService` + `Impl/AfterSaleServiceImpl`、`Controller/AfterSaleController`、`Controller/AdminAfterSaleController`、`Agent/AgentController/InternalAfterSaleController`、`src/test/.../AfterSaleServiceIntegrationTest`。
+- Java 修改：`Constant/ErrorCode`（40012~40017）、`Entity/OrdersItemsEntity`、`VO/OrderItemsVO`、`Repository/OrdersRepository`（订单行 id、公开状态常量/锁、`completeUnreceivedAfterSaleRefund`、`hasActiveAfterSale`、取消前校验）、`Config/WebMvcConfig`（注释说明）、`src/main/resources/application.yaml`（`app.after-sale.policy-version`）。
+- SQL：`docs/sql/after_sale.sql`。
+- 前端新增：`js/components/AfterSaleForm.js`、`js/components/AfterSalePanel.js`；修改：`index.html`、`js/api.js`、`js/router.js`、`js/components/Me.js`、`js/components/OrderDetail.js`、`js/components/HelpCenter.js`、`css/pages.css`。

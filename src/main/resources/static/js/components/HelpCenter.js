@@ -62,7 +62,7 @@ Comps.HelpCenter = {
         <div class="hc-row"><span>客服电话</span><b>{{ contact.phone || '暂未提供' }}</b></div>
         <div class="hc-row"><span>客服微信</span><b>{{ contact.wechat || '暂未提供' }}</b></div>
         <div class="hc-row"><span>客服邮箱</span><b>{{ contact.email || '暂未提供' }}</b></div>
-        <div class="sp" style="margin-top:10px">订单、售后问题也可以直接走「意见反馈」留言。</div>
+        <div class="sp" style="margin-top:10px">售后问题可在「我的-我的售后」查看进度；其他问题也可以走「意见反馈」留言。</div>
       </template>
     </template>
 
