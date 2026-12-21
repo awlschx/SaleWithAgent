@@ -272,6 +272,57 @@ class AfterSaleServiceIntegrationTest {
     }
 
     @Test
+    void completedOrderMultiplePartialReturnRefundsRespectCumulativeQuantity() {
+        OrderFixture fixture = createOrder("已完成", LocalDateTime.now().minusHours(1),
+                new BigDecimal("50.00"), 2, BigDecimal.ZERO);
+
+        // 第一笔部分退货退款：退回 1 件，订单仍为已完成，摘要显示已退货退款
+        AfterSaleTicketVO first = afterSaleService.apply(
+                applyDto(fixture, AfterSaleType.RETURN_REFUND.name(), 1), USER_ID, key());
+        afterSaleService.approve(first.getTicketNo(), null, 1L);
+        AfterSaleReturnShipmentDTO shipment1 = new AfterSaleReturnShipmentDTO();
+        shipment1.setReturnCompany("顺丰速运");
+        shipment1.setReturnTrackingNo("SF-PARTIAL-1");
+        afterSaleService.submitReturnShipment(USER_ID, first.getTicketNo(), shipment1);
+        AfterSaleTicketVO completed1 = afterSaleService.confirmReturn(first.getTicketNo(), null, 1L);
+        assertEquals(AfterSaleStatus.COMPLETED.name(), completed1.getStatus());
+        OrdersVO afterFirst = ordersService.getOrderDetail(fixture.orderNo(), USER_ID);
+        assertEquals("已完成", afterFirst.getStatus());
+        assertAfterSaleSummary(afterFirst, AfterSaleStatus.COMPLETED.name(), "已退货退款",
+                AfterSaleType.RETURN_REFUND.name(), first.getTicketNo(), false);
+        Map<String, Object> productAfterFirst = product(fixture);
+        assertEquals(11, ((Number) productAfterFirst.get("stock")).intValue());
+        assertEquals(19, ((Number) productAfterFirst.get("sales")).intValue());
+
+        // 第二笔：剩余 1 件应允许再次申请并完成（累计数量 1+1=2）
+        AfterSaleTicketVO second = afterSaleService.apply(
+                applyDto(fixture, AfterSaleType.RETURN_REFUND.name(), 1), USER_ID, key());
+        assertEquals(AfterSaleStatus.PENDING_REVIEW.name(), second.getStatus());
+        assertAfterSaleSummary(ordersService.getOrderDetail(fixture.orderNo(), USER_ID),
+                AfterSaleStatus.PENDING_REVIEW.name(), "售后待审核",
+                AfterSaleType.RETURN_REFUND.name(), second.getTicketNo(), true);
+        afterSaleService.approve(second.getTicketNo(), null, 1L);
+        AfterSaleReturnShipmentDTO shipment2 = new AfterSaleReturnShipmentDTO();
+        shipment2.setReturnCompany("顺丰速运");
+        shipment2.setReturnTrackingNo("SF-PARTIAL-2");
+        afterSaleService.submitReturnShipment(USER_ID, second.getTicketNo(), shipment2);
+        AfterSaleTicketVO completed2 = afterSaleService.confirmReturn(second.getTicketNo(), null, 1L);
+        assertEquals(AfterSaleStatus.COMPLETED.name(), completed2.getStatus());
+        Map<String, Object> productAfterSecond = product(fixture);
+        assertEquals(12, ((Number) productAfterSecond.get("stock")).intValue());
+        assertEquals(18, ((Number) productAfterSecond.get("sales")).intValue());
+        assertAfterSaleSummary(ordersService.getOrderDetail(fixture.orderNo(), USER_ID),
+                AfterSaleStatus.COMPLETED.name(), "已退货退款",
+                AfterSaleType.RETURN_REFUND.name(), second.getTicketNo(), false);
+
+        // 第三笔：累计已退 2/2，再申请 1 件必须被累计数量校验拒绝
+        BizException cumulative = assertThrows(BizException.class,
+                () -> afterSaleService.apply(
+                        applyDto(fixture, AfterSaleType.RETURN_REFUND.name(), 1), USER_ID, key()));
+        assertEquals(ErrorCode.AFTER_SALE_ITEM_INVALID, cumulative.getErrorCode());
+    }
+
+    @Test
     void completedOrderRefundOnlyDoesNotTouchStockOrOrderStatus() {
         OrderFixture fixture = createOrder("已完成", LocalDateTime.now().minusHours(2),
                 new BigDecimal("80.00"), 1, BigDecimal.ZERO);

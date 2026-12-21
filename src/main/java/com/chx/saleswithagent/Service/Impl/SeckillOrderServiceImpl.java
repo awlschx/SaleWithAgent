@@ -4,6 +4,7 @@ import com.chx.saleswithagent.Common.BizException;
 import com.chx.saleswithagent.Constant.ErrorCode;
 import com.chx.saleswithagent.DTO.SeckillQualifiedEvent;
 import com.chx.saleswithagent.Entity.AddressEntity;
+import com.chx.saleswithagent.Outbox.OutboxEventTypes;
 import com.chx.saleswithagent.Repository.AddressRepository;
 import com.chx.saleswithagent.Repository.OrdersRepository;
 import com.chx.saleswithagent.Repository.SeckillOrderRepository;
@@ -158,6 +159,9 @@ public class SeckillOrderServiceImpl implements SeckillOrderService {
         seckillOrderRepository.insertOrderedQualification(
                 qualificationId, activityProduct.activityId(), activityProduct.productId(),
                 event.getUserId(), creation.orderNo());
+
+        // 6.5) 秒杀订单提交事件走现有 Outbox（通知/搜索/Agent 上下文异步消费）
+        ordersRepository.appendSeckillOrderEvent(OutboxEventTypes.ORDER_CREATED, creation.orderNo());
 
         // 7) DB 提交后再更新 Redis 槽位投影（P|qualId -> S|orderNo、清 inflight）；失败只告警不回滚订单
         afterCommitProjection(() -> seckillRedisRepository.markOrdered(

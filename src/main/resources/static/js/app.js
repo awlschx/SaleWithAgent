@@ -1,7 +1,7 @@
 /* 应用入口：注册全局属性与组件，挂载后恢复身份并加载服务端数据。 */
 const app = Vue.createApp({
   data: () => ({ q: '', hots: ['耳机', 'T恤', '保温杯', '咖啡', '跑鞋', '台灯'], dark: matchMedia('(prefers-color-scheme: dark)').matches }),
-  computed: { view() { return { home: 'HomeView', detail: 'Detail', me: 'Me', login: 'LoginView', support: 'SupportView', messages: 'MessagesView', favorites: 'FavoritesView' }[Store.route.name]; } },
+  computed: { view() { return { home: 'HomeView', detail: 'Detail', me: 'Me', login: 'LoginView', support: 'SupportView', messages: 'MessagesView', favorites: 'FavoritesView', seckill: 'SeckillView' }[Store.route.name]; } },
   watch: { dark(v) { document.documentElement.dataset.theme = v ? 'dark' : 'light'; } },
   methods: {
     search() {

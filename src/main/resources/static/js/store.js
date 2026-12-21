@@ -239,6 +239,13 @@ const Orders = {
     await this.load();
     return updated;
   },
+  /* 秒杀模拟支付：成功/已支付都会刷新订单列表；LATE_PAYMENT_REFUND 由调用方提示
+     支付已经成功时，列表刷新失败不能反向显示为支付失败 */
+  async pay(o) {
+    const result = await API.payOrder(o.no);
+    await this.load().catch(() => {});
+    return result;
+  },
   async reorder(o) {
     const cart = await API.reorder(o.no);
     Cart.apply(cart);
@@ -308,7 +315,10 @@ const Auth = {
     Store.orders = [];
     Store.addrs = [];
     Store.coupons = [];
-    try { sessionStorage.removeItem('sg_token'); } catch (e) {}
+    try {
+      sessionStorage.removeItem('sg_token');
+      sessionStorage.removeItem('sg_seckill_attempt');
+    } catch (e) {}
     clearLegacyStorage();
   },
   onUnauthorized() {

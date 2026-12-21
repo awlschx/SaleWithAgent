@@ -1,7 +1,7 @@
 -- 秒杀资格受理：库存预扣 + 用户槽位 + 在途登记 + XADD 到 Stream，单脚本原子完成
 -- KEYS[1] 活动状态 hash: status / frozen / startAtMs / endAtMs
 -- KEYS[2] 活动商品可抢库存 string
--- KEYS[3] 用户槽位 string: P|<qualificationId> 或 S|<orderNo>
+-- KEYS[3] 用户槽位 string: P|<qualificationId> / S|<orderNo> / R|<orderNo>（已退款不可再买）
 -- KEYS[4] 受理事件 stream
 -- KEYS[5] 在途 zset: qualificationId -> acceptedAtMs
 -- KEYS[6] 在途元数据 hash: qualificationId -> userId（供卡住清扫定位用户）
@@ -14,7 +14,7 @@
 -- ARGV[7] 槽位 TTL 在活动结束后的追加毫秒数（如 86400000）
 --
 -- 返回：ACCEPTED|<qualId>|<acceptedAtMs> / DUPLICATE_CLICK / EXISTING_SUCCESS|<orderNo> /
---       SOLD_OUT / NOT_STARTED / ENDED / FROZEN / SYSTEM_BUSY
+--       REFUNDED|<orderNo> / SOLD_OUT / NOT_STARTED / ENDED / FROZEN / SYSTEM_BUSY
 
 local state = redis.call('HMGET', KEYS[1], 'status', 'frozen', 'startAtMs', 'endAtMs')
 local status = state[1]
@@ -47,6 +47,8 @@ if slot then
         return 'DUPLICATE_CLICK'
     elseif string.sub(slot, 1, 2) == 'S|' then
         return 'EXISTING_SUCCESS|' .. string.sub(slot, 3)
+    elseif string.sub(slot, 1, 2) == 'R|' then
+        return 'REFUNDED|' .. string.sub(slot, 3)
     else
         return 'SYSTEM_BUSY'
     end

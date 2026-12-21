@@ -40,6 +40,7 @@ public class SeckillRedisRepository {
     private final DefaultRedisScript<String> acceptScript;
     private final DefaultRedisScript<String> slotOrderedScript;
     private final DefaultRedisScript<String> slotClearScript;
+    private final DefaultRedisScript<String> slotRefundedScript;
     private final DefaultRedisScript<String> releasePoolScript;
     private final DefaultRedisScript<String> endDrainScript;
     private final DefaultRedisScript<String> initActivityScript;
@@ -52,6 +53,7 @@ public class SeckillRedisRepository {
         this.acceptScript = loadScript("redis/seckill_accept.lua");
         this.slotOrderedScript = loadScript("redis/seckill_slot_ordered.lua");
         this.slotClearScript = loadScript("redis/seckill_slot_clear.lua");
+        this.slotRefundedScript = loadScript("redis/seckill_slot_refunded.lua");
         this.releasePoolScript = loadScript("redis/seckill_release_pool.lua");
         this.endDrainScript = loadScript("redis/seckill_end_drain.lua");
         this.initActivityScript = loadScript("redis/seckill_init_activity.lua");
@@ -109,6 +111,19 @@ public class SeckillRedisRepository {
                                     long userId,
                                     String qualificationId) {
         clearSlot(activityId, productId, userId, qualificationId, "");
+    }
+
+    /** 退款投影：已成功/处理中槽位改为 R|orderNo（不可再次购买），并清在途登记/元数据 */
+    public void markRefunded(long activityId,
+                             long productId,
+                             long userId,
+                             String qualificationId,
+                             String orderNo) {
+        List<String> keys = List.of(
+                SeckillRedisKeys.userSlot(activityId, productId, userId),
+                SeckillRedisKeys.inflight(activityId, productId),
+                SeckillRedisKeys.inflightData(activityId, productId));
+        redis.execute(slotRefundedScript, keys, qualificationId, orderNo);
     }
 
     /**
@@ -238,6 +253,11 @@ public class SeckillRedisRepository {
     /** 读取活动池库存原值；缺失返回 null */
     public String getPoolStock(long activityId, long productId) {
         return redis.opsForValue().get(SeckillRedisKeys.stock(activityId, productId));
+    }
+
+    /** 读取当前用户槽位原值；缺失返回 null */
+    public String getUserSlot(long activityId, long productId, long userId) {
+        return redis.opsForValue().get(SeckillRedisKeys.userSlot(activityId, productId, userId));
     }
 
     /** 在途资格数量 */

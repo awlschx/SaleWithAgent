@@ -996,3 +996,43 @@
 @media (max-width: 640px) {
   .as-line-r { width: 100%; justify-content: flex-end; }
 }
+
+/* ---- 秒杀抢购页 ---- */
+.sk-page { display: grid; gap: 16px; }
+.sk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px; }
+.sk-head h2 { margin: 0 0 4px; }
+.sk-address { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--ln); border-radius: 12px; background: var(--card); }
+.sk-address select { flex: 1 1 260px; min-height: 36px; padding: 6px 10px; border: 1px solid var(--ln); border-radius: 9px; background: var(--card); color: var(--tx); font: inherit; }
+.sk-attempt { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--ln); border-radius: 12px; background: var(--card); }
+.sk-attempt-hd { display: flex; justify-content: space-between; align-items: center; }
+.sk-attempt-hd b { font-size: 16px; }
+.sk-attempt-SUCCESS { border-color: rgba(56,134,99,.45); }
+.sk-attempt-PROCESSING { border-color: rgba(178,106,0,.45); }
+.sk-attempt-FAILED { border-color: rgba(194,59,37,.4); }
+.sk-attempt-actions { display: flex; gap: 8px; margin-top: 4px; }
+.sk-attempt-actions .go { min-height: 36px; padding: 0 16px; }
+.sk-x { width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--mu); font-size: 20px; cursor: pointer; }
+.sk-err { color: #c23b25; }
+.sk-act { padding: 16px; border: 1px solid var(--ln); border-radius: 14px; background: var(--card); }
+.sk-act-hd { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+.sk-act-hd h3 { margin: 0 0 4px; font-size: 18px; }
+.sk-act-state { display: grid; gap: 2px; justify-items: end; font-size: 13px; }
+.sk-ACTIVE { color: #388663; }
+.sk-NOT_STARTED { color: var(--pr); }
+.sk-FROZEN { color: #c23b25; }
+.sk-ENDED { color: var(--mu); }
+.sk-product { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px dashed var(--ln); }
+.sk-product:first-of-type { border-top: 0; padding-top: 0; }
+.sk-product > .thumb, .sk-product > .ph { flex: 0 0 64px; }
+.sk-pinfo { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.sk-pname { font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-pprice { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.sk-pprice b { color: var(--pr); font-size: 18px; }
+.sk-pprice s { color: var(--mu); font-size: 12px; }
+.sk-buy { flex: 0 0 auto; min-height: 38px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--pr); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.sk-buy:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 640px) {
+  .sk-product { flex-wrap: wrap; }
+  .sk-buy { width: 100%; }
+  .sk-act-state { justify-items: start; }
+}

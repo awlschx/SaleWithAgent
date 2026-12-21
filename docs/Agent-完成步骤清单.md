@@ -1,7 +1,7 @@
 # Agent 完成步骤清单
 
-> 更新时间：2026-12-20
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
+> 更新时间：2026-12-21
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
@@ -1022,7 +1022,7 @@ sk:{a<id>}:p:<pid>:adj:<requestId> STRING 管理库存调整幂等 delta
 ### 6. 验证结果
 
 - `mvnw.cmd -q -DskipTests compile` 通过。
-- 新增 `AfterSaleServiceIntegrationTest`（`@SpringBootTest` + `@Transactional`，真实本地 MySQL、测试回滚）：12 个用例全部通过 —— 原 9 个（待发货仅退款全流程含幂等/审核/库存销量回补、重复进行中售后 40015、进行中售后时取消订单 40017、待发货退货退款/部分数量不允许、已完成退货退款全流程、已完成仅退款不动库存、超 7×24h 拒绝、167h 边界允许）+ 新增 3 个（订单售后摘要随售后流转更新：待审核/退货待寄回/退货中/已退款/已退货退款与列表同源；取消售后后摘要清空；进行中售后时发货/确认收货被 40017 拒绝）。全部 Java 测试共 17 个通过（`AfterSaleServiceIntegrationTest` 12 + `PythonAgentStreamTest` 4 + 应用上下文 1）。
+- 新增 `AfterSaleServiceIntegrationTest`（`@SpringBootTest` + `@Transactional`，真实本地 MySQL、测试回滚）：13 个用例全部通过 —— 原 9 个（待发货仅退款全流程含幂等/审核/库存销量回补、重复进行中售后 40015、进行中售后时取消订单 40017、待发货退货退款/部分数量不允许、已完成退货退款全流程、已完成仅退款不动库存、超 7×24h 拒绝、167h 边界允许）+ 新增 3 个（订单售后摘要随售后流转更新：待审核/退货待寄回/退货中/已退款/已退货退款与列表同源；取消售后后摘要清空；进行中售后时发货/确认收货被 40017 拒绝）+ 新增 1 个（多次部分退货退款与累计数量：同一订单 2 件先退 1 件完成、再退 1 件完成，第三笔申请累计数量超限返回 40016，库存/销量逐笔回补）。全部 Java 测试共 22 个通过（`AfterSaleServiceIntegrationTest` 13 + 既有 `SeckillCompletionIntegrationTest` 4 + `PythonAgentStreamTest` 4 + 应用上下文 1）。
 - 启动应用后验证：`/api/aftersales`、`/api/admin/aftersales` 无凭证返回 401（映射生效）；新增前端 JS 文件经应用 200 可访问；改动的 JS 文件全部 `node --check` 通过。
 - 未做：真实浏览器登录态点击联调（本机 Redis 未运行，JWT 黑名单校验依赖 Redis）；真实支付渠道退款（按约定模拟）。
 
@@ -1044,6 +1044,58 @@ sk:{a<id>}:p:<pid>:adj:<requestId> STRING 管理库存调整幂等 delta
 - **聚合实现**：`AfterSaleRepository.findLatestRelevantByOrderNos` 一次批量查询（进行中优先 > 最近 COMPLETED，REJECTED/CANCELLED 不进入订单摘要，订单恢复为无售后）；`OrdersRepository.fillAfterSaleSummaries` 在 `getTrueOrdersVO`（详情/单动作返回）与 `OrdersServiceImpl.getOrders`（列表）统一补齐；`AfterSaleStatus.displayText(afterSaleType)` 提供文案；`AfterSaleType` 保留在订单摘要供前端/Agent 判断。
 - **冲突操作保护**：`OrdersRepository.cancelOrders` / `shipOrders` / `receiveOrders` 都检查 `hasActiveAfterSale(orderNo)`，存在进行中售后抛 `AFTER_SALE_IN_PROGRESS(40017)`，消息分别说明暂不能取消/发货/确认收货；前端 `OrderPanel` 隐藏取消和确认收货按钮、`OrderDetail` 禁用取消并隐藏申请售后。
 - **前端**：`api.js` 的 `mapOrder` 映射五个售后摘要字段；`OrderPanel` 在履约状态旁展示 `as-tag` 售后状态标签并按 `afterSaleActive` 控制操作按钮；`OrderDetail` 头部展示售后状态标签，`hasActiveAfterSale` 优先读取后端 `afterSaleActive`；`pages.css` 增加 `.od-as`。
-- **Agent 同步**：`/internal/orders` 列表与 `/internal/orders/{orderNo}` 详情已带出上述字段；Python `tools.list_my_orders/get_order_detail` 原样走内部接口，Responder prompt 升 `responder_v5`，要求订单类回答如实转述售后状态、进行中时说明暂不能取消/确认收货并引导「我的-我的售后」，不得输出字段名。
+- **Agent 同步**：`/internal/orders` 列表与 `/internal/orders/{orderNo}` 详情已带出上述字段；Python `tools.list_my_orders/get_order_detail` 原样走内部接口，Responder prompt 升 `responder_v6`，要求订单类回答如实转述售后状态、进行中时说明暂不能取消/确认收货并引导「我的-我的售后」，不得输出字段名；Python 另新增 `list_my_after_sales` / `get_after_sale_detail` 消费 `/internal/aftersales*`，并从 `afterSaleActive` 接入 `AS-003` 预检规则。
 - **政策版本对齐（2026-12-21 后续）**：Python 政策升 `2026-12-21.1` 并新增 `AS-003`（`order.after_sale_active == true` 时预检拒绝重复申请；fact 来自 Java `afterSaleActive`）；Java `application.yaml` 与 `AfterSaleServiceImpl` 默认 `app.after-sale.policy-version` 同步为 `2026-12-21.1`，旧售后单保留各自 `policyVersion` 审计值。
-- **验证**：`AfterSaleServiceIntegrationTest` 12/12 通过、Java 全量 17/17 通过；前端改动 JS `node --check` 通过；Python `test_after_sale_policy.py` 通过（新增 responder_v5 断言与 AS-003 断言）。
+- **验证**：`AfterSaleServiceIntegrationTest` 13/13 通过、Java 全量测试套件 22/22 通过（含 `SeckillCompletionIntegrationTest` 4、`PythonAgentStreamTest` 4、上下文 1）；前端改动 JS `node --check` 通过；Python `test_after_sale_policy.py` 通过（新增 responder_v6 断言、售后进度工具断言、AS-003 断言与 Policy Regression 24 cases 断言）；Python 全量测试通过（含真实 Postgres checkpointer 测试）；Python 侧 Policy Regression 见 agent-service 仓 §3.10（订单级规则 24 cases；多次部分售后/累计数量由本仓 Java 集成测试覆盖）。
+
+---
+
+## 十七、秒杀补齐：结果查询/提交页轮询 + 模拟支付 + 售后退款 + Outbox + 指标告警（2026-12-21）
+
+### 1. 目标与边界
+
+- 提交结果查询：新增用户端活动列表、资格结果查询，提交页在受理后按 1s×3 次轮询；超过 3 秒仍 PROCESSING 时提示「处理中，请稍后查看」，由用户手动复查；`sessionStorage` 保存本次 attempt，刷新后可手动查询。
+- 支付：用户点击「确认支付」即视为支付成功并完成入账（不接真实支付渠道）。复用原支付回调领域逻辑 `OrdersRepository.confirmSeckillPayment`，固定流水号 `MOCKPAY-<orderNo>` 保证重复点击幂等；写 `paid_at/payment_no`、`待支付→待发货`、`sales_counted=1`、销量与 `order.paid` 事件。
+- 秒杀售后：在原售后子系统上仅放开「已支付秒杀单的整单仅退款」；退款由 `SeckillRefundService` 完成 `products.stock +1`、`seckill_activity_product.carve_stock -1`、`products.sales -1`、订单 `已取消 + sales_counted=0`、资格 `status=4`、`REFUND_RETURN` 台账（幂等键 `REFUND:<orderNo>`）、`order.refunded` Outbox 事件；资格不恢复且不可再次购买。
+- Redis 槽位：退款提交后 `S|orderNo`（或异常时的 `P|qualId`）投影为 `R|orderNo`；受理 Lua 读到 `R|` 返回 `REFUNDED`，提交接口展示「订单已退款，不可再次购买」。
+- Outbox：新增 `order.paid`、`order.refunded`；秒杀 `order.created` 在落单消费者事务内写入、`order.canceled` 在统一释放关待支付单时写入；通知/搜索/Agent 上下文消费者同步识别四类事件。
+- 指标告警：新增提交/支付/释放/退款/对账计数器和 DB 瞬时 Gauge；管理端新增 `GET /api/admin/seckill/monitor/overview`；新增 `/admin/seckill.html` 指标告警面板；告警巡检只在状态变化时输出日志；Actuator 暴露 `health,info,metrics`。
+
+> 未改表结构：复用原 `seckill_*`、`orders`、`after_sale_*`、`outbox_event` 字段；`REFUND_RETURN`、资格 `status=4` 均为原设计预留口径。
+
+### 2. 接口与代码接入
+
+| 能力 | 接口/类 | 与原有代码的关联 |
+|---|---|---|
+| 活动展示 | `GET /api/seckill/activities`，`SeckillController` → `SeckillCatalogService` → `SeckillCatalogRepository` | 只读联表 `seckill_activity/seckill_activity_product/products`；活动池库存从原 Redis repository best-effort 读取，Redis 不可用本页降级为 null，不阻塞列表 |
+| 结果查询 | `GET /api/seckill/activities/{activityId}/products/{productId}/qualifications/{qualificationId}`，`SeckillResultService` | 以 DB 资格为权威（0 处理中/1 成单/2 失败/3 释放/4 退款）；DB 未落资格时用原 Redis 用户槽位/`inflight-data` 确认当前用户在途；校验 activity/product/user 归属，不泄露他人资格 |
+| 提交响应 | `VO/SeckillSubmitVO` 增加 `activityId/productId`；`SeckillAdmissionServiceImpl` 补齐 `REFUNDED` 分支 | 原受理 Lua 返回 `REFUNDED|<orderNo>` 时映射为失败，前端提示不可再次购买；其余受理结果不变 |
+| 模拟支付 | `POST /api/orders/{orderNo}/pay`，`OrdersController` → `SeckillPaymentService.mockPay` | 校验 JWT 用户与订单归属/秒杀类型；已支付返回 `ALREADY_PAID`，否则生成固定流水号调用原 `confirmSeckillPayment`；关单后迟到的支付仍按原逻辑返回 `LATE_PAYMENT_REFUND` |
+| 售后退款 | `AfterSaleServiceImpl.apply/approve` 放开秒杀 `REFUND_ONLY`；`SeckillRefundService` | 申请入口拒绝秒杀 `RETURN_REFUND` 并要求已支付；审批时先锁 `seckill_activity` 再锁订单/资格（与统一释放同锁顺序）；`completeRefundOnly` 仍复用原售后单收尾；普通订单退款路径不变 |
+| 对账公式 | `SeckillReconcileRepository.countPaidOrders` | 增加 `o.status <> '已取消'`，使已退款订单不再占用活动池公式；`carve_stock` 与 `REFUND_RETURN` 台账同步减少，活动池期望值仍为 `carve - pending - paid - inflight` |
+| Outbox | `OutboxEventTypes`、`OrdersRepository.appendSeckillOrderEvent`、三个消费者 | 事件与订单/资格/库存/台账同事务；消费者只加事件类型和文案分支，原有事件契约字段只增不删（新增 `orderType/status`） |
+| 指标 | `Service/SeckillMetrics`、各 Service `MeterRegistry`、`SeckillMonitorService`、`SeckillAlertScheduler` | 复用原 Micrometer/Actuator 基础设施；`outbox.backlog` 等既有指标保留；管理接口在原有 JWT + `X-Admin-Token` 双重拦截下 |
+| 前端 | `SeckillView.js` + `api.js/store.js/router.js/app.js/index.html`、`OrderPanel/OrderDetail/AfterSaleForm`、`admin/seckill.html` | 提交页在受理后轮询并保存 attempt；订单列表/详情增加模拟支付按钮；售后弹窗对秒杀单固定整单仅退款；管理员面板需已登录 JWT + 手填 X-Admin-Token |
+
+### 3. 关键行为与边界
+
+1. **结果查询状态**：`PROCESSING` 只表示已受理未落终态；`SUCCESS` 返回已有订单号与支付截止时间；`FAILED` 返回原因为 `SYSTEM_BUSY/ACTIVITY_ENDED/PAY_TIMEOUT/USER_CANCEL/ACTIVITY_END/REFUNDED` 等并映射现有文案（超时/取消保留「资格已恢复，可重新抢」，退款为「订单已退款」）。查询只读，不触发订单/库存变更。
+2. **模拟支付语义**：点击确认后订单进入「待发货」并计销量，流水号/支付时间落库；当前没有真实资金账户，日志记录模拟转账金额用于演示审计。重复点击幂等，不重复计销量/写事件。
+3. **退款口径**：仅已支付（`paid_at` 非空）且状态为待发货/待收货/已完成（已完成需在签收 7×24h 内）的秒杀单可申请；仅支持整单仅退款，已完成秒杀单也不能走退货退款。库存回商品库存，不回活动池；资格 `status=4` 且 `active_flag` 仍占用，不能再次购买。退款不改 `paid_at/payment_no`，保留支付审计。
+4. **幂等/并发**：退款台账唯一键 `REFUND:<orderNo>`；重复审批/重复调用退款服务幂等跳过；订单行/资格/活动行锁与释放任务串行化；`REFUND_RETURN` 台账与 `carve_stock` 同事务。
+5. **Outbox 异步**：秒杀事件继续走既有 `in-process` / `kafka` 两种投递模式；订单事务不直接调用通知/搜索；事件失败由原 OutboxRelay 重试/DLQ 承接。
+6. **告警**：`seckill.activities.active/frozen`、`seckill.orders.pending_payment/expired_pending`、`seckill.reconcile.open_diffs` 为 DB 瞬时 Gauge；OPEN 对账差异、冻结活动、超时未关闭待支付单、Outbox 积压 >100、failed/dlq 类计数器非零会出现在 `alerts`。外部告警渠道未接入，面板/日志/Actuator 为当前可见入口。
+
+### 4. 验证结果
+
+- `mvnw.cmd -o -q test` 全量 Java 测试通过：`AfterSaleServiceIntegrationTest` 13、`SeckillCompletionIntegrationTest` 4、`PythonAgentStreamTest` 4、`SalesWIthAgentApplicationTests` 1，共 22 个用例，0 failure / 0 error。
+- 新增 `SeckillCompletionIntegrationTest`（真实本地 MySQL，`@Transactional` 回滚，4 个用例）：模拟支付幂等 + 结果查询 + 归属校验；秒杀售后退款全流程（库存/销量/carve/资格4/REFUND_RETURN 台账/order.refunded/重复退款幂等/结果查询/售后摘要/对账 paidOrders 归零）；已完成秒杀单仅退款允许、退货退款拒绝；监控概览接口服务层返回计数与告警列表。
+- 改动/新增前端 JS 全部 `node --check` 通过；`target/classes` 已包含 `SeckillView.js`、`admin/seckill.html`、`seckill_slot_refunded.lua`。
+- 应用上下文可启动，Actuator 日志确认暴露 3 个端点（health/info/metrics）。
+
+### 5. 未验证 / 后续事项
+
+- 本机 Redis 6379、Kafka 9092 未运行：未验证真实 Redis 上 `seckill_accept.lua` 的 `R|` 分支、`seckill_slot_refunded.lua` 的槽位 TTL 与退款投影、活动列表 Redis 库存读取、Stream/Kafka 端到端；退款 afterCommit 的 Redis 槽位投影失败只告警，不回滚已提交 DB（需后续对账/修复任务兜底）。
+- 未接真实支付渠道/退款渠道；模拟支付仅记录订单状态与流水并写日志，不代表真实资金清算；退款仍走原售后管理员审批流程（`POST /api/admin/aftersales/{ticketNo}/approve`）。
+- 未做真实浏览器端到端点击联调；前端仅语法/静态资源与组件逻辑检查，需在运行中的应用里验证提交页轮询、确认支付按钮、售后弹窗与管理员面板。
+- 告警只提供面板、日志和管理接口，未接入钉钉/企业微信/Alertmanager 等外部渠道；当前 counters 为进程内累计值，重启归零，生产应接集中式指标存储。

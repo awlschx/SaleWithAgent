@@ -71,6 +71,21 @@ Comps.OrderPanel = {
       catch (e) { errorMessage('取消订单', e); }
       finally { this.busy = ''; }
     },
+    /* 模拟支付：点击确认后由后端按支付成功入账（不接真实支付渠道） */
+    async pay(o) {
+      if (this.busy) return;
+      this.busy = o.no;
+      try {
+        const result = await Orders.pay(o);
+        if (result && result.accepted === false) {
+          toast(result.message || '订单已关闭，无法支付');
+          await Orders.load().catch(() => {});
+        } else {
+          toast('支付成功');
+        }
+      } catch (e) { errorMessage('支付', e); }
+      finally { this.busy = ''; }
+    },
     async again(o) {
       if (this.busy) return;
       this.busy = o.no;
@@ -101,6 +116,7 @@ Comps.OrderPanel = {
         <div class="oi" v-for="i in o.items" :key="i.id+i.spec" @click="go('#/item/'+i.id)"><thumb :p="byId(i.id)||{h:0,c:'商品'}"></thumb><div><div>{{ i.n || byId(i.id)?.n || '商品 '+i.id }}</div><div class="sp">{{ i.spec }}</div><a v-if="o.st==='已完成'" class="rvlink" :class="{off:i.reviewed}" @click.stop="openReview(o,i)">{{ i.reviewed ? '已评价' : '评价' }}</a></div><div>¥{{ i.price }}<br><span class="sp">× {{ i.qty }}</span></div></div>
         <div class="of"><span>{{ o.addr.name }} {{ o.addr.phone }} {{ o.addr.region }}{{ o.addr.detail }}</span><span>运费 ¥{{ o.ship }} · 优惠 ¥{{ o.off }}　实付 <b>¥{{ o.pay }}</b></span></div>
         <div class="ob"><button :disabled="!!busy" @click="openDetail(o)">查看详情</button>
+          <button :disabled="!!busy" v-if="o.st==='待支付'" class="pri" @click="pay(o)">确认支付</button>
           <button :disabled="!!busy" v-if="canCancelOrder(o)" @click="cancel(o)">取消订单</button>
           <button :disabled="refreshing" v-if="isExpired(o)" @click="refreshOrders">刷新状态</button>
           <button :disabled="!!busy" v-if="canReceiveOrder(o)" class="pri" @click="receive(o)">确认收货</button><button :disabled="!!busy" v-if="o.st==='已完成'||o.st==='已取消'" @click="again(o)">再次购买</button></div></div>

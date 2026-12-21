@@ -9,6 +9,7 @@ import com.chx.saleswithagent.Repository.SeckillRedisRepository;
 import com.chx.saleswithagent.Service.SeckillReconcileService;
 import com.chx.saleswithagent.VO.SeckillReconcileDiffVO;
 import com.chx.saleswithagent.VO.SeckillReconcileResultVO;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -56,6 +57,9 @@ public class SeckillReconcileServiceImpl implements SeckillReconcileService {
     @Resource
     private ObjectMapper objectMapper;
 
+    @Resource
+    private MeterRegistry meterRegistry;
+
     @Value("${app.seckill.reconcile-recheck-delay-ms:200}")
     private long recheckDelayMs;
 
@@ -80,6 +84,9 @@ public class SeckillReconcileServiceImpl implements SeckillReconcileService {
 
         List<Long> openDiffIds = new ArrayList<>();
         int newDiffCount = 0;
+        if (!candidates.isEmpty()) {
+            meterRegistry.counter("seckill.reconcile.diff", "type", "DETECTED").increment(candidates.size());
+        }
         for (DiffCandidate candidate : candidates) {
             Long existingId = reconcileRepository.findOpenDiffId(
                     activityId, candidate.productId(), candidate.diffType());
@@ -108,6 +115,7 @@ public class SeckillReconcileServiceImpl implements SeckillReconcileService {
                             auditRequestId, toJson(payload));
                 }
                 frozen = true;
+                meterRegistry.counter("seckill.reconcile.freeze").increment();
             }
             // 差异证据和 DB 冻结必须先落库；Redis state 同步失败不能掩盖差异，只记录并在下一轮重试
             try {

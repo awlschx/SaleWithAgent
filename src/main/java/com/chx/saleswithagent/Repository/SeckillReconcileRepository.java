@@ -60,7 +60,7 @@ public class SeckillReconcileRepository {
                 "SELECT COUNT(*) FROM orders o " +
                         "JOIN seckill_qualification q ON q.qualification_id = o.seckill_qualification_id " +
                         "WHERE q.activity_id = ? AND q.product_id = ? " +
-                        "AND o.order_type = 1 AND o.paid_at IS NOT NULL",
+                        "AND o.order_type = 1 AND o.paid_at IS NOT NULL AND o.status <> '已取消'",
                 Long.class, activityId, productId);
         return count == null ? 0L : count;
     }

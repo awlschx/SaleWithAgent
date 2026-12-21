@@ -655,6 +655,9 @@ public class OrdersRepository {
         order.setPaidAt(paidTime);
         order.setPaymentNo(paymentNo);
         order.setSalesCounted(true);
+        // 秒杀订单支付成功事件：通知/搜索/Agent 上下文走现有 Outbox 异步链路
+        appendOrderEvent(OutboxEventTypes.ORDER_PAID, orderNo, order.getUserId(),
+                loadOrderLines(order.getId()), List.of());
         log.info("秒杀订单支付成功，已转入待发货并计入销量 orderNo={} paymentNo={}", orderNo, paymentNo);
         return paymentCallbackVO(order, paymentNo,
                 SeckillPaymentCallbackVO.OUTCOME_PAID, true,
@@ -848,6 +851,20 @@ public class OrdersRepository {
     }
 
     /*
+     *秒杀订单生命周期事件统一入口：在业务事务内调用，事件与订单/资格/库存同提交/回滚。
+     *created：落待支付单；paid：支付成功；canceled：待支付关单；refunded：售后退款完成。
+     */
+    public void appendSeckillOrderEvent(String eventType, String orderNo) {
+        OrdersEntity order = getOrderById(orderNo);
+        if (order == null) {
+            log.warn("秒杀订单事件写入跳过：订单不存在 orderNo={} eventType={}", orderNo, eventType);
+            return;
+        }
+        appendOrderEvent(eventType, orderNo, order.getUserId(),
+                loadOrderLines(order.getId()), List.of());
+    }
+
+    /*
      *写 Outbox 事件（与订单/库存/券同一事务）。
      *事件体是消费者契约：只放它们需要的字段，后续扩展只加字段不删字段。
      */
@@ -859,6 +876,17 @@ public class OrdersRepository {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("orderNo", orderNo);
         payload.put("userId", userId);
+        // 只增字段：让通知消费者能区分秒杀待支付/普通已提交订单
+        OrdersEntity current = getOrderById(orderNo);
+        if (current != null) {
+            payload.put("orderType", current.getOrderType());
+            payload.put("status", current.getStatus());
+            if (current.getPaymentNo() != null) {
+                payload.put("paymentNo", current.getPaymentNo());
+                payload.put("paidAt", current.getPaidAt() == null ? null : current.getPaidAt().toString());
+                payload.put("payAmount", current.getPayAmount());
+            }
+        }
 
         List<Map<String, Object>> items = new ArrayList<>(lines.size());
         for (OrderLine line : lines) {

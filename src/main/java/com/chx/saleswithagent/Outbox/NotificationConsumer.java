@@ -38,7 +38,8 @@ public class NotificationConsumer implements OutboxConsumer {
 
     @Override
     public Set<String> eventTypes() {
-        return Set.of(OutboxEventTypes.ORDER_CREATED, OutboxEventTypes.ORDER_CANCELED);
+        return Set.of(OutboxEventTypes.ORDER_CREATED, OutboxEventTypes.ORDER_CANCELED,
+                OutboxEventTypes.ORDER_PAID, OutboxEventTypes.ORDER_REFUNDED);
     }
 
     @Override
@@ -51,13 +52,32 @@ public class NotificationConsumer implements OutboxConsumer {
         JsonNode payload = objectMapper.readTree(event.getPayload());
         long userId = payload.path("userId").asLong();
         String orderNo = payload.path("orderNo").asText();
-        boolean created = OutboxEventTypes.ORDER_CREATED.equals(event.getEventType());
+        String eventType = event.getEventType();
+        boolean seckillPending = payload.path("orderType").asInt(0) == 1
+                && "待支付".equals(payload.path("status").asText(""));
 
-        String type = created ? "ORDER_CREATED" : "ORDER_CANCELED";
-        String title = created ? "订单已提交" : "订单已取消";
-        String content = created
-                ? "订单 " + orderNo + " 已提交，等待发货"
-                : "订单 " + orderNo + " 已取消，如有疑问请联系客服";
+        String type;
+        String title;
+        String content;
+        if (OutboxEventTypes.ORDER_CREATED.equals(eventType)) {
+            type = "ORDER_CREATED";
+            title = "订单已提交";
+            content = seckillPending
+                    ? "秒杀订单 " + orderNo + " 已提交，请在 15 分钟内确认支付"
+                    : "订单 " + orderNo + " 已提交，等待发货";
+        } else if (OutboxEventTypes.ORDER_PAID.equals(eventType)) {
+            type = "ORDER_PAID";
+            title = "支付成功";
+            content = "订单 " + orderNo + " 支付成功，等待发货";
+        } else if (OutboxEventTypes.ORDER_REFUNDED.equals(eventType)) {
+            type = "ORDER_REFUNDED";
+            title = "订单已退款";
+            content = "订单 " + orderNo + " 已退款，退款将原路退回支付账户";
+        } else {
+            type = "ORDER_CANCELED";
+            title = "订单已取消";
+            content = "订单 " + orderNo + " 已取消，如有疑问请联系客服";
+        }
 
         jdbc.update(
                 "INSERT INTO user_notifications (user_id, type, title, content, order_no, event_id) " +

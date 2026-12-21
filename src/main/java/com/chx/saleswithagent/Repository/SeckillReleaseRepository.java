@@ -170,6 +170,29 @@ public class SeckillReleaseRepository {
                 reasonCode, qualificationId);
     }
 
+    /** 已支付订单售后退款：资格变为已退款（status=4，不恢复购买资格） */
+    public int markQualificationRefunded(String qualificationId, String orderNo) {
+        return jdbc.update(
+                "UPDATE seckill_qualification SET status = 4, reason_code = 'REFUNDED', version = version + 1 " +
+                        "WHERE qualification_id = ? AND status = 1 AND order_no = ?",
+                qualificationId, orderNo);
+    }
+
+    /** 已支付订单售后退款：订单从当前已支付状态转为已取消，sales_counted 清零（保留 paid_at/payment_no 审计） */
+    public int markPaidOrderRefunded(long orderId, String expectedStatus) {
+        return jdbc.update(
+                "UPDATE orders SET status = '已取消', sales_counted = 0 " +
+                        "WHERE id = ? AND status = ?",
+                orderId, expectedStatus);
+    }
+
+    /** 退款回退销量，防止减成负数；返回 0 只告警不阻断 */
+    public int decreaseProductSales(long productId, int quantity) {
+        return jdbc.update(
+                "UPDATE products SET sales = sales - ? WHERE id = ? AND sales >= ?",
+                quantity, productId, quantity);
+    }
+
     public boolean ledgerExists(String idemKey) {
         Integer count = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM seckill_stock_ledger WHERE idem_key = ?", Integer.class, idemKey);

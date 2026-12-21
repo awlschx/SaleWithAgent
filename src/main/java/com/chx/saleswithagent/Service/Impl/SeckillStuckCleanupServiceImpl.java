@@ -179,11 +179,16 @@ public class SeckillStuckCleanupServiceImpl implements SeckillStuckCleanupServic
                 return true;
             }
             if (qualification.status() == QUALIFICATION_REFUNDED) {
-                // 已退款资格不恢复购买资格，只清理处理中槽位和在途登记；成功槽位保留
-                seckillRedisRepository.clearSlot(activityId, productId, qualification.userId(),
-                        qualificationId, "");
+                // 已退款资格不恢复购买资格：槽位修复为 R|orderNo，并清在途登记（退款 afterCommit 投影失败时兜底）
+                if (qualification.orderNo() != null) {
+                    seckillRedisRepository.markRefunded(activityId, productId, qualification.userId(),
+                            qualificationId, qualification.orderNo());
+                } else {
+                    seckillRedisRepository.clearSlot(activityId, productId, qualification.userId(),
+                            qualificationId, "");
+                }
                 meterRegistry.counter("seckill.stuck.projection_fixed").increment();
-                log.info("秒杀卡住清扫清理已退款资格在途投影 qualificationId={}", qualificationId);
+                log.info("秒杀卡住清扫修复已退款资格槽位投影 qualificationId={}", qualificationId);
                 return true;
             }
             meterRegistry.counter("seckill.stuck.skipped").increment();

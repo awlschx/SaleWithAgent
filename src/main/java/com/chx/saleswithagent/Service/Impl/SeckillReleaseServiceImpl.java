@@ -3,11 +3,13 @@ package com.chx.saleswithagent.Service.Impl;
 import com.chx.saleswithagent.Common.BizException;
 import com.chx.saleswithagent.Constant.ErrorCode;
 import com.chx.saleswithagent.DTO.SeckillQualifiedEvent;
+import com.chx.saleswithagent.Outbox.OutboxEventTypes;
 import com.chx.saleswithagent.Repository.OrdersRepository;
 import com.chx.saleswithagent.Repository.SeckillRedisRepository;
 import com.chx.saleswithagent.Repository.SeckillReleaseRepository;
 import com.chx.saleswithagent.Service.SeckillReleaseService;
 import com.chx.saleswithagent.VO.OrdersVO;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -49,6 +51,9 @@ public class SeckillReleaseServiceImpl implements SeckillReleaseService {
 
     @Resource
     private OrdersRepository ordersRepository;
+
+    @Resource
+    private MeterRegistry meterRegistry;
 
     @Override
     @Transactional
@@ -109,6 +114,8 @@ public class SeckillReleaseServiceImpl implements SeckillReleaseService {
                     "RELEASE_POOL", 0, 0, idemKey, remark);
             schedulePoolReturn(activityId, productId, userId, qualificationId, "");
         }
+        meterRegistry.counter("seckill.release",
+                "reason", reasonCode, "destination", ended ? "PRODUCT_STOCK" : "ACTIVITY_POOL").increment();
         log.info("秒杀资格失败释放完成 qualificationId={} reason={} destination={}",
                 qualificationId, reasonCode, ended ? "PRODUCT_STOCK" : "ACTIVITY_POOL");
     }
@@ -298,6 +305,8 @@ public class SeckillReleaseServiceImpl implements SeckillReleaseService {
         requireRow(releaseRepository.markOrderCanceled(order.id()), "秒杀订单状态已变化，无法关闭");
         requireRow(releaseRepository.markQualificationReleased(qualificationId, reasonCode),
                 "秒杀资格状态已变化，无法释放");
+        // 待支付关单同样写 Outbox 取消事件（超时/用户取消/活动结束共用）
+        ordersRepository.appendSeckillOrderEvent(OutboxEventTypes.ORDER_CANCELED, orderNo);
 
         if (ended) {
             afterCommit(() -> clearSlotSafely(activity.id(), qualification.productId(),
@@ -306,6 +315,8 @@ public class SeckillReleaseServiceImpl implements SeckillReleaseService {
             schedulePoolReturn(activity.id(), qualification.productId(),
                     qualification.userId(), qualificationId, orderNo);
         }
+        meterRegistry.counter("seckill.release",
+                "reason", reasonCode, "destination", ended ? "PRODUCT_STOCK" : "ACTIVITY_POOL").increment();
         log.info("秒杀订单释放完成 reason={} orderNo={} qualificationId={} destination={}",
                 reasonCode, orderNo, qualificationId, ended ? "PRODUCT_STOCK" : "ACTIVITY_POOL");
     }

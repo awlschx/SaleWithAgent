@@ -107,7 +107,19 @@ app:
     reconcile-batch-size: ${SECKILL_RECONCILE_BATCH_SIZE:50}
     reconcile-recheck-delay-ms: ${SECKILL_RECONCILE_RECHECK_DELAY_MS:200}
     maintenance-initial-delay-ms: ${SECKILL_MAINTENANCE_INITIAL_DELAY_MS:15000}
+    # 告警巡检间隔：仅状态变化时输出日志
+    alert-scan-ms: ${SECKILL_ALERT_SCAN_MS:30000}
 
   jwt:
     secret: "${JWT_SECRET:vIug98JVSsiSnLWva30E4rpzvziBYqJV20LsXUtofws=}"
     ttl-seconds: 7200000
+
+# 秒杀指标告警：暴露 /actuator/metrics（Micrometer 指标查看入口）
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: never

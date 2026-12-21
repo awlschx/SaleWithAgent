@@ -11,10 +11,13 @@ Comps.AfterSaleForm = {
   },
   computed: {
     received() { return this.order.st === '已完成'; },
+    seckill() { return this.order.ot === 1; },
+    /* 秒杀订单无论是否已完成都仅支持整单仅退款；普通订单待发货/待收货也固定整单 */
+    forceFull() { return this.seckill || !this.received; },
   },
   created() {
     this.key = idempotencyKey();
-    this.type = this.received ? 'RETURN_REFUND' : 'REFUND_ONLY';
+    this.type = this.received && !this.seckill ? 'RETURN_REFUND' : 'REFUND_ONLY';
     this.items = (this.order.items || []).map(i => ({
       orderItemId: i.orderItemId,
       productId: i.id,
@@ -29,8 +32,8 @@ Comps.AfterSaleForm = {
   methods: {
     close() { if (!this.busy) this.$emit('close'); },
     syncAll() {
-      /* 待发货/待收货只支持整单仅退款，前端固定全选且数量取购买数量（服务端仍会再次校验） */
-      if (!this.received) this.items.forEach(i => { i.checked = true; i.qty = i.max; });
+      /* 待发货/待收货/秒杀单只支持整单仅退款，前端固定全选且数量取购买数量（服务端仍会再次校验） */
+      if (this.forceFull) this.items.forEach(i => { i.checked = true; i.qty = i.max; });
     },
     async submit() {
       if (this.busy) return;
@@ -38,7 +41,7 @@ Comps.AfterSaleForm = {
       const rows = [];
       for (const it of this.items) {
         if (it.orderItemId == null) return toast('订单商品信息缺少售后标识，请刷新页面后重试');
-        if (!this.received) {
+        if (this.forceFull) {
           rows.push({ orderItemId: it.orderItemId, quantity: it.max });
           continue;
         }
@@ -53,7 +56,7 @@ Comps.AfterSaleForm = {
       try {
         const ticket = await API.applyAfterSale({
           orderNo: this.order.no,
-          afterSaleType: this.received ? this.type : 'REFUND_ONLY',
+          afterSaleType: this.forceFull ? 'REFUND_ONLY' : this.type,
           items: rows,
           reasonCode: this.reasonCode,
           reasonText: this.reasonText.trim(),
@@ -76,10 +79,11 @@ Comps.AfterSaleForm = {
     <h2 style="font-size:18px">申请售后</h2>
     <div class="sp" style="margin-top:6px">订单 {{ order.no }} · {{ order.st }}</div>
     <div class="as-note">
-      <template v-if="!received">当前订单状态仅支持整单「仅退款」，审核通过后订单将取消并退款。</template>
+      <template v-if="seckill">秒杀订单仅支持整单「仅退款」，审核通过后库存退回商品库存，资格不恢复且不可再次购买。</template>
+      <template v-else-if="!received">当前订单状态仅支持整单「仅退款」，审核通过后订单将取消并退款。</template>
       <template v-else>已签收订单可在签收 7 天内申请仅退款或退货退款；实际资格以服务端审核为准。</template>
     </div>
-    <template v-if="received">
+    <template v-if="received && !seckill">
       <h4>售后类型</h4>
       <div class="opts">
         <button type="button" :class="{on:type==='RETURN_REFUND'}" :disabled="busy" @click="type='RETURN_REFUND'">退货退款</button>
@@ -90,12 +94,12 @@ Comps.AfterSaleForm = {
     <div class="as-lines">
       <div class="as-line" v-for="(it, idx) in items" :key="it.orderItemId || idx">
         <label class="as-check">
-          <input type="checkbox" v-model="it.checked" :disabled="busy || !received">
+          <input type="checkbox" v-model="it.checked" :disabled="busy || forceFull">
           <span><b>{{ it.name }}</b><small v-if="it.spec"> {{ it.spec }}</small></span>
         </label>
         <div class="as-line-r">
           <span>¥{{ it.price }} ×</span>
-          <input class="as-qty" type="number" min="1" :max="it.max" v-model.number="it.qty" :disabled="busy || !received || !it.checked">
+          <input class="as-qty" type="number" min="1" :max="it.max" v-model.number="it.qty" :disabled="busy || forceFull || !it.checked">
           <span class="sp">/ {{ it.max }}</span>
         </div>
       </div>

@@ -7,8 +7,10 @@ import com.chx.saleswithagent.DTO.SeckillResolveDiffDTO;
 import com.chx.saleswithagent.DTO.SeckillStockAdjustDTO;
 import com.chx.saleswithagent.Result.Result;
 import com.chx.saleswithagent.Service.SeckillAdminService;
+import com.chx.saleswithagent.Service.SeckillMonitorService;
 import com.chx.saleswithagent.Service.SeckillReconcileService;
 import com.chx.saleswithagent.VO.SeckillActivityAdminVO;
+import com.chx.saleswithagent.VO.SeckillMonitorOverviewVO;
 import com.chx.saleswithagent.VO.SeckillReconcileDiffVO;
 import com.chx.saleswithagent.VO.SeckillReconcileResultVO;
 import jakarta.annotation.Resource;
@@ -39,6 +41,15 @@ public class SeckillAdminController {
 
     @Resource
     private SeckillReconcileService seckillReconcileService;
+
+    @Resource
+    private SeckillMonitorService seckillMonitorService;
+
+    /** 秒杀指标告警面板数据：DB 计数 + Micrometer 计数器 + 当前告警 */
+    @GetMapping("/monitor/overview")
+    public Result<SeckillMonitorOverviewVO> monitorOverview() {
+        return Result.ok(seckillMonitorService.overview());
+    }
 
     @PostMapping("/activities")
     public Result<SeckillActivityAdminVO> createActivity(@RequestBody SeckillActivityCreateDTO dto) {

@@ -21,7 +21,9 @@ Comps.OrderDetail = {
     /* 前端只做展示层显隐；资格、7×24h 边界、类型矩阵仍以服务端判定为准 */
     canApplyAfterSale() {
       const d = this.d;
-      if (!d || d.ot === 1 || this.hasActiveAfterSale) return false;
+      if (!d || this.hasActiveAfterSale) return false;
+      /* 秒杀订单已支付后支持整单仅退款；未支付/已取消/已退款不显示 */
+      if (d.ot === 1 && !d.paidAt) return false;
       if (d.st === '待发货' || d.st === '待收货') return true;
       if (d.st === '已完成') return !!(d.receiveT && this.now <= d.receiveT + 7 * 24 * 3600 * 1000);
       return false;
@@ -105,6 +107,20 @@ Comps.OrderDetail = {
         this.busy = false;
       }
     },
+    async pay() {
+      if (!this.d || this.busy) return;
+      this.busy = true;
+      try {
+        const result = await Orders.pay({ no: this.d.no });
+        if (result && result.accepted === false) toast(result.message || '订单已关闭，无法支付');
+        else toast('支付成功');
+        await this.load(this.orderNo, true);
+      } catch (e) {
+        errorMessage('支付', e);
+      } finally {
+        this.busy = false;
+      }
+    },
     async loadAfterSales(no = this.orderNo) {
       if (!no) { this.afterSales = []; return; }
       try {
@@ -140,6 +156,7 @@ Comps.OrderDetail = {
           <div class="sp" v-if="error">状态刷新失败：{{ error }}，可点击右上角刷新重试。</div>
         </div>
         <div class="od-actions">
+          <button v-if="d.st==='待支付'" class="pri" :disabled="busy" @click="pay">确认支付</button>
           <button v-if="canCancel" class="pri" :disabled="busy || hasActiveAfterSale" :title="hasActiveAfterSale ? '存在进行中的售后，暂不能取消订单' : ''" @click="cancel">{{ busy ? '处理中…' : '取消订单' }}</button>
           <button v-if="canApplyAfterSale" class="pri" :disabled="busy || applyOpen" @click="applyOpen=true">申请售后</button>
         </div>

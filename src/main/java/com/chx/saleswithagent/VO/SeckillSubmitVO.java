@@ -24,6 +24,10 @@ public class SeckillSubmitVO {
     private String state;
     private String message;
 
+    /** 提交上下文，供前端展示/结果轮询 */
+    private Long activityId;
+    private Long productId;
+
     /** 受理成功时返回，供前端/结果接口查询 */
     private String qualificationId;
 

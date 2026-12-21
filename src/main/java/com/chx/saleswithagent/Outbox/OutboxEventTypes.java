@@ -14,4 +14,8 @@ public final class OutboxEventTypes {
 
     public static final String ORDER_CREATED = "order.created";
     public static final String ORDER_CANCELED = "order.canceled";
+    /** 秒杀订单支付成功（普通订单当前下单即待发货，不使用该事件） */
+    public static final String ORDER_PAID = "order.paid";
+    /** 秒杀订单已支付后售后退款完成 */
+    public static final String ORDER_REFUNDED = "order.refunded";
 }

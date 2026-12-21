@@ -9,6 +9,7 @@ import com.chx.saleswithagent.Repository.OrdersRepository;
 import com.chx.saleswithagent.Repository.SeckillRedisRepository;
 import com.chx.saleswithagent.Service.SeckillAdmissionService;
 import com.chx.saleswithagent.VO.SeckillSubmitVO;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
@@ -36,6 +37,9 @@ public class SeckillAdmissionServiceImpl implements SeckillAdmissionService {
 
     @Resource
     private OrdersRepository ordersRepository;
+
+    @Resource
+    private MeterRegistry meterRegistry;
 
     @Override
     public SeckillSubmitVO submit(long activityId, long productId, long userId, Long addressId) {
@@ -66,43 +70,42 @@ public class SeckillAdmissionServiceImpl implements SeckillAdmissionService {
         }
         String[] parts = raw.split("\\|", 3);
         String code = parts[0];
-        switch (code) {
+        SeckillSubmitVO vo = switch (code) {
             case "ACCEPTED" -> {
                 log.debug("秒杀受理成功 qualificationId={} activityId={} productId={} userId={}",
                         qualificationId, activityId, productId, userId);
-                SeckillSubmitVO vo = new SeckillSubmitVO();
-                vo.setState(SeckillSubmitVO.STATE_PROCESSING);
-                vo.setMessage("已受理，处理中");
-                vo.setQualificationId(parts.length > 1 ? parts[1] : qualificationId);
-                return vo;
+                SeckillSubmitVO accepted = new SeckillSubmitVO();
+                accepted.setState(SeckillSubmitVO.STATE_PROCESSING);
+                accepted.setMessage("已受理，处理中");
+                accepted.setQualificationId(parts.length > 1 ? parts[1] : qualificationId);
+                meterRegistry.counter("seckill.submit", "result", "ACCEPTED").increment();
+                yield accepted;
             }
             case "EXISTING_SUCCESS" -> {
                 String orderNo = parts.length > 1 ? parts[1] : null;
-                return existingSuccess(orderNo);
+                meterRegistry.counter("seckill.submit", "result", "EXISTING_SUCCESS").increment();
+                yield existingSuccess(orderNo);
             }
             case "DUPLICATE_CLICK" -> {
-                SeckillSubmitVO vo = new SeckillSubmitVO();
-                vo.setState(SeckillSubmitVO.STATE_DUPLICATE_CLICK);
-                vo.setMessage("请勿重复点击");
-                return vo;
+                SeckillSubmitVO duplicate = new SeckillSubmitVO();
+                duplicate.setState(SeckillSubmitVO.STATE_DUPLICATE_CLICK);
+                duplicate.setMessage("请勿重复点击");
+                meterRegistry.counter("seckill.submit", "result", "DUPLICATE_CLICK").increment();
+                yield duplicate;
             }
-            case "SOLD_OUT" -> {
-                return failed("SOLD_OUT", "已售罄");
-            }
-            case "NOT_STARTED" -> {
-                return failed("NOT_STARTED", "活动未开始");
-            }
-            case "ENDED" -> {
-                return failed("ENDED", "活动已结束");
-            }
-            case "FROZEN" -> {
-                return failed("FROZEN", "活动已停止");
-            }
+            case "SOLD_OUT" -> failed("SOLD_OUT", "已售罄");
+            case "NOT_STARTED" -> failed("NOT_STARTED", "活动未开始");
+            case "ENDED" -> failed("ENDED", "活动已结束");
+            case "FROZEN" -> failed("FROZEN", "活动已停止");
+            case "REFUNDED" -> failed("REFUNDED", "订单已退款，不可再次购买");
             default -> {
                 log.warn("秒杀受理 Lua 返回未知码 raw={}", raw);
-                return failed("SYSTEM_BUSY", "系统繁忙");
+                yield failed("SYSTEM_BUSY", "系统繁忙");
             }
-        }
+        };
+        vo.setActivityId(activityId);
+        vo.setProductId(productId);
+        return vo;
     }
 
     private SeckillSubmitVO existingSuccess(String orderNo) {
@@ -125,6 +128,7 @@ public class SeckillAdmissionServiceImpl implements SeckillAdmissionService {
         vo.setState(SeckillSubmitVO.STATE_FAILED);
         vo.setReason(reason);
         vo.setMessage(message);
+        meterRegistry.counter("seckill.submit", "result", reason == null ? "FAILED" : reason).increment();
         return vo;
     }
 }

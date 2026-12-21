@@ -227,6 +227,37 @@ const API = (() => {
     closedAt: toMs(t.closedAt),
     items: (t.items || []).map(mapAfterSaleItem),
   });
+  /* 秒杀活动/资格结果映射：金额/状态仍以服务端为准，前端只做展示字段改名 */
+  const mapSeckillActivity = a => ({
+    id: a.id,
+    name: a.name ?? '',
+    startAt: toMs(a.startAt),
+    endAt: toMs(a.endAt),
+    status: num(a.status),
+    frozen: num(a.frozen),
+    products: (a.products || []).map(p => ({
+      productId: p.productId,
+      name: p.productName ?? p.name ?? ('商品 ' + p.productId),
+      spec: p.spec ?? '',
+      category: p.category ?? '',
+      hue: p.hue == null ? null : num(p.hue),
+      img: p.avatar ?? '',
+      price: num(p.seckillPrice),
+      originalPrice: p.originalPrice == null ? null : num(p.originalPrice),
+      stock: p.poolStock == null ? null : num(p.poolStock),
+      limit: num(p.perUserLimit, 1),
+    })),
+  });
+  const mapSeckillResult = r => ({
+    state: r.state ?? '',
+    message: r.message ?? '',
+    qualificationId: r.qualificationId ?? '',
+    orderNo: r.orderNo ?? '',
+    payExpireAt: toMs(r.payExpireAt),
+    reason: r.reason ?? '',
+    activityId: r.activityId ?? null,
+    productId: r.productId ?? null,
+  });
   /* 列表响应统一成 { items, total, page, size, hasMore, serverPaged }
      数组 = 后端还没实现分页参数、返回的是完整集合；对象 = 服务端已分页，前端直接信任 */
   const toPage = (data, params, mapper) => {
@@ -520,6 +551,28 @@ const API = (() => {
     },
     async cancelOrder(orderNo) { return mapOrder(await request('/orders/' + encodeURIComponent(orderNo) + '/cancel', { method: 'POST' })); },
     async receiveOrder(orderNo) { return mapOrder(await request('/orders/' + encodeURIComponent(orderNo) + '/receive', { method: 'POST' })); },
+    /* 秒杀模拟支付：点击确认支付即按支付成功入账（不接真实支付渠道） */
+    async payOrder(orderNo) {
+      return request('/orders/' + encodeURIComponent(orderNo) + '/pay', { method: 'POST' });
+    },
+
+    /* 秒杀活动列表、提交受理、资格结果查询（轮询/手动复查） */
+    async getSeckillActivities() {
+      return ((await request('/seckill/activities')) || []).map(mapSeckillActivity);
+    },
+    async submitSeckill(activityId, productId, addressId) {
+      return mapSeckillResult(await request(
+        '/seckill/activities/' + encodeURIComponent(activityId)
+        + '/products/' + encodeURIComponent(productId) + '/orders', {
+          method: 'POST', body: { addressId },
+        }));
+    },
+    async getSeckillResult(activityId, productId, qualificationId) {
+      return mapSeckillResult(await request(
+        '/seckill/activities/' + encodeURIComponent(activityId)
+        + '/products/' + encodeURIComponent(productId)
+        + '/qualifications/' + encodeURIComponent(qualificationId)));
+    },
 
     /* 售后：申请/列表/详情/取消/填写退货物流。资格、金额、状态迁移全部由服务端判定 */
     async applyAfterSale(payload, key) {

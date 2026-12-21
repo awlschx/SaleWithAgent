@@ -5,6 +5,8 @@ import com.chx.saleswithagent.DTO.OrdersDTO;
 import com.chx.saleswithagent.Result.Result;
 import com.chx.saleswithagent.Service.CouponsService;
 import com.chx.saleswithagent.Service.OrdersService;
+import com.chx.saleswithagent.Service.SeckillPaymentService;
+import com.chx.saleswithagent.VO.SeckillPaymentCallbackVO;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
@@ -20,6 +22,9 @@ public class OrdersController {
 
     @Resource
     private CouponsService couponsService;
+
+    @Resource
+    private SeckillPaymentService seckillPaymentService;
 
     /*
     *页面加载时获取订单
@@ -62,6 +67,16 @@ public class OrdersController {
         Long userId = UserContext.getUserId();
         return Result.ok(ordersService.cancelOrders(orderNo, userId));
     }
+    /*
+    * 用户确认支付（秒杀模拟支付，不接真实支付渠道）：
+    * 点击即视为支付成功并完成“待支付 -> 待发货”、销量入账、Outbox 支付事件。
+     */
+    @PostMapping("/{orderNo}/pay")
+    public Result<SeckillPaymentCallbackVO> mockPay(@PathVariable String orderNo){
+        long userId = UserContext.requireUserId();
+        return Result.ok(seckillPaymentService.mockPay(orderNo, userId));
+    }
+
     /*
     *模拟发货
     *

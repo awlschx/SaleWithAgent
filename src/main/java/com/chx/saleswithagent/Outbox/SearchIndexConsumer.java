@@ -41,7 +41,8 @@ public class SearchIndexConsumer implements OutboxConsumer {
 
     @Override
     public Set<String> eventTypes() {
-        return Set.of(OutboxEventTypes.ORDER_CREATED, OutboxEventTypes.ORDER_CANCELED);
+        return Set.of(OutboxEventTypes.ORDER_CREATED, OutboxEventTypes.ORDER_CANCELED,
+                OutboxEventTypes.ORDER_PAID, OutboxEventTypes.ORDER_REFUNDED);
     }
 
     @Override

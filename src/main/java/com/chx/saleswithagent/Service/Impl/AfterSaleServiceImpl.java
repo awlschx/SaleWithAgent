@@ -18,6 +18,7 @@ import com.chx.saleswithagent.Repository.AfterSaleRepository;
 import com.chx.saleswithagent.Repository.OrdersRepository;
 import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Service.AfterSaleService;
+import com.chx.saleswithagent.Service.SeckillRefundService;
 import com.chx.saleswithagent.VO.AfterSaleItemVO;
 import com.chx.saleswithagent.VO.AfterSaleTicketVO;
 import jakarta.annotation.Resource;
@@ -42,11 +43,13 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * 售后核心领域服务（v1 口径）：
- * - 仅普通订单；仅退款/退货退款；
- * - 待发货/待收货无时间限制、只支持整单仅退款；已完成在 receive_time + 7×24h 内支持仅退款与退货退款；
+ * - 普通订单：仅退款/退货退款；待发货/待收货无时间限制、只支持整单仅退款；
+ *   已完成在 receive_time + 7×24h 内支持仅退款与退货退款；
+ * - 秒杀订单：已支付后仅支持整单仅退款（不接退货流程）；退款走 SeckillRefundService，
+ *   库存回商品库存、资格 status=4 不恢复、写 REFUND_RETURN 台账与 order.refunded；
  * - 规则未命中统一抛 AFTER_SALE_NOT_ALLOWED（"不好意思，不允许退货"）；
  * - 真实退款为模拟：审核通过即记录退款完成，不接支付渠道；
- * - 待发货/待收货仅退款完成时复用订单取消的领域副作用（库存/销量/优惠券/订单状态/Outbox）。
+ * - 普通订单待发货/待收货仅退款完成时复用订单取消的领域副作用（库存/销量/优惠券/订单状态/Outbox）。
  */
 @Service
 @Slf4j
@@ -63,6 +66,8 @@ public class AfterSaleServiceImpl implements AfterSaleService {
     private OrdersRepository ordersRepository;
     @Resource
     private AfterSaleRepository afterSaleRepository;
+    @Resource
+    private SeckillRefundService seckillRefundService;
     @Resource
     private ObjectMapper objectMapper;
 
@@ -110,11 +115,8 @@ public class AfterSaleServiceImpl implements AfterSaleService {
             return toVO(existing);
         }
 
-        // v1 仅支持普通订单（秒杀订单库存/释放走活动池，不混入普通售后）
-        if (Integer.valueOf(OrdersRepository.ORDER_TYPE_SECKILL).equals(order.getOrderType())) {
-            throw new BizException(ErrorCode.AFTER_SALE_NOT_ALLOWED, ErrorCode.AFTER_SALE_NOT_ALLOWED.getMessage());
-        }
-
+        // 秒杀订单：已支付后支持整单仅退款（不退换货）；退款后资格不恢复、不可再次购买
+        boolean seckill = Integer.valueOf(OrdersRepository.ORDER_TYPE_SECKILL).equals(order.getOrderType());
         String orderStatus = order.getStatus();
         boolean pendingShip = OrdersRepository.STATUS_PENDING_SHIP.equals(orderStatus);
         boolean shipped = OrdersRepository.STATUS_SHIPPED.equals(orderStatus);
@@ -126,6 +128,14 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         }
         if ((pendingShip || shipped) && type != AfterSaleType.REFUND_ONLY) {
             throw new BizException(ErrorCode.AFTER_SALE_NOT_ALLOWED, ErrorCode.AFTER_SALE_NOT_ALLOWED.getMessage());
+        }
+        if (seckill) {
+            if (type != AfterSaleType.REFUND_ONLY) {
+                throw new BizException(ErrorCode.AFTER_SALE_NOT_ALLOWED, "秒杀订单仅支持仅退款");
+            }
+            if (order.getPaidAt() == null) {
+                throw new BizException(ErrorCode.AFTER_SALE_NOT_ALLOWED, "秒杀订单尚未支付，不能申请售后");
+            }
         }
         if (afterSaleRepository.countActiveByOrderNo(orderNo) > 0) {
             throw new BizException(ErrorCode.AFTER_SALE_DUPLICATED);
@@ -156,7 +166,8 @@ public class AfterSaleServiceImpl implements AfterSaleService {
             }
         }
 
-        boolean fullOrder = !done;
+        // 秒杀已签收订单也只支持整单仅退款；普通订单已完成允许部分/退货退款
+        boolean fullOrder = seckill || !done;
         if (fullOrder) {
             if (requested.size() != orderItems.size()) {
                 throw new BizException(ErrorCode.AFTER_SALE_ITEM_INVALID, "未发货/待收货订单仅支持整单申请仅退款");
@@ -360,22 +371,32 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         AfterSaleType type = AfterSaleType.parse(ticket.getAfterSaleType());
 
         if (type == AfterSaleType.REFUND_ONLY) {
-            OrdersEntity order = ordersRepository.lockOrder(ticket.getOrderNo(), ticket.getUserId());
-            if (order == null) {
+            OrdersEntity preview = ordersRepository.getOrderById(ticket.getOrderNo());
+            if (preview == null || !Long.valueOf(ticket.getUserId()).equals(preview.getUserId())) {
                 throw new BizException(ErrorCode.ORDER_NOT_FOUND, "订单不存在或无权查看");
             }
-            String orderStatus = order.getStatus();
-            boolean unreceived = OrdersRepository.STATUS_PENDING_SHIP.equals(orderStatus)
-                    || OrdersRepository.STATUS_SHIPPED.equals(orderStatus);
-            if (!unreceived && !OrdersRepository.STATUS_DONE.equals(orderStatus)) {
-                throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "订单当前状态不允许完成退款");
-            }
-            if (Integer.valueOf(OrdersRepository.ORDER_TYPE_SECKILL).equals(order.getOrderType())) {
-                throw new BizException(ErrorCode.AFTER_SALE_NOT_ALLOWED, ErrorCode.AFTER_SALE_NOT_ALLOWED.getMessage());
-            }
-            // 待发货/待收货：按取消订单同一套领域副作用收尾（回补库存/销量/优惠券、订单已取消）
-            if (unreceived) {
-                ordersRepository.completeUnreceivedAfterSaleRefund(ticket.getOrderNo(), ticket.getUserId());
+            boolean seckill = Integer.valueOf(OrdersRepository.ORDER_TYPE_SECKILL)
+                    .equals(preview.getOrderType());
+            if (seckill) {
+                // 秒杀退款：先锁活动再锁订单（与统一释放/活动结束任务锁顺序一致），
+                // 退款库存回商品库存、资格 status=4 不恢复、写 REFUND_RETURN 台账与 Outbox
+                seckillRefundService.refundPaidOrderForAfterSale(
+                        ticket.getOrderNo(), ticket.getUserId(), ticket.getTicketNo(), remark);
+            } else {
+                OrdersEntity order = ordersRepository.lockOrder(ticket.getOrderNo(), ticket.getUserId());
+                if (order == null) {
+                    throw new BizException(ErrorCode.ORDER_NOT_FOUND, "订单不存在或无权查看");
+                }
+                String orderStatus = order.getStatus();
+                boolean unreceived = OrdersRepository.STATUS_PENDING_SHIP.equals(orderStatus)
+                        || OrdersRepository.STATUS_SHIPPED.equals(orderStatus);
+                if (!unreceived && !OrdersRepository.STATUS_DONE.equals(orderStatus)) {
+                    throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "订单当前状态不允许完成退款");
+                }
+                // 待发货/待收货：按取消订单同一套领域副作用收尾（回补库存/销量/优惠券、订单已取消）
+                if (unreceived) {
+                    ordersRepository.completeUnreceivedAfterSaleRefund(ticket.getOrderNo(), ticket.getUserId());
+                }
             }
             int rows = afterSaleRepository.completeRefundOnly(ticket.getId(), remark,
                     ticket.getApplyAmount(), now);
@@ -388,6 +409,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
             OrdersEntity order = ordersRepository.lockOrder(ticket.getOrderNo(), ticket.getUserId());
             if (order == null) {
                 throw new BizException(ErrorCode.ORDER_NOT_FOUND, "订单不存在或无权查看");
+            }
+            if (Integer.valueOf(OrdersRepository.ORDER_TYPE_SECKILL).equals(order.getOrderType())) {
+                throw new BizException(ErrorCode.AFTER_SALE_NOT_ALLOWED, "秒杀订单仅支持仅退款");
             }
             if (!OrdersRepository.STATUS_DONE.equals(order.getStatus())) {
                 throw new BizException(ErrorCode.ORDER_STATUS_INVALID, "订单当前状态不允许退货退款");
@@ -439,6 +463,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         OrdersEntity order = ordersRepository.lockOrder(ticket.getOrderNo(), ticket.getUserId());
         if (order == null) {
             throw new BizException(ErrorCode.ORDER_NOT_FOUND, "订单不存在或无权查看");
+        }
+        if (Integer.valueOf(OrdersRepository.ORDER_TYPE_SECKILL).equals(order.getOrderType())) {
+            throw new BizException(ErrorCode.AFTER_SALE_NOT_ALLOWED, "秒杀订单仅支持仅退款");
         }
         List<AfterSaleItemEntity> items = afterSaleRepository.getItemsByTicketId(ticket.getId());
         for (AfterSaleItemEntity item : items) {
