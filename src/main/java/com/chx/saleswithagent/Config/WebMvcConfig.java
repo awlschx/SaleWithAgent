@@ -1,8 +1,8 @@
 package com.chx.saleswithagent.Config;
 
+import com.chx.saleswithagent.Interceptor.AdminAuthenticationInterceptor;
 import com.chx.saleswithagent.Interceptor.JwtAuthenticationInterceptor;
 import com.chx.saleswithagent.Interceptor.PythonAgentInterceptor;
-import com.chx.saleswithagent.Interceptor.SeckillAdminInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.servlet.config.annotation.AsyncSupportConfigurer;
@@ -14,15 +14,15 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     private final JwtAuthenticationInterceptor jwtAuthenticationInterceptor;
     private final PythonAgentInterceptor pythonAgentInterceptor;
-    private final SeckillAdminInterceptor seckillAdminInterceptor;
+    private final AdminAuthenticationInterceptor adminAuthenticationInterceptor;
 
 
     public WebMvcConfig(JwtAuthenticationInterceptor jwtAuthenticationInterceptor,
                         PythonAgentInterceptor pythonAgentInterceptor,
-                        SeckillAdminInterceptor seckillAdminInterceptor) {
+                        AdminAuthenticationInterceptor adminAuthenticationInterceptor) {
         this.jwtAuthenticationInterceptor = jwtAuthenticationInterceptor;
         this.pythonAgentInterceptor = pythonAgentInterceptor;
-        this.seckillAdminInterceptor = seckillAdminInterceptor;
+        this.adminAuthenticationInterceptor = adminAuthenticationInterceptor;
     }
 
     @Override
@@ -33,6 +33,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/auth/login",
                         "/api/auth/register",
                         "/api/auth/refresh",
+                        // 管理员独立登录入口（校验 admin_user，不走用户 JWT）
+                        "/api/auth/admin/login",
+                        // 管理接口由 AdminAuthenticationInterceptor 单独校验管理员 JWT，避免用户/管理员 token 混用
+                        "/api/admin/**",
                         "/api/products",
                         "/api/products/**",
                         "/api/coupons/available",
@@ -43,8 +47,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         );
 
 
-        // 管理接口（秒杀管理、售后审核等 /api/admin/**）：JWT 先识别操作人，再由 X-Admin-Token 做管理权限校验
-        registry.addInterceptor(seckillAdminInterceptor)
+        // 管理接口（秒杀管理、售后审核等 /api/admin/**）：独立管理员账号 JWT（typ=ADMIN）鉴权
+        registry.addInterceptor(adminAuthenticationInterceptor)
                 .addPathPatterns("/api/admin/**");
 
         //agent拦截

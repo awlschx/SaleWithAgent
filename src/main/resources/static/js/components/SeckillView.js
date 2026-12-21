@@ -5,7 +5,7 @@ Comps.SeckillView = {
   data: () => ({
     activities: [], loading: false, error: '', now: Date.now(),
     aid: '', busy: '', polling: false, pollSeq: 0, pollError: '',
-    attempt: null,
+    attempt: null, focusKey: '',
   }),
   computed: {
     addrs() { return Store.addrs; },
@@ -27,6 +27,21 @@ Comps.SeckillView = {
       }
       this.pickDefaultAddress();
       await this.loadActivities();
+      this.applyFocus();
+    },
+    /* 首页「立即抢购」定位：只高亮并滚动到对应活动商品，不自动提交（仍需用户确认地址和抢购） */
+    applyFocus() {
+      const focus = Store.seckillFocus;
+      Store.seckillFocus = null;
+      if (!focus) return;
+      const hit = this.activities.some(a => String(a.id) === String(focus.activityId)
+        && (a.products || []).some(p => String(p.productId) === String(focus.productId)));
+      if (!hit) return;
+      this.focusKey = focus.activityId + ':' + focus.productId;
+      this.$nextTick(() => {
+        const el = document.querySelector('.sk-focus');
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
     },
     pickDefaultAddress() {
       if (this.aid && Store.addrs.some(a => String(a.id) === String(this.aid))) return;
@@ -75,6 +90,8 @@ Comps.SeckillView = {
         message: res.message || '',
         reason: res.reason || '',
         exp: res.payExpireAt || 0,
+        existingOrder: !!res.existingOrder,
+        orderStatus: res.orderStatus || '',
         manualRequired: false,
         userId: Store.user ? Store.user.id : null,
         updatedAt: Date.now(),
@@ -90,6 +107,8 @@ Comps.SeckillView = {
         message: res.message || '',
         reason: res.reason || '',
         exp: res.state === 'SUCCESS' ? (res.payExpireAt || prev.exp || 0) : 0,
+        existingOrder: !!res.existingOrder,
+        orderStatus: res.orderStatus || '',
         manualRequired: false,
         updatedAt: Date.now(),
       };
@@ -145,7 +164,11 @@ Comps.SeckillView = {
         if (res.state === 'PROCESSING') {
           await this.pollResult(3);
         } else if (res.state === 'SUCCESS') {
-          toast('抢购成功，请尽快确认支付');
+          if (res.existingOrder) {
+            toast('您已抢购过该商品，已展示原订单，不能重复抢购');
+          } else {
+            toast('抢购成功，请尽快确认支付');
+          }
         } else {
           toast(res.message || '抢购失败');
         }
@@ -245,16 +268,21 @@ Comps.SeckillView = {
 
     <div class="sk-attempt" v-if="attempt" :class="'sk-attempt-' + attempt.state">
       <div class="sk-attempt-hd">
-        <b v-if="attempt.state === 'SUCCESS'">抢购成功</b>
+        <b v-if="attempt.state === 'SUCCESS' && attempt.existingOrder">已抢购过</b>
+        <b v-else-if="attempt.state === 'SUCCESS'">抢购成功</b>
         <b v-else-if="attempt.state === 'PROCESSING'">处理中</b>
         <b v-else>抢购失败</b>
         <button class="sk-x" @click="clearAttempt" aria-label="清除本次结果">×</button>
       </div>
       <div class="sp" v-if="attempt.productName">{{ attempt.productName }}<template v-if="attempt.spec"> · {{ attempt.spec }}</template></div>
       <template v-if="attempt.state === 'SUCCESS'">
+        <div class="sp" v-if="attempt.existingOrder">{{ attempt.message || '您已抢购过该商品，已有成功订单，请勿重复抢购' }}</div>
         <div>订单号 {{ attempt.orderNo }}</div>
-        <div class="sp" v-if="attempt.exp">请在 {{ fmtTime(attempt.exp) }} 前完成支付（{{ attemptPayText() }}）</div>
-        <div class="sk-attempt-actions"><button class="go" @click="goOrder">查看订单 / 去支付</button></div>
+        <div class="sp" v-if="attempt.orderStatus">订单状态：{{ attempt.orderStatus }}</div>
+        <div class="sp" v-if="!attempt.existingOrder && attempt.exp">请在 {{ fmtTime(attempt.exp) }} 前完成支付（{{ attemptPayText() }}）</div>
+        <div class="sp" v-else-if="attempt.existingOrder && attempt.orderStatus === '待支付' && attempt.exp">请在 {{ fmtTime(attempt.exp) }} 前完成支付（{{ attemptPayText() }}）</div>
+        <div class="sp" v-else-if="attempt.existingOrder && attempt.orderStatus && attempt.orderStatus !== '待支付'">该订单已支付或已进入后续流程，请直接查看订单。</div>
+        <div class="sk-attempt-actions"><button class="go" @click="goOrder">{{ attempt.existingOrder ? '查看已有订单' : '查看订单 / 去支付' }}</button></div>
       </template>
       <template v-else-if="attempt.state === 'PROCESSING'">
         <div class="sp">{{ attempt.manualRequired ? '处理中，请稍后查看（可手动查询结果）' : (attempt.message || '已受理，处理中') }}</div>
@@ -276,7 +304,7 @@ Comps.SeckillView = {
         <div><h3>{{ a.name }}</h3><div class="sp">{{ fmtTime(a.startAt) }} - {{ fmtTime(a.endAt) }}</div></div>
         <div class="sk-act-state"><b :class="'sk-' + activityState(a)">{{ activityStateText(a) }}</b><span class="sp">{{ activityTimeText(a) }}</span></div>
       </div>
-      <div class="sk-product" v-for="p in a.products" :key="p.productId">
+      <div class="sk-product" v-for="p in a.products" :key="p.productId" :class="{ 'sk-focus': focusKey === (a.id + ':' + p.productId) }">
         <thumb :p="{ h: p.hue, c: p.category, img: p.img }"></thumb>
         <div class="sk-pinfo">
           <a class="sk-pname" @click="go('#/item/' + p.productId)">{{ p.name }}</a>

@@ -19,9 +19,9 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 售后管理端接口。
  *
- * 鉴权沿用项目已有的 /api/admin/** 双因子：用户 JWT（识别操作人）+ X-Admin-Token 共享密钥，
- * 由 WebMvcConfig 中已注册的 JwtAuthenticationInterceptor 与 SeckillAdminInterceptor 统一拦截；
- * 这里不新增另一套管理员 token 配置。操作人 id 取 UserContext.requireUserId()。
+ * 鉴权使用独立管理员账号 JWT（typ=ADMIN），由 WebMvcConfig 中注册的
+ * AdminAuthenticationInterceptor 统一校验；普通用户 JWT 无法访问 /api/admin/**。
+ * 操作人 id（admin_user.id）由拦截器写入 UserContext，这里通过 requireUserId() 获取。
  */
 @Slf4j
 @RestController

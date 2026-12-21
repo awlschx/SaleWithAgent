@@ -87,15 +87,57 @@ public class LoginRepository {
 
 
     /*
-    *用户登录
-    *
+    *用户登录鉴权：必须回表校验 BCrypt 密码；错误信息统一，避免枚举手机号
      */
-    public UserVO login(LoginDTO loginDTO) {
-        LoginVO loginVO = findUserByPhone(loginDTO.getPhone());
-        UserVO userVO = new UserVO();
-        if (loginVO == null) {
-            throw new BizException(ErrorCode.USER_EXIST);
+    private static final class UserAuthRow {
+        private final Long id;
+        private final String nickname;
+        private final String phone;
+        private final String passwordHash;
+
+        private UserAuthRow(Long id, String nickname, String phone, String passwordHash) {
+            this.id = id;
+            this.nickname = nickname;
+            this.phone = phone;
+            this.passwordHash = passwordHash;
         }
+    }
+
+    private UserAuthRow findUserAuthByPhone(String phone) {
+        List<UserAuthRow> list = jdbc.query(
+                "SELECT id, nickname, phone, password FROM users WHERE phone = ?",
+                (rs, i) -> new UserAuthRow(
+                        rs.getLong("id"),
+                        rs.getString("nickname"),
+                        rs.getString("phone"),
+                        rs.getString("password")),
+                phone);
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    public UserVO login(LoginDTO loginDTO) {
+        if (loginDTO == null) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "登录参数不能为空");
+        }
+        String phone = loginDTO.getPhone() == null ? "" : loginDTO.getPhone().trim();
+        String password = loginDTO.getPassword();
+        UserAuthRow auth = findUserAuthByPhone(phone);
+        boolean passwordMatched = false;
+        if (auth != null && password != null && auth.passwordHash != null) {
+            try {
+                passwordMatched = passwordEncoder.matches(password, auth.passwordHash);
+            } catch (IllegalArgumentException ignored) {
+                passwordMatched = false;
+            }
+        }
+        if (!passwordMatched) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "手机号或密码错误");
+        }
+        LoginVO loginVO = new LoginVO();
+        loginVO.setId(auth.id);
+        loginVO.setNickname(auth.nickname);
+        loginVO.setPhone(auth.phone);
+        UserVO userVO = new UserVO();
 
         userVO.setToken(loginDTO.getToken());
         String token = jwtTokenService.generateToken(loginVO.getId());

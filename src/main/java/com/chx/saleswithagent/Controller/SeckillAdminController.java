@@ -5,6 +5,7 @@ import com.chx.saleswithagent.DTO.SeckillActivityCreateDTO;
 import com.chx.saleswithagent.DTO.SeckillAdminActionDTO;
 import com.chx.saleswithagent.DTO.SeckillResolveDiffDTO;
 import com.chx.saleswithagent.DTO.SeckillStockAdjustDTO;
+import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Result.Result;
 import com.chx.saleswithagent.Service.SeckillAdminService;
 import com.chx.saleswithagent.Service.SeckillMonitorService;
@@ -26,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 秒杀管理接口（需要 JWT + X-Admin-Token）。
+ * 秒杀管理接口（需要独立管理员账号 JWT，typ=ADMIN；由 AdminAuthenticationInterceptor 校验）。
  *
  * 每个写操作都带 requestId，作为 seckill_admin_audit.request_id 幂等键；
  * 对账不一致只会冻结活动并生成差异，不会自动修库存；人工处理后先 resolve 差异，再单独 unfreeze。
@@ -55,6 +56,16 @@ public class SeckillAdminController {
     public Result<SeckillActivityAdminVO> createActivity(@RequestBody SeckillActivityCreateDTO dto) {
         long operatorId = UserContext.requireUserId();
         return Result.ok(seckillAdminService.createActivity(dto, operatorId));
+    }
+
+    /** 管理端活动列表：分页 + 状态/名称筛选（列表不读取 Redis 活动池库存，详情页按需读取） */
+    @GetMapping("/activities")
+    public Result<PageResult<SeckillActivityAdminVO>> listActivities(
+            @RequestParam(required = false, defaultValue = "1") int page,
+            @RequestParam(required = false, defaultValue = "10") int size,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String keyword) {
+        return Result.ok(seckillAdminService.listActivities(page, size, status, keyword));
     }
 
     @GetMapping("/activities/{activityId}")

@@ -1,10 +1,32 @@
 /* 首页：分类导航、领券、真实秒杀数据与服务端商品查询。 */
 Comps.HomeView = {
-  data: () => ({ cats: CATS, si: 0, now: Date.now() }),
+  data: () => ({
+    cats: CATS, si: 0, now: Date.now(),
+    seckillActivities: [], seckillLoading: false,
+  }),
   computed: {
     pool() { return Store.couponPool; },
     shown() { return Store.catalogView; },
     flash() { return Store.flash; },
+    /* 真实秒杀活动商品（新秒杀系统）；无活动时首页退回旧 flash 展示，但入口仍指向秒杀专区 */
+    seckillProducts() {
+      const out = [];
+      for (const a of this.seckillActivities) {
+        for (const p of (a.products || [])) {
+          out.push({
+            ...p,
+            activityId: a.id,
+            activityName: a.name,
+            activityStartAt: a.startAt,
+            activityEndAt: a.endAt,
+            activityStatus: a.status,
+            frozen: a.frozen,
+          });
+        }
+      }
+      return out;
+    },
+    seckillShow() { return this.seckillProducts.slice(0, 5); },
     /* 服务端配置优先；接口未就绪时回退到内置 SLIDES，并把两种结构归一化 */
     slides() {
       if (Store.banners.length) return Store.banners;
@@ -16,6 +38,7 @@ Comps.HomeView = {
   watch: {
     'S.cat'() { Catalog.load(); },
     'S.q'() { Catalog.load(); },
+    'S.user'() { this.loadSeckill(); },
     /* 数据源切换后长度可能变短，避免 si 越界导致一张都不显示 */
     slides(n) { if (this.si >= n.length) this.si = 0; },
   },
@@ -54,6 +77,49 @@ Comps.HomeView = {
         default: return;
       }
     },
+    async loadSeckill() {
+      if (!Store.user) { this.seckillActivities = []; return; }
+      if (this.seckillLoading) return;
+      this.seckillLoading = true;
+      try { this.seckillActivities = await API.getSeckillActivities(); }
+      catch (e) { this.seckillActivities = []; }
+      finally { this.seckillLoading = false; }
+    },
+    /* 新秒杀活动状态以服务端活动时间/冻结状态为准，前端只负责展示与禁用 */
+    skState(p) {
+      if (p.activityStatus === 2) return 'ENDED';
+      if (p.frozen === 1) return 'FROZEN';
+      if (this.now < p.activityStartAt) return 'NOT_STARTED';
+      if (this.now >= p.activityEndAt) return 'ENDED';
+      return 'ACTIVE';
+    },
+    skStateText(p) {
+      return { ENDED: '已结束', FROZEN: '活动已停止', NOT_STARTED: '即将开始', ACTIVE: '进行中' }[this.skState(p)];
+    },
+    skTimeText(p) {
+      const st = this.skState(p);
+      if (st === 'NOT_STARTED') return '距开始 ' + fmtCountdown(p.activityStartAt - this.now);
+      if (st === 'ACTIVE') return '距结束 ' + fmtCountdown(p.activityEndAt - this.now);
+      return st === 'ENDED' ? '活动已结束' : '活动已暂停';
+    },
+    skStockText(p) {
+      if (p.stock == null) return '库存以提交结果为准';
+      return p.stock > 0 ? '可抢 ' + p.stock + ' 件' : '已抢光';
+    },
+    skButtonText(p) {
+      if (this.skState(p) === 'NOT_STARTED') return '未开始';
+      if (this.skState(p) !== 'ACTIVE') return this.skStateText(p);
+      if (p.stock != null && p.stock <= 0) return '已抢光';
+      return '立即抢购';
+    },
+    canSkBuy(p) {
+      return this.skState(p) === 'ACTIVE' && (p.stock == null || p.stock > 0);
+    },
+    goSeckill(p) {
+      if (!Auth.require()) return;
+      Store.seckillFocus = p ? { activityId: p.activityId, productId: p.productId } : null;
+      go('#/seckill');
+    },
     /* 秒杀剩余时间：未开始 → 即将开始；已结束或无场次 → 返回空串，交给旧进度条兜底 */
     flashLeft(p) {
       if (p.fStart && p.fStart > this.now) return '即将开始';
@@ -70,10 +136,11 @@ Comps.HomeView = {
     Catalog.load();
     Catalog.loadFlash();
     Catalog.loadBanners();
+    this.loadSeckill();
     this.timer = setInterval(() => this.turn(1), 5000);
-    /* 倒计时每秒推进：只在确实有场次时更新状态，避免整页无意义重渲染 */
+    /* 倒计时每秒推进：只在确实有秒杀场次时更新状态，避免整页无意义重渲染 */
     this.tick = setInterval(() => {
-      if (this.flash.some(p => p.fEnd)) this.now = Date.now();
+      if (this.seckillActivities.length || this.flash.some(p => p.fEnd)) this.now = Date.now();
     }, 1000);
   },
   unmounted() { clearInterval(this.timer); clearInterval(this.tick); },
@@ -92,14 +159,28 @@ Comps.HomeView = {
   <section class="box"><div class="bh"><h3>领券中心</h3><small>领取资格、有效期与使用规则由服务端校验</small></div>
     <div class="cpl"><coupon-card v-for="c in pool" :key="c.id" :c="c"><button :disabled="S.pending.coupon||Coupons.owned(c)" @click="Coupons.claim(c)">{{ Coupons.owned(c) ? '已领取' : '立即领取' }}</button></coupon-card></div>
     <div class="empty" v-if="!pool.length">暂无可以领取的优惠券</div></section>
-  <section class="box" v-if="flash.length">
-    <div class="bh"><h3>限时秒杀</h3><small>活动价格与倒计时以服务端数据为准</small></div>
-    <div class="flash"><div class="fi" v-for="p in flash" :key="p.id" @click="go('#/item/'+p.id)"><thumb :p="p"></thumb><div class="nm">{{ p.n }}</div>
-      <div class="fp" v-if="p.f!=null">¥{{ p.f }}<s>¥{{ p.p }}</s></div>
-      <div class="fp" v-else>¥{{ p.p }}</div>
-      <div class="bar" v-if="p.fStock===0" style="opacity:.6"><span>已抢光</span></div>
-      <div class="bar" v-else-if="flashLeft(p)"><span>{{ flashLeft(p) }}</span></div>
-      <div class="bar" v-else-if="p.pct!=null"><i :style="{width:p.pct+'%'}"></i><span>已抢 {{ p.pct }}%</span></div></div></div>
+  <section class="box" v-if="seckillShow.length || flash.length">
+    <div class="bh"><h3>限时秒杀</h3><small>活动价格与倒计时以服务端数据为准</small><button class="sk-entry" @click="goSeckill()">进入秒杀专区</button></div>
+    <div class="flash" v-if="seckillShow.length">
+      <div class="fi sk-home-item" v-for="p in seckillShow" :key="p.activityId+'-'+p.productId">
+        <thumb :p="{ h: p.hue, c: p.category, img: p.img }"></thumb>
+        <div class="nm">{{ p.name }}</div>
+        <div class="fp">¥{{ p.price }}<s v-if="p.originalPrice != null && p.originalPrice > p.price">¥{{ p.originalPrice }}</s></div>
+        <div class="sk-line"><span class="sp">{{ p.activityName }}</span><b class="sk-state" :class="'sk-' + skState(p)">{{ skStateText(p) }}</b></div>
+        <div class="sk-line"><span class="sp">{{ skStockText(p) }}</span><span class="sp">{{ skTimeText(p) }}</span></div>
+        <button class="sk-buy" :disabled="!canSkBuy(p)" @click="goSeckill(p)">{{ skButtonText(p) }}</button>
+      </div>
+    </div>
+    <div class="flash" v-else>
+      <div class="fi" v-for="p in flash" :key="p.id" @click="go('#/item/'+p.id)"><thumb :p="p"></thumb><div class="nm">{{ p.n }}</div>
+        <div class="fp" v-if="p.f!=null">¥{{ p.f }}<s>¥{{ p.p }}</s></div>
+        <div class="fp" v-else>¥{{ p.p }}</div>
+        <div class="bar" v-if="p.fStock===0" style="opacity:.6"><span>已抢光</span></div>
+        <div class="bar" v-else-if="flashLeft(p)"><span>{{ flashLeft(p) }}</span></div>
+        <div class="bar" v-else-if="p.pct!=null"><i :style="{width:p.pct+'%'}"></i><span>已抢 {{ p.pct }}%</span></div>
+        <button class="sk-buy" @click.stop="goSeckill()">进入秒杀专区</button>
+      </div>
+    </div>
   </section>
   <section class="box" ref="list">
     <div class="chips mchips"><a v-for="c in cats" :key="c.n" :class="{on:S.cat===c.n}" @click="pick(c.n)">{{ c.n }}</a></div>

@@ -6,9 +6,13 @@ import com.chx.saleswithagent.Constant.AfterSaleType;
 import com.chx.saleswithagent.Constant.ErrorCode;
 import com.chx.saleswithagent.DTO.AfterSaleApplyDTO;
 import com.chx.saleswithagent.DTO.AfterSaleItemDTO;
+import com.chx.saleswithagent.DTO.AfterSalePrecheckDTO;
+import com.chx.saleswithagent.DTO.AfterSalePrecheckItemDTO;
 import com.chx.saleswithagent.DTO.AfterSaleReturnShipmentDTO;
 import com.chx.saleswithagent.Service.AfterSaleService;
 import com.chx.saleswithagent.Service.OrdersService;
+import com.chx.saleswithagent.VO.AfterSalePrecheckItemVO;
+import com.chx.saleswithagent.VO.AfterSalePrecheckVO;
 import com.chx.saleswithagent.VO.AfterSaleTicketVO;
 import com.chx.saleswithagent.VO.OrdersVO;
 import jakarta.annotation.Resource;
@@ -371,6 +375,136 @@ class AfterSaleServiceIntegrationTest {
                 () -> ordersService.receiveOrders(fixture.orderNo(), USER_ID));
         assertEquals(ErrorCode.AFTER_SALE_IN_PROGRESS, ex.getErrorCode());
         assertEquals("订单存在进行中的售后，暂不能确认收货", ex.getMessage());
+    }
+
+    @Test
+    void precheckAutoSelectsFullOrderAndComputesAmount() {
+        OrderFixture fixture = createOrder("待发货", null, new BigDecimal("100.00"), 2,
+                new BigDecimal("10.00"));
+        AfterSalePrecheckDTO dto = new AfterSalePrecheckDTO();
+        dto.setOrderNo(fixture.orderNo());
+        dto.setAfterSaleType(AfterSaleType.REFUND_ONLY.name());
+
+        AfterSalePrecheckVO vo = afterSaleService.precheck(USER_ID, dto);
+        assertEquals("待发货", vo.getStatus());
+        assertEquals(0, vo.getOrderType());
+        assertEquals(false, vo.getAfterSaleActive());
+        assertEquals(true, vo.getFullOrderRequired());
+        assertEquals(false, vo.getItemsProvided());
+        assertEquals(true, vo.getFullOrderAutoSelected());
+        assertEquals(true, vo.getItemsValid());
+        assertNull(vo.getItemErrorCode());
+        // 整单 200 - 10 = 190，按整单 payAmount 预检
+        assertEquals(0, new BigDecimal("190.00").compareTo(vo.getApplyAmount()));
+        assertEquals(0, new BigDecimal("190.00").compareTo(vo.getMaxRefundAmount()));
+        assertEquals(1, vo.getItems().size());
+        AfterSalePrecheckItemVO item = vo.getItems().get(0);
+        assertEquals(2, item.getPurchasedQuantity());
+        assertEquals(0, item.getUsedQuantity());
+        assertEquals(2, item.getAvailableQuantity());
+        assertEquals(2, item.getRequestedQuantity());
+        assertEquals(0, new BigDecimal("190.00").compareTo(item.getRefundAmount()));
+    }
+
+    @Test
+    void precheckPartialItemOnPendingOrderRejected() {
+        OrderFixture fixture = createOrder("待发货", null, new BigDecimal("100.00"), 2,
+                BigDecimal.ZERO);
+        AfterSalePrecheckDTO dto = new AfterSalePrecheckDTO();
+        dto.setOrderNo(fixture.orderNo());
+        dto.setAfterSaleType(AfterSaleType.REFUND_ONLY.name());
+        AfterSalePrecheckItemDTO requested = new AfterSalePrecheckItemDTO();
+        requested.setOrderItemId(fixture.orderItemId());
+        requested.setQuantity(1);
+        dto.setItems(List.of(requested));
+
+        AfterSalePrecheckVO vo = afterSaleService.precheck(USER_ID, dto);
+        assertEquals(true, vo.getFullOrderRequired());
+        assertEquals(true, vo.getItemsProvided());
+        assertEquals(false, vo.getItemsValid());
+        assertEquals(ErrorCode.AFTER_SALE_ITEM_INVALID.getCode(), vo.getItemErrorCode());
+        assertTrue(vo.getItemErrorMessage().contains("整单"));
+        assertNull(vo.getApplyAmount());
+        assertEquals(1, vo.getItems().size());
+        assertEquals(1, vo.getItems().get(0).getRequestedQuantity());
+        assertNull(vo.getItems().get(0).getRefundAmount());
+    }
+
+    @Test
+    void precheckCompletedPartialAndCumulativeAvailableQuantity() {
+        OrderFixture fixture = createOrder("已完成", LocalDateTime.now().minusHours(1),
+                new BigDecimal("50.00"), 2, BigDecimal.ZERO);
+
+        // 未传 items：已完成普通订单不自动整单，返回剩余可退数量与最大可退金额
+        AfterSalePrecheckDTO dto = new AfterSalePrecheckDTO();
+        dto.setOrderNo(fixture.orderNo());
+        dto.setAfterSaleType(AfterSaleType.RETURN_REFUND.name());
+        AfterSalePrecheckVO noItems = afterSaleService.precheck(USER_ID, dto);
+        assertEquals(false, noItems.getFullOrderRequired());
+        assertEquals(false, noItems.getItemsProvided());
+        assertEquals(false, noItems.getFullOrderAutoSelected());
+        assertNull(noItems.getItemsValid());
+        assertNull(noItems.getApplyAmount());
+        assertEquals(0, new BigDecimal("100.00").compareTo(noItems.getMaxRefundAmount()));
+        assertEquals(2, noItems.getItems().get(0).getAvailableQuantity());
+
+        // 通过 productId 解析订单行并预检退 1 件
+        AfterSalePrecheckDTO oneItem = new AfterSalePrecheckDTO();
+        oneItem.setOrderNo(fixture.orderNo());
+        oneItem.setAfterSaleType(AfterSaleType.RETURN_REFUND.name());
+        AfterSalePrecheckItemDTO req = new AfterSalePrecheckItemDTO();
+        req.setProductId(fixture.productId());
+        req.setQuantity(1);
+        oneItem.setItems(List.of(req));
+        AfterSalePrecheckVO one = afterSaleService.precheck(USER_ID, oneItem);
+        assertEquals(true, one.getItemsValid());
+        assertEquals(0, new BigDecimal("50.00").compareTo(one.getApplyAmount()));
+        assertEquals(1, one.getItems().get(0).getRequestedQuantity());
+        assertEquals(0, new BigDecimal("50.00").compareTo(one.getItems().get(0).getRefundAmount()));
+
+        // 完成一笔部分退货（1 件）后，再预检：可用数量 1、最大可退金额 50
+        AfterSaleTicketVO ticket = afterSaleService.apply(
+                applyDto(fixture, AfterSaleType.RETURN_REFUND.name(), 1), USER_ID, key());
+        afterSaleService.approve(ticket.getTicketNo(), null, 1L);
+        AfterSaleReturnShipmentDTO shipment = new AfterSaleReturnShipmentDTO();
+        shipment.setReturnCompany("顺丰速运");
+        shipment.setReturnTrackingNo("SF-PRECHECK-1");
+        afterSaleService.submitReturnShipment(USER_ID, ticket.getTicketNo(), shipment);
+        afterSaleService.confirmReturn(ticket.getTicketNo(), null, 1L);
+
+        AfterSalePrecheckVO afterOne = afterSaleService.precheck(USER_ID, dto);
+        assertEquals(1, afterOne.getItems().get(0).getUsedQuantity());
+        assertEquals(1, afterOne.getItems().get(0).getAvailableQuantity());
+        assertEquals(0, new BigDecimal("50.00").compareTo(afterOne.getMaxRefundAmount()));
+
+        AfterSalePrecheckVO oneAfterOne = afterSaleService.precheck(USER_ID, oneItem);
+        assertEquals(true, oneAfterOne.getItemsValid());
+        assertEquals(0, new BigDecimal("50.00").compareTo(oneAfterOne.getApplyAmount()));
+
+        // 再退 2 件超过剩余可退数量，预检应明确不通过
+        AfterSalePrecheckDTO twoItems = new AfterSalePrecheckDTO();
+        twoItems.setOrderNo(fixture.orderNo());
+        twoItems.setAfterSaleType(AfterSaleType.RETURN_REFUND.name());
+        AfterSalePrecheckItemDTO reqTwo = new AfterSalePrecheckItemDTO();
+        reqTwo.setProductId(fixture.productId());
+        reqTwo.setQuantity(2);
+        twoItems.setItems(List.of(reqTwo));
+        AfterSalePrecheckVO over = afterSaleService.precheck(USER_ID, twoItems);
+        assertEquals(false, over.getItemsValid());
+        assertEquals(ErrorCode.AFTER_SALE_ITEM_INVALID.getCode(), over.getItemErrorCode());
+        assertTrue(over.getItemErrorMessage().contains("超过可申请数量"));
+        assertNull(over.getApplyAmount());
+    }
+
+    @Test
+    void precheckRejectsOtherUsersOrder() {
+        OrderFixture fixture = createOrder("待发货", null, new BigDecimal("50.00"), 1, BigDecimal.ZERO);
+        AfterSalePrecheckDTO dto = new AfterSalePrecheckDTO();
+        dto.setOrderNo(fixture.orderNo());
+        dto.setAfterSaleType(AfterSaleType.REFUND_ONLY.name());
+        BizException ex = assertThrows(BizException.class,
+                () -> afterSaleService.precheck(900002L, dto));
+        assertEquals(ErrorCode.ORDER_NOT_FOUND, ex.getErrorCode());
     }
 
     @Test

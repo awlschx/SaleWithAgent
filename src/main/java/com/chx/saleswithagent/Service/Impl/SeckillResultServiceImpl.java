@@ -72,7 +72,8 @@ public class SeckillResultServiceImpl implements SeckillResultService {
             if (order == null || order.getUserId() == null || !order.getUserId().equals(userId)) {
                 throw new BizException(ErrorCode.ORDER_NOT_FOUND, "秒杀资格不存在或无权查看");
             }
-            return success(orderNo, order.getPayExpireAt(), qualId, activityId, productId, "已有成功订单");
+            return success(orderNo, order.getPayExpireAt(), order.getStatus(),
+                    qualId, activityId, productId, "已有成功订单");
         }
 
         // 资格尚未落库：用 Redis 在途状态确认当前用户确实处理中
@@ -107,7 +108,8 @@ public class SeckillResultServiceImpl implements SeckillResultService {
                 OrdersEntity order = ordersRepository.getOrderById(orderNo);
                 if (order != null && order.getUserId() != null
                         && order.getUserId().equals(qualification.userId())) {
-                    return success(orderNo, order.getPayExpireAt(), qualId, activityId, productId, "已有成功订单");
+                    return success(orderNo, order.getPayExpireAt(), order.getStatus(),
+                            qualId, activityId, productId, "已有成功订单");
                 }
             }
             return processing(qualId, activityId, productId);
@@ -153,6 +155,7 @@ public class SeckillResultServiceImpl implements SeckillResultService {
 
     private SeckillSubmitVO success(String orderNo,
                                     java.time.LocalDateTime payExpireAt,
+                                    String orderStatus,
                                     String qualId,
                                     long activityId,
                                     long productId,
@@ -163,6 +166,9 @@ public class SeckillResultServiceImpl implements SeckillResultService {
         vo.setQualificationId(qualId);
         vo.setOrderNo(orderNo);
         vo.setPayExpireAt(payExpireAt);
+        vo.setOrderStatus(orderStatus);
+        // 结果查询是当前资格的订单结果，不是重复提交命中“已有订单”
+        vo.setExistingOrder(false);
         vo.setActivityId(activityId);
         vo.setProductId(productId);
         return vo;

@@ -8,6 +8,7 @@ import com.chx.saleswithagent.DTO.SeckillStockAdjustDTO;
 import com.chx.saleswithagent.Repository.SeckillAdminRepository;
 import com.chx.saleswithagent.Repository.SeckillRedisRepository;
 import com.chx.saleswithagent.Repository.SeckillReleaseRepository;
+import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Service.SeckillAdminService;
 import com.chx.saleswithagent.VO.SeckillActivityAdminVO;
 import com.chx.saleswithagent.VO.SeckillActivityProductAdminVO;
@@ -337,6 +338,46 @@ public class SeckillAdminServiceImpl implements SeckillAdminService {
 
     @Override
     public SeckillActivityAdminVO getActivity(long activityId) {
+        return buildActivityVO(activityId, true);
+    }
+
+    @Override
+    public PageResult<SeckillActivityAdminVO> listActivities(int page, int size, String status, String keyword) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(50, Math.max(1, size));
+        Integer statusFilter = parseStatusFilter(status);
+        String safeKeyword = keyword == null ? null : keyword.trim();
+        if (safeKeyword != null && safeKeyword.length() > 64) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "活动名称关键词长度不能超过 64");
+        }
+        if (safeKeyword != null && safeKeyword.isEmpty()) {
+            safeKeyword = null;
+        }
+        long total = adminRepository.countActivities(statusFilter, safeKeyword);
+        List<SeckillActivityAdminVO> items = new ArrayList<>();
+        if (total > 0) {
+            int offset = (safePage - 1) * safeSize;
+            for (Long activityId : adminRepository.findActivityIds(statusFilter, safeKeyword, offset, safeSize)) {
+                items.add(buildActivityVO(activityId, false));
+            }
+        }
+        return PageResult.of(items, total, safePage, safeSize);
+    }
+
+    private Integer parseStatusFilter(String status) {
+        if (status == null || status.isBlank() || "all".equalsIgnoreCase(status.trim())
+                || "全部".equals(status.trim())) {
+            return null;
+        }
+        return switch (status.trim()) {
+            case "0" -> 0;
+            case "1" -> 1;
+            case "2" -> 2;
+            default -> throw new BizException(ErrorCode.COMMON_ERROR, "活动状态筛选仅支持 0/1/2/all");
+        };
+    }
+
+    private SeckillActivityAdminVO buildActivityVO(long activityId, boolean includePoolStock) {
         SeckillAdminRepository.ActivityAdminRow activity = adminRepository.findActivity(activityId);
         if (activity == null) {
             throw new BizException(ErrorCode.COMMON_ERROR, "秒杀活动不存在");
@@ -354,10 +395,15 @@ public class SeckillAdminServiceImpl implements SeckillAdminService {
                 : adminRepository.findActivityProducts(activityId)) {
             SeckillActivityProductAdminVO item = new SeckillActivityProductAdminVO();
             item.setProductId(row.productId());
+            item.setProductName(row.productName());
+            item.setProductSpec(row.productSpec());
+            item.setProductStock(row.productStock());
             item.setSeckillPrice(row.seckillPrice());
             item.setCarveStock(row.carveStock());
             item.setPerUserLimit(row.perUserLimit());
-            item.setRedisPoolStock(readPoolStockBestEffort(activityId, row.productId()));
+            if (includePoolStock) {
+                item.setRedisPoolStock(readPoolStockBestEffort(activityId, row.productId()));
+            }
             products.add(item);
         }
         vo.setProducts(products);

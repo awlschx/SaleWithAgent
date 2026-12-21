@@ -2,6 +2,7 @@ package com.chx.saleswithagent.Service;
 
 import com.chx.saleswithagent.DTO.SeckillActivityCreateDTO;
 import com.chx.saleswithagent.DTO.SeckillStockAdjustDTO;
+import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.VO.SeckillActivityAdminVO;
 
 /**
@@ -25,6 +26,9 @@ public interface SeckillAdminService {
                                        Long operatorId);
 
     SeckillActivityAdminVO getActivity(long activityId);
+
+    /** 管理端活动列表：状态/名称筛选，分页；列表不读取 Redis 活动池库存，详情按需读取 */
+    PageResult<SeckillActivityAdminVO> listActivities(int page, int size, String status, String keyword);
 
     /** 生命周期任务：到开始时间且仍为未开始的活动，DB 置 1 并同步 Redis state.status=1 */
     boolean activateDueActivity(long activityId);

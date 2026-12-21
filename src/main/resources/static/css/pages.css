@@ -1036,3 +1036,21 @@
   .sk-buy { width: 100%; }
   .sk-act-state { justify-items: start; }
 }
+/* 首页「限时秒杀」购买入口 */
+.sk-entry { margin-left: auto; min-height: 32px; padding: 0 14px; border: 1px solid var(--pr); border-radius: 999px; background: var(--card); color: var(--pr); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.sk-entry:hover { background: var(--pr2); }
+.flash .fi .sk-line { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 6px; font-size: 11px; line-height: 1.4; }
+.flash .fi .sk-line .sp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flash .fi .sk-state { flex-shrink: 0; font-size: 11px; }
+.flash .fi .sk-state.sk-ACTIVE { color: #388663; }
+.flash .fi .sk-state.sk-NOT_STARTED { color: var(--pr); }
+.flash .fi .sk-state.sk-FROZEN { color: #c23b25; }
+.flash .fi .sk-state.sk-ENDED { color: var(--mu); }
+.flash .fi .sk-buy { width: 100%; margin-top: 8px; min-height: 32px; padding: 0 8px; font-size: 12px; }
+.sk-product.sk-focus { border-radius: 10px; outline: 2px solid var(--pr); outline-offset: 2px; }
+@media (max-width: 640px) {
+  .sk-entry { margin-left: 0; }
+}
+/* 主站登录页：用户 / 管理员登录切换 */
+.role-tabs { margin-bottom: 8px; }
+.role-tabs + .tabs { margin-top: 0; }

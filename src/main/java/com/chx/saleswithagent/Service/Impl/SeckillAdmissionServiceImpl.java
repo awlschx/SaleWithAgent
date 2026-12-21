@@ -111,13 +111,16 @@ public class SeckillAdmissionServiceImpl implements SeckillAdmissionService {
     private SeckillSubmitVO existingSuccess(String orderNo) {
         SeckillSubmitVO vo = new SeckillSubmitVO();
         vo.setState(SeckillSubmitVO.STATE_SUCCESS);
-        vo.setMessage("已有成功订单");
+        // 这是幂等命中用户已有成功订单，不是本次新抢到；前端不得再提示“抢购成功”
+        vo.setExistingOrder(true);
+        vo.setMessage("您已抢购过该商品，已有成功订单，请勿重复抢购");
         vo.setOrderNo(orderNo);
         if (orderNo != null) {
             OrdersEntity order = ordersRepository.getOrderById(orderNo);
             if (order != null) {
                 vo.setPayExpireAt(order.getPayExpireAt());
                 vo.setQualificationId(order.getSeckillQualificationId());
+                vo.setOrderStatus(order.getStatus());
             }
         }
         return vo;

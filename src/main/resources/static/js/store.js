@@ -3,6 +3,8 @@ const readSessionToken = () => { try { return sessionStorage.getItem('sg_token')
 const Store = Vue.reactive({
   cart: [], cartCount: 0, cartSelectedAmount: 0,
   favs: [], orders: [], addrs: [], coupons: [], couponPool: [], flash: [], banners: [],
+  /* 首页点击具体秒杀商品的「立即抢购」后，由提交页定位并高亮该活动商品 */
+  seckillFocus: null,
   user: null, token: readSessionToken(), authReady: false,
   catalogTotal: 0, catalogPage: 1, catalogSize: 8, catalogView: [], catalogHasMore: false,
   catalogLoading: false, catalogError: '',
@@ -299,6 +301,19 @@ const Auth = {
     const data = await API.login(phone, password);
     this.apply(data, phone);
     await this.reload();
+    return data;
+  },
+  /* 管理员独立登录：与用户 sg_token 分开存储，避免用户/管理员 token 混用 */
+  async adminLogin(username, password) {
+    const data = await API.adminLogin(username, password);
+    const token = data && data.token;
+    if (!token) throw new Error('管理员登录响应缺少 token');
+    try {
+      sessionStorage.setItem('sg_admin_jwt', token);
+      sessionStorage.setItem('sg_admin_info', JSON.stringify({
+        id: data.id, username: data.username, nickname: data.nickname, role: data.role,
+      }));
+    } catch (e) {}
     return data;
   },
   async register(phone, password, nickname) {

@@ -52,6 +52,11 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
         }
         authorization = authorization.substring("Bearer ".length()).trim();
         Claims claims = jwtTokenService.parseClaims(authorization);
+        // 管理员 token 不能进入用户接口；管理员入口由 AdminAuthenticationInterceptor 单独处理
+        if (jwtTokenService.isAdminToken(claims)) {
+            writeErrorResponse(response, "请使用用户账号登录");
+            return false;
+        }
         String jti = claims.getId();
         if(jwtTokenService.isBlacklist(jti)){
             writeErrorResponse(response,"登录已失效");

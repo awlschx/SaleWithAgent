@@ -7,6 +7,8 @@ import com.chx.saleswithagent.Constant.AfterSaleType;
 import com.chx.saleswithagent.Constant.ErrorCode;
 import com.chx.saleswithagent.DTO.AfterSaleApplyDTO;
 import com.chx.saleswithagent.DTO.AfterSaleItemDTO;
+import com.chx.saleswithagent.DTO.AfterSalePrecheckDTO;
+import com.chx.saleswithagent.DTO.AfterSalePrecheckItemDTO;
 import com.chx.saleswithagent.DTO.AfterSaleReturnShipmentDTO;
 import com.chx.saleswithagent.DTO.AfterSaleReviewDTO;
 import com.chx.saleswithagent.Entity.AfterSaleItemEntity;
@@ -20,6 +22,8 @@ import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Service.AfterSaleService;
 import com.chx.saleswithagent.Service.SeckillRefundService;
 import com.chx.saleswithagent.VO.AfterSaleItemVO;
+import com.chx.saleswithagent.VO.AfterSalePrecheckItemVO;
+import com.chx.saleswithagent.VO.AfterSalePrecheckVO;
 import com.chx.saleswithagent.VO.AfterSaleTicketVO;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -71,7 +75,7 @@ public class AfterSaleServiceImpl implements AfterSaleService {
     @Resource
     private ObjectMapper objectMapper;
 
-    @Value("${app.after-sale.policy-version:2026-12-21.1}")
+    @Value("${app.after-sale.policy-version:2026-12-21.2}")
     private String policyVersion;
 
     @Override
@@ -141,100 +145,16 @@ public class AfterSaleServiceImpl implements AfterSaleService {
             throw new BizException(ErrorCode.AFTER_SALE_DUPLICATED);
         }
 
-        Map<Long, OrdersItemsEntity> orderItems = new LinkedHashMap<>();
-        for (OrdersItemsEntity item : ordersRepository.getOrdersItems(List.of(order.getId()))
-                .getOrDefault(order.getId(), List.of())) {
-            if (item.getOrderItemId() != null) {
-                orderItems.put(item.getOrderItemId(), item);
+        // 商品行/数量/金额与 precheck 共用同一评估逻辑，避免预检和提交口径漂移
+        ItemEvaluation itemEvaluation = evaluateItems(order, dto.getItems());
+        if (!itemEvaluation.passed) {
+            if (itemEvaluation.errorMessage != null) {
+                throw new BizException(itemEvaluation.errorCode, itemEvaluation.errorMessage);
             }
+            throw new BizException(itemEvaluation.errorCode);
         }
-        if (orderItems.isEmpty()) {
-            throw new BizException(ErrorCode.AFTER_SALE_ITEM_INVALID, "订单商品明细为空，无法申请售后");
-        }
-
-        Map<Long, Integer> requested = new LinkedHashMap<>();
-        for (AfterSaleItemDTO item : dto.getItems()) {
-            if (item == null || item.getOrderItemId() == null
-                    || item.getQuantity() == null || item.getQuantity() <= 0) {
-                throw new BizException(ErrorCode.AFTER_SALE_ITEM_INVALID);
-            }
-            if (!orderItems.containsKey(item.getOrderItemId())) {
-                throw new BizException(ErrorCode.AFTER_SALE_ITEM_INVALID);
-            }
-            if (requested.put(item.getOrderItemId(), item.getQuantity()) != null) {
-                throw new BizException(ErrorCode.AFTER_SALE_ITEM_INVALID, "售后商品不能重复");
-            }
-        }
-
-        // 秒杀已签收订单也只支持整单仅退款；普通订单已完成允许部分/退货退款
-        boolean fullOrder = seckill || !done;
-        if (fullOrder) {
-            if (requested.size() != orderItems.size()) {
-                throw new BizException(ErrorCode.AFTER_SALE_ITEM_INVALID, "未发货/待收货订单仅支持整单申请仅退款");
-            }
-            for (OrdersItemsEntity oi : orderItems.values()) {
-                Integer q = requested.get(oi.getOrderItemId());
-                if (q == null || !q.equals(oi.getQuantity())) {
-                    throw new BizException(ErrorCode.AFTER_SALE_ITEM_INVALID, "未发货/待收货订单仅支持整单申请仅退款");
-                }
-            }
-        } else {
-            Map<Long, Integer> used = afterSaleRepository.getUsedQuantitiesByOrderItem(orderNo);
-            for (Map.Entry<Long, Integer> entry : requested.entrySet()) {
-                OrdersItemsEntity oi = orderItems.get(entry.getKey());
-                int usedQty = used.getOrDefault(entry.getKey(), 0);
-                if (usedQty + entry.getValue() > oi.getQuantity()) {
-                    throw new BizException(ErrorCode.AFTER_SALE_ITEM_INVALID, "售后数量超过可申请数量");
-                }
-            }
-        }
-
-        List<OrdersItemsEntity> allLines = new ArrayList<>(orderItems.values());
-        List<BigDecimal> weights = allLines.stream().map(this::lineGross).toList();
-        Map<Long, BigDecimal> lineRefund = new LinkedHashMap<>();
-        BigDecimal applyAmount;
-        if (fullOrder) {
-            BigDecimal payAmount = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
-            List<BigDecimal> shares = allocate(payAmount, weights);
-            for (int i = 0; i < allLines.size(); i++) {
-                lineRefund.put(allLines.get(i).getOrderItemId(), shares.get(i));
-            }
-            applyAmount = payAmount.setScale(2, RoundingMode.HALF_DOWN);
-        } else {
-            BigDecimal discount = order.getDiscount() == null ? BigDecimal.ZERO : order.getDiscount();
-            List<BigDecimal> discountShares = allocate(discount, weights);
-            BigDecimal sum = BigDecimal.ZERO;
-            for (int i = 0; i < allLines.size(); i++) {
-                OrdersItemsEntity oi = allLines.get(i);
-                Integer q = requested.get(oi.getOrderItemId());
-                if (q == null) {
-                    continue;
-                }
-                BigDecimal net = lineGross(oi).subtract(discountShares.get(i));
-                if (net.signum() < 0) {
-                    net = BigDecimal.ZERO;
-                }
-                BigDecimal refund = net.multiply(BigDecimal.valueOf(q))
-                        .divide(BigDecimal.valueOf(oi.getQuantity()), 2, RoundingMode.HALF_DOWN);
-                lineRefund.put(oi.getOrderItemId(), refund);
-                sum = sum.add(refund);
-            }
-            applyAmount = sum.setScale(2, RoundingMode.HALF_DOWN);
-        }
-
-        List<AfterSaleItemEntity> itemEntities = new ArrayList<>();
-        for (Map.Entry<Long, Integer> entry : requested.entrySet()) {
-            OrdersItemsEntity oi = orderItems.get(entry.getKey());
-            AfterSaleItemEntity item = new AfterSaleItemEntity();
-            item.setOrderItemId(oi.getOrderItemId());
-            item.setProductId(oi.getProductId());
-            item.setProductName(oi.getProductName());
-            item.setSpec(oi.getSpec());
-            item.setPrice(oi.getPrice());
-            item.setQuantity(entry.getValue());
-            item.setRefundAmount(lineRefund.getOrDefault(entry.getKey(), BigDecimal.ZERO));
-            itemEntities.add(item);
-        }
+        BigDecimal applyAmount = itemEvaluation.applyAmount;
+        List<AfterSaleItemEntity> itemEntities = itemEvaluation.itemEntities;
 
         AfterSaleTicketEntity ticket = new AfterSaleTicketEntity();
         ticket.setUserId(userId);
@@ -271,6 +191,185 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         writeLog(ticketId, "CREATE", null, AfterSaleStatus.PENDING_REVIEW.name(),
                 "USER", String.valueOf(userId), null);
         return toVO(reload(ticket.getTicketNo()));
+    }
+
+    /**
+     * 只读预检支撑（供 Python Agent）：不写库、不锁单，返回订单事实 + 商品行/数量/金额试算。
+     * 商品行校验与 apply 共用 evaluateItems，避免“预检说可退、提交被拒”的口径漂移。
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public AfterSalePrecheckVO precheck(Long userId, AfterSalePrecheckDTO dto) {
+        if (dto == null) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "售后预检参数不能为空");
+        }
+        String orderNo = trimToNull(dto.getOrderNo());
+        if (orderNo == null) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "缺少订单号");
+        }
+        AfterSaleType type = AfterSaleType.parse(dto.getAfterSaleType());
+        if (type == null) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "售后类型不合法");
+        }
+        OrdersEntity order = ordersRepository.getOrderById(orderNo);
+        if (order == null || !Long.valueOf(userId).equals(order.getUserId())) {
+            throw new BizException(ErrorCode.ORDER_NOT_FOUND, "订单不存在或无权查看");
+        }
+
+        boolean seckill = Integer.valueOf(OrdersRepository.ORDER_TYPE_SECKILL).equals(order.getOrderType());
+        boolean fullOrderRequired = seckill || !OrdersRepository.STATUS_DONE.equals(order.getStatus());
+
+        Map<Long, OrdersItemsEntity> orderItems = new LinkedHashMap<>();
+        for (OrdersItemsEntity item : ordersRepository.getOrdersItems(List.of(order.getId()))
+                .getOrDefault(order.getId(), List.of())) {
+            if (item.getOrderItemId() != null) {
+                orderItems.put(item.getOrderItemId(), item);
+            }
+        }
+
+        boolean requestedByCaller = dto.getItems() != null && !dto.getItems().isEmpty();
+        boolean autoFullOrder = !requestedByCaller && fullOrderRequired;
+        ErrorCode resolveError = null;
+        String resolveMessage = null;
+        Map<Long, Integer> resolvedForView = new LinkedHashMap<>();
+        List<AfterSaleItemDTO> effectiveItems = null;
+        if (requestedByCaller) {
+            List<AfterSaleItemDTO> resolved = new ArrayList<>();
+            for (AfterSalePrecheckItemDTO in : dto.getItems()) {
+                if (in == null || in.getQuantity() == null || in.getQuantity() <= 0) {
+                    resolveError = ErrorCode.AFTER_SALE_ITEM_INVALID;
+                    break;
+                }
+                Long orderItemId = in.getOrderItemId();
+                if (orderItemId == null && in.getProductId() != null) {
+                    List<OrdersItemsEntity> candidates = new ArrayList<>();
+                    for (OrdersItemsEntity oi : orderItems.values()) {
+                        if (!in.getProductId().equals(oi.getProductId())) {
+                            continue;
+                        }
+                        if (in.getSpec() != null && !in.getSpec().isBlank()) {
+                            String wantSpec = in.getSpec().trim();
+                            String actualSpec = oi.getSpec() == null ? "" : oi.getSpec().trim();
+                            if (!wantSpec.equals(actualSpec)) {
+                                continue;
+                            }
+                        }
+                        candidates.add(oi);
+                    }
+                    if (candidates.size() == 1) {
+                        orderItemId = candidates.get(0).getOrderItemId();
+                    } else if (candidates.size() > 1) {
+                        resolveError = ErrorCode.AFTER_SALE_ITEM_INVALID;
+                        resolveMessage = "订单中存在多个同商品规格，请指定订单商品行";
+                        break;
+                    }
+                }
+                if (orderItemId == null) {
+                    resolveError = ErrorCode.AFTER_SALE_ITEM_INVALID;
+                    break;
+                }
+                AfterSaleItemDTO item = new AfterSaleItemDTO();
+                item.setOrderItemId(orderItemId);
+                item.setQuantity(in.getQuantity());
+                resolved.add(item);
+                resolvedForView.putIfAbsent(orderItemId, in.getQuantity());
+            }
+            effectiveItems = resolved;
+        } else if (autoFullOrder) {
+            effectiveItems = new ArrayList<>();
+            for (OrdersItemsEntity oi : orderItems.values()) {
+                AfterSaleItemDTO item = new AfterSaleItemDTO();
+                item.setOrderItemId(oi.getOrderItemId());
+                item.setQuantity(oi.getQuantity());
+                effectiveItems.add(item);
+                resolvedForView.put(oi.getOrderItemId(), oi.getQuantity());
+            }
+        }
+
+        ItemEvaluation evaluation = null;
+        if (resolveError == null && effectiveItems != null) {
+            evaluation = evaluateItems(order, effectiveItems);
+        }
+        Boolean itemsValid = null;
+        Integer itemErrorCode = null;
+        String itemErrorMessage = null;
+        BigDecimal applyAmount = null;
+        if (resolveError != null) {
+            itemsValid = false;
+            itemErrorCode = resolveError.getCode();
+            itemErrorMessage = resolveMessage != null ? resolveMessage : resolveError.getMessage();
+        } else if (evaluation != null) {
+            itemsValid = evaluation.passed;
+            if (evaluation.passed) {
+                applyAmount = evaluation.applyAmount;
+            } else {
+                itemErrorCode = evaluation.errorCode.getCode();
+                itemErrorMessage = evaluation.errorMessage != null
+                        ? evaluation.errorMessage : evaluation.errorCode.getMessage();
+            }
+        }
+
+        Map<Long, Integer> used = evaluation != null
+                ? evaluation.usedQuantities
+                : afterSaleRepository.getUsedQuantitiesByOrderItem(orderNo);
+        Map<Long, Integer> requestedForView = evaluation != null
+                ? evaluation.requested : resolvedForView;
+
+        List<AfterSalePrecheckItemVO> itemVOs = new ArrayList<>();
+        for (OrdersItemsEntity oi : orderItems.values()) {
+            AfterSalePrecheckItemVO iv = new AfterSalePrecheckItemVO();
+            iv.setOrderItemId(oi.getOrderItemId());
+            iv.setProductId(oi.getProductId());
+            iv.setProductName(oi.getProductName());
+            iv.setSpec(oi.getSpec());
+            iv.setPrice(oi.getPrice());
+            iv.setPurchasedQuantity(oi.getQuantity());
+            int usedQty = used.getOrDefault(oi.getOrderItemId(), 0);
+            iv.setUsedQuantity(usedQty);
+            iv.setAvailableQuantity(Math.max(0, oi.getQuantity() - usedQty));
+            iv.setRequestedQuantity(requestedForView.get(oi.getOrderItemId()));
+            BigDecimal lineRefund = evaluation != null && evaluation.passed
+                    ? evaluation.lineRefund.get(oi.getOrderItemId()) : null;
+            iv.setRefundAmount(lineRefund);
+            itemVOs.add(iv);
+        }
+
+        BigDecimal maxRefundAmount = null;
+        if (autoFullOrder && evaluation != null && evaluation.passed) {
+            maxRefundAmount = evaluation.applyAmount;
+        } else if (!requestedByCaller && !fullOrderRequired && !orderItems.isEmpty()) {
+            Map<Long, Integer> maxRequested = new LinkedHashMap<>();
+            for (OrdersItemsEntity oi : orderItems.values()) {
+                int usedQty = used.getOrDefault(oi.getOrderItemId(), 0);
+                int available = Math.max(0, oi.getQuantity() - usedQty);
+                if (available > 0) {
+                    maxRequested.put(oi.getOrderItemId(), available);
+                }
+            }
+            if (!maxRequested.isEmpty()) {
+                maxRefundAmount = calculateItems(order, orderItems, maxRequested, false).applyAmount;
+            }
+        }
+
+        AfterSalePrecheckVO vo = new AfterSalePrecheckVO();
+        vo.setOrderNo(order.getOrderNo());
+        vo.setStatus(order.getStatus());
+        vo.setOrderType(order.getOrderType());
+        vo.setReceiveTime(order.getReceiveTime());
+        vo.setPaidAt(order.getPaidAt());
+        vo.setAfterSaleActive(afterSaleRepository.countActiveByOrderNo(orderNo) > 0);
+        vo.setAfterSaleType(type.name());
+        vo.setPolicyVersion(policyVersion);
+        vo.setFullOrderRequired(fullOrderRequired);
+        vo.setItemsProvided(requestedByCaller);
+        vo.setFullOrderAutoSelected(autoFullOrder);
+        vo.setItemsValid(itemsValid);
+        vo.setItemErrorCode(itemErrorCode);
+        vo.setItemErrorMessage(itemErrorMessage);
+        vo.setApplyAmount(applyAmount);
+        vo.setMaxRefundAmount(maxRefundAmount);
+        vo.setItems(itemVOs);
+        return vo;
     }
 
     @Override
@@ -572,6 +671,147 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         entity.setRemark(remark);
         entity.setTraceId(MDC.get(TraceContext.MDC_KEY));
         afterSaleRepository.insertLog(entity);
+    }
+
+    private static final class ItemEvaluation {
+        boolean passed;
+        ErrorCode errorCode;
+        String errorMessage;
+        Map<Long, Integer> requested = new LinkedHashMap<>();
+        Map<Long, Integer> usedQuantities = new LinkedHashMap<>();
+        Map<Long, BigDecimal> lineRefund = new LinkedHashMap<>();
+        List<AfterSaleItemEntity> itemEntities = new ArrayList<>();
+        BigDecimal applyAmount;
+    }
+
+    private ItemEvaluation failItem(ItemEvaluation evaluation, ErrorCode errorCode, String message) {
+        evaluation.passed = false;
+        evaluation.errorCode = errorCode;
+        evaluation.errorMessage = message;
+        return evaluation;
+    }
+
+    /**
+     * apply 与 precheck 共用的商品行校验 + 金额试算：不写库、不加锁。
+     * 规则与历史 apply 完全一致：待发货/待收货/秒杀订单必须整单；已完成普通订单按累计已占用数量校验。
+     */
+    private ItemEvaluation evaluateItems(OrdersEntity order, List<AfterSaleItemDTO> items) {
+        ItemEvaluation evaluation = new ItemEvaluation();
+        Map<Long, OrdersItemsEntity> orderItems = new LinkedHashMap<>();
+        for (OrdersItemsEntity item : ordersRepository.getOrdersItems(List.of(order.getId()))
+                .getOrDefault(order.getId(), List.of())) {
+            if (item.getOrderItemId() != null) {
+                orderItems.put(item.getOrderItemId(), item);
+            }
+        }
+        evaluation.usedQuantities = new LinkedHashMap<>(
+                afterSaleRepository.getUsedQuantitiesByOrderItem(order.getOrderNo()));
+        if (orderItems.isEmpty()) {
+            return failItem(evaluation, ErrorCode.AFTER_SALE_ITEM_INVALID, "订单商品明细为空，无法申请售后");
+        }
+        if (items == null || items.isEmpty()) {
+            return failItem(evaluation, ErrorCode.AFTER_SALE_ITEM_INVALID, "请选择售后商品");
+        }
+        for (AfterSaleItemDTO item : items) {
+            if (item == null || item.getOrderItemId() == null
+                    || item.getQuantity() == null || item.getQuantity() <= 0) {
+                return failItem(evaluation, ErrorCode.AFTER_SALE_ITEM_INVALID, null);
+            }
+            if (!orderItems.containsKey(item.getOrderItemId())) {
+                return failItem(evaluation, ErrorCode.AFTER_SALE_ITEM_INVALID, null);
+            }
+            if (evaluation.requested.put(item.getOrderItemId(), item.getQuantity()) != null) {
+                return failItem(evaluation, ErrorCode.AFTER_SALE_ITEM_INVALID, "售后商品不能重复");
+            }
+        }
+
+        // 秒杀已签收订单也只支持整单仅退款；普通订单已完成允许部分/退货退款
+        boolean seckill = Integer.valueOf(OrdersRepository.ORDER_TYPE_SECKILL).equals(order.getOrderType());
+        boolean fullOrder = seckill || !OrdersRepository.STATUS_DONE.equals(order.getStatus());
+        if (fullOrder) {
+            if (evaluation.requested.size() != orderItems.size()) {
+                return failItem(evaluation, ErrorCode.AFTER_SALE_ITEM_INVALID,
+                        "未发货/待收货订单仅支持整单申请仅退款");
+            }
+            for (OrdersItemsEntity oi : orderItems.values()) {
+                Integer q = evaluation.requested.get(oi.getOrderItemId());
+                if (q == null || !q.equals(oi.getQuantity())) {
+                    return failItem(evaluation, ErrorCode.AFTER_SALE_ITEM_INVALID,
+                            "未发货/待收货订单仅支持整单申请仅退款");
+                }
+            }
+        } else {
+            for (Map.Entry<Long, Integer> entry : evaluation.requested.entrySet()) {
+                OrdersItemsEntity oi = orderItems.get(entry.getKey());
+                int usedQty = evaluation.usedQuantities.getOrDefault(entry.getKey(), 0);
+                if (usedQty + entry.getValue() > oi.getQuantity()) {
+                    return failItem(evaluation, ErrorCode.AFTER_SALE_ITEM_INVALID, "售后数量超过可申请数量");
+                }
+            }
+        }
+        ItemEvaluation priced = calculateItems(order, orderItems, evaluation.requested, fullOrder);
+        evaluation.lineRefund = priced.lineRefund;
+        evaluation.applyAmount = priced.applyAmount;
+        evaluation.itemEntities = priced.itemEntities;
+        evaluation.passed = true;
+        return evaluation;
+    }
+
+    /**
+     * 按已校验的 requested 选择计算各行退款金额与合计（fullOrder=true 时将 payAmount 按行权重分摊）。
+     */
+    private ItemEvaluation calculateItems(OrdersEntity order, Map<Long, OrdersItemsEntity> orderItems,
+                                          Map<Long, Integer> requested, boolean fullOrder) {
+        ItemEvaluation result = new ItemEvaluation();
+        result.requested = requested;
+        List<OrdersItemsEntity> allLines = new ArrayList<>(orderItems.values());
+        List<BigDecimal> weights = allLines.stream().map(this::lineGross).toList();
+        if (fullOrder) {
+            BigDecimal payAmount = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
+            List<BigDecimal> shares = allocate(payAmount, weights);
+            for (int i = 0; i < allLines.size(); i++) {
+                result.lineRefund.put(allLines.get(i).getOrderItemId(), shares.get(i));
+            }
+            result.applyAmount = payAmount.setScale(2, RoundingMode.HALF_DOWN);
+        } else {
+            BigDecimal discount = order.getDiscount() == null ? BigDecimal.ZERO : order.getDiscount();
+            List<BigDecimal> discountShares = allocate(discount, weights);
+            BigDecimal sum = BigDecimal.ZERO;
+            for (int i = 0; i < allLines.size(); i++) {
+                OrdersItemsEntity oi = allLines.get(i);
+                Integer q = requested.get(oi.getOrderItemId());
+                if (q == null) {
+                    continue;
+                }
+                BigDecimal net = lineGross(oi).subtract(discountShares.get(i));
+                if (net.signum() < 0) {
+                    net = BigDecimal.ZERO;
+                }
+                BigDecimal refund = net.multiply(BigDecimal.valueOf(q))
+                        .divide(BigDecimal.valueOf(oi.getQuantity()), 2, RoundingMode.HALF_DOWN);
+                result.lineRefund.put(oi.getOrderItemId(), refund);
+                sum = sum.add(refund);
+            }
+            result.applyAmount = sum.setScale(2, RoundingMode.HALF_DOWN);
+        }
+        List<AfterSaleItemEntity> itemEntities = new ArrayList<>();
+        for (Map.Entry<Long, Integer> entry : requested.entrySet()) {
+            OrdersItemsEntity oi = orderItems.get(entry.getKey());
+            if (oi == null) {
+                continue;
+            }
+            AfterSaleItemEntity item = new AfterSaleItemEntity();
+            item.setOrderItemId(oi.getOrderItemId());
+            item.setProductId(oi.getProductId());
+            item.setProductName(oi.getProductName());
+            item.setSpec(oi.getSpec());
+            item.setPrice(oi.getPrice());
+            item.setQuantity(entry.getValue());
+            item.setRefundAmount(result.lineRefund.getOrDefault(entry.getKey(), BigDecimal.ZERO));
+            itemEntities.add(item);
+        }
+        result.itemEntities = itemEntities;
+        return result;
     }
 
     private BigDecimal lineGross(OrdersItemsEntity item) {

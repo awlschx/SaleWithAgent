@@ -21,8 +21,10 @@ import java.util.concurrent.TimeUnit;
 @Data
 @Slf4j
 public class JwtTokenService {
-    /*注入token生成逻辑和有效时间*/
-    /*构造方法注入*/
+    /** token 类型声明：用户和管理员共用 JWT 密钥，但用 typ 隔离，避免 userId 与 adminId 语义串用 */
+    public static final String CLAIM_TYPE = "typ";
+    public static final String TOKEN_TYPE_USER = "USER";
+    public static final String TOKEN_TYPE_ADMIN = "ADMIN";
 
     private final SecretKey secret;
     private final long ttl;
@@ -42,11 +44,38 @@ public class JwtTokenService {
         return Jwts.builder()//入口
                 .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(userId))//token的主体
+                .claim(CLAIM_TYPE, TOKEN_TYPE_USER)
                 .issuedAt(new Date())//签发token的时间
                 .expiration(new Date(System.currentTimeMillis()+this.ttl))//有效时间
                 .signWith(secret)//校验用的密钥
                 .compact();
 
+    }
+
+    /** 管理员 token：subject 是 admin_user.id，与普通用户 users.id 隔离 */
+    public String generateAdminToken(Long adminId, String roleCode) {
+        return Jwts.builder()
+                .id(UUID.randomUUID().toString())
+                .subject(String.valueOf(adminId))
+                .claim(CLAIM_TYPE, TOKEN_TYPE_ADMIN)
+                .claim("role", roleCode == null ? "SUPER_ADMIN" : roleCode)
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + this.ttl))
+                .signWith(secret)
+                .compact();
+    }
+
+    /** 兼容升级前无 typ 的旧用户 token；管理员 token 必须是显式 typ=ADMIN */
+    public boolean isAdminToken(Claims claims) {
+        return claims != null && TOKEN_TYPE_ADMIN.equals(claims.get(CLAIM_TYPE));
+    }
+
+    public boolean isUserToken(Claims claims) {
+        if (claims == null) {
+            return false;
+        }
+        Object type = claims.get(CLAIM_TYPE);
+        return type == null || TOKEN_TYPE_USER.equals(type);
     }
 
     /*

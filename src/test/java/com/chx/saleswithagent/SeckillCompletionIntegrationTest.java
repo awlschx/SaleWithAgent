@@ -9,12 +9,16 @@ import com.chx.saleswithagent.DTO.AfterSaleItemDTO;
 import com.chx.saleswithagent.Repository.SeckillReconcileRepository;
 import com.chx.saleswithagent.Service.AfterSaleService;
 import com.chx.saleswithagent.Service.OrdersService;
+import com.chx.saleswithagent.Service.SeckillAdminService;
 import com.chx.saleswithagent.Service.SeckillMonitorService;
 import com.chx.saleswithagent.Service.SeckillPaymentService;
 import com.chx.saleswithagent.Service.SeckillRefundService;
 import com.chx.saleswithagent.Service.SeckillResultService;
 import com.chx.saleswithagent.VO.AfterSaleTicketVO;
 import com.chx.saleswithagent.VO.OrdersVO;
+import com.chx.saleswithagent.Result.PageResult;
+import com.chx.saleswithagent.VO.SeckillActivityAdminVO;
+import com.chx.saleswithagent.VO.SeckillActivityProductAdminVO;
 import com.chx.saleswithagent.VO.SeckillMonitorOverviewVO;
 import com.chx.saleswithagent.VO.SeckillPaymentCallbackVO;
 import com.chx.saleswithagent.VO.SeckillSubmitVO;
@@ -68,6 +72,8 @@ class SeckillCompletionIntegrationTest {
     private SeckillReconcileRepository seckillReconcileRepository;
     @Resource
     private SeckillMonitorService seckillMonitorService;
+    @Resource
+    private SeckillAdminService seckillAdminService;
 
     private record Fixture(long activityId, long productId, long orderId, long orderItemId,
                            String orderNo, String qualificationId) {
@@ -317,6 +323,32 @@ class SeckillCompletionIntegrationTest {
         assertNotNull(overview.getAlerts());
         assertTrue(overview.getActiveActivities() >= -1);
         assertTrue(overview.getPendingPaymentOrders() >= -1);
+    }
+
+    @Test
+    void adminActivityListReturnsPagedProductsWithoutTouchingRedis() {
+        Fixture fixture = createPaidFixture();
+        PageResult<SeckillActivityAdminVO> page = seckillAdminService.listActivities(
+                1, 10, "1", "秒杀售后测试活动");
+        assertTrue(page.getTotal() >= 1);
+        assertEquals(1, page.getPage());
+        assertEquals(10, page.getSize());
+        SeckillActivityAdminVO activity = page.getItems().stream()
+                .filter(a -> a.getId() == fixture.activityId())
+                .findFirst().orElseThrow();
+        assertEquals(1, activity.getStatus());
+        assertEquals(1, activity.getProducts().size());
+        SeckillActivityProductAdminVO product = activity.getProducts().get(0);
+        assertEquals(fixture.productId(), product.getProductId());
+        assertEquals("默认", product.getProductSpec());
+        assertEquals(10, product.getProductStock());
+        assertNotNull(product.getProductName());
+        // 列表不读取 Redis，避免 Redis 故障拖慢管理列表；详情页才读取活动池库存
+        org.junit.jupiter.api.Assertions.assertNull(product.getRedisPoolStock());
+
+        BizException invalid = assertThrows(BizException.class,
+                () -> seckillAdminService.listActivities(1, 10, "invalid", null));
+        assertEquals(ErrorCode.COMMON_ERROR, invalid.getErrorCode());
     }
 
     @Test

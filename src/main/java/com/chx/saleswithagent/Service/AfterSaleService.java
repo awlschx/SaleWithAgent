@@ -1,9 +1,11 @@
 package com.chx.saleswithagent.Service;
 
 import com.chx.saleswithagent.DTO.AfterSaleApplyDTO;
+import com.chx.saleswithagent.DTO.AfterSalePrecheckDTO;
 import com.chx.saleswithagent.DTO.AfterSaleReturnShipmentDTO;
 import com.chx.saleswithagent.DTO.AfterSaleReviewDTO;
 import com.chx.saleswithagent.Result.PageResult;
+import com.chx.saleswithagent.VO.AfterSalePrecheckVO;
 import com.chx.saleswithagent.VO.AfterSaleTicketVO;
 
 /**
@@ -12,6 +14,11 @@ import com.chx.saleswithagent.VO.AfterSaleTicketVO;
 public interface AfterSaleService {
 
     AfterSaleTicketVO apply(AfterSaleApplyDTO dto, Long userId, String idempotencyKey);
+
+    /**
+     * 只读预检支撑：返回订单事实 + 商品行可退数量/本次数量校验/预检金额；不创建/修改任何数据。
+     */
+    AfterSalePrecheckVO precheck(Long userId, AfterSalePrecheckDTO dto);
 
     PageResult<AfterSaleTicketVO> listMine(Long userId, String status, String orderNo, Integer page, Integer size);
 

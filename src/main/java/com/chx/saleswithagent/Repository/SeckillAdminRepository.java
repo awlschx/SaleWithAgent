@@ -10,6 +10,7 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -45,7 +46,10 @@ public class SeckillAdminRepository {
     public record ActivityProductAdminRow(long productId,
                                           BigDecimal seckillPrice,
                                           int carveStock,
-                                          int perUserLimit) {
+                                          int perUserLimit,
+                                          String productName,
+                                          String productSpec,
+                                          Integer productStock) {
     }
 
     public record ProductStockRow(long id, String name, int stock) {
@@ -123,13 +127,12 @@ public class SeckillAdminRepository {
 
     public List<ActivityProductAdminRow> findActivityProducts(long activityId) {
         return jdbc.query(
-                "SELECT product_id, seckill_price, carve_stock, per_user_limit " +
-                        "FROM seckill_activity_product WHERE activity_id = ? ORDER BY product_id",
-                (rs, i) -> new ActivityProductAdminRow(
-                        rs.getLong("product_id"),
-                        rs.getBigDecimal("seckill_price"),
-                        rs.getInt("carve_stock"),
-                        rs.getInt("per_user_limit")), activityId);
+                "SELECT ap.product_id, ap.seckill_price, ap.carve_stock, ap.per_user_limit, " +
+                        "p.name AS product_name, p.spec AS product_spec, p.stock AS product_stock " +
+                        "FROM seckill_activity_product ap " +
+                        "LEFT JOIN products p ON p.id = ap.product_id " +
+                        "WHERE ap.activity_id = ? ORDER BY ap.product_id",
+                (rs, i) -> mapActivityProduct(rs), activityId);
     }
 
     public ActivityProductAdminRow lockActivityProduct(long activityId, long productId) {
@@ -140,8 +143,50 @@ public class SeckillAdminRepository {
                         rs.getLong("product_id"),
                         rs.getBigDecimal("seckill_price"),
                         rs.getInt("carve_stock"),
-                        rs.getInt("per_user_limit")), activityId, productId);
+                        rs.getInt("per_user_limit"),
+                        null, null, null), activityId, productId);
         return list.isEmpty() ? null : list.get(0);
+    }
+
+    private ActivityProductAdminRow mapActivityProduct(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new ActivityProductAdminRow(
+                rs.getLong("product_id"),
+                rs.getBigDecimal("seckill_price"),
+                rs.getInt("carve_stock"),
+                rs.getInt("per_user_limit"),
+                rs.getString("product_name"),
+                rs.getString("product_spec"),
+                (Integer) rs.getObject("product_stock", Integer.class));
+    }
+
+    /** 管理端活动列表页：按状态/名称筛选，倒序分页。所有参数使用占位符，status/keyword 可空。 */
+    public long countActivities(Integer status, String keyword) {
+        List<Object> args = new ArrayList<>();
+        String where = buildActivityWhere(status, keyword, args);
+        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM seckill_activity" + where, Long.class, args.toArray());
+        return count == null ? 0 : count;
+    }
+
+    public List<Long> findActivityIds(Integer status, String keyword, int offset, int limit) {
+        List<Object> args = new ArrayList<>();
+        String where = buildActivityWhere(status, keyword, args);
+        args.add(Math.max(1, limit));
+        args.add(Math.max(0, offset));
+        return jdbc.query("SELECT id FROM seckill_activity" + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
+                (rs, i) -> rs.getLong(1), args.toArray());
+    }
+
+    private String buildActivityWhere(Integer status, String keyword, List<Object> args) {
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        if (status != null) {
+            where.append(" AND status = ?");
+            args.add(status);
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            where.append(" AND name LIKE ?");
+            args.add("%" + keyword.trim() + "%");
+        }
+        return where.toString();
     }
 
     public ProductStockRow lockProduct(long productId) {
