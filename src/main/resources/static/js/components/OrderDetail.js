@@ -15,6 +15,7 @@ Comps.OrderDetail = {
       return !!this.d && (this.d.st === '待支付' || (this.d.st === '待发货' && this.d.ot !== 1));
     },
     hasActiveAfterSale() {
+      if (this.d && this.d.afterSaleActive) return true;
       return this.afterSales.some(t => ['PENDING_REVIEW', 'APPROVED', 'RETURNING'].includes(t.status));
     },
     /* 前端只做展示层显隐；资格、7×24h 边界、类型矩阵仍以服务端判定为准 */
@@ -129,6 +130,7 @@ Comps.OrderDetail = {
         <div>
           <span class="otag" v-if="d.ot===1">秒杀订单</span>
           <h3 class="od-title" :class="'st-'+d.st">{{ d.st }}</h3>
+          <div class="od-as" v-if="d.afterSaleStatusText"><span class="as-tag" :class="'ast-'+d.afterSaleStatus">{{ d.afterSaleStatusText }}</span></div>
           <div class="sp">订单号 {{ d.no }} · 下单时间 {{ fmtTime(d.t) }}</div>
           <div class="paybox" v-if="d.st==='待支付' && d.exp" :class="{urgent:urgent,expired:expired}">
             <template v-if="!expired"><span>支付剩余</span><b>{{ fmtCountdown(d.exp - now) }}</b></template>

@@ -60,6 +60,7 @@ public class OrdersServiceImpl implements OrdersService {
             vo.setItems(items);
             result.add(vo);
         }
+        ordersRepository.fillAfterSaleSummaries(result);
 
         return result;
     }

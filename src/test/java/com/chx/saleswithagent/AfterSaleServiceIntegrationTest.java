@@ -10,6 +10,7 @@ import com.chx.saleswithagent.DTO.AfterSaleReturnShipmentDTO;
 import com.chx.saleswithagent.Service.AfterSaleService;
 import com.chx.saleswithagent.Service.OrdersService;
 import com.chx.saleswithagent.VO.AfterSaleTicketVO;
+import com.chx.saleswithagent.VO.OrdersVO;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -135,6 +136,15 @@ class AfterSaleServiceIntegrationTest {
         return jdbc.queryForObject("SELECT status FROM orders WHERE order_no = ?", String.class, orderNo);
     }
 
+    private void assertAfterSaleSummary(OrdersVO order, String status, String text,
+                                        String type, String ticketNo, boolean active) {
+        assertEquals(status, order.getAfterSaleStatus());
+        assertEquals(text, order.getAfterSaleStatusText());
+        assertEquals(type, order.getAfterSaleType());
+        assertEquals(ticketNo, order.getAfterSaleTicketNo());
+        assertEquals(active, order.getAfterSaleActive());
+    }
+
     @Test
     void pendingShipRefundFlowCompletesAndRestoresOrder() {
         OrderFixture fixture = createOrder("待发货", null, new BigDecimal("100.00"), 2, new BigDecimal("10.00"));
@@ -152,12 +162,26 @@ class AfterSaleServiceIntegrationTest {
         assertTrue(first.getTicketNo().startsWith("AS"));
         assertEquals("包装未拆", first.getSelfReportedFacts().get("description"));
 
-        // 审核通过：模拟退款完成 + 订单取消 + 库存/销量回补
+        // 订单摘要：履约状态仍为待发货，但售后状态已更新（列表/详情同源）
+        OrdersVO pendingDetail = ordersService.getOrderDetail(fixture.orderNo(), USER_ID);
+        assertEquals("待发货", pendingDetail.getStatus());
+        assertAfterSaleSummary(pendingDetail, AfterSaleStatus.PENDING_REVIEW.name(),
+                "售后待审核", AfterSaleType.REFUND_ONLY.name(), first.getTicketNo(), true);
+        OrdersVO pendingListItem = ordersService.getOrders(USER_ID, null).stream()
+                .filter(o -> fixture.orderNo().equals(o.getOrderNo())).findFirst().orElseThrow();
+        assertAfterSaleSummary(pendingListItem, AfterSaleStatus.PENDING_REVIEW.name(),
+                "售后待审核", AfterSaleType.REFUND_ONLY.name(), first.getTicketNo(), true);
+
+        // 审核通过：模拟退款完成 + 订单取消 + 库存/销量回补；订单摘要更新为已退款/无进行中售后
         AfterSaleTicketVO approved = afterSaleService.approve(first.getTicketNo(), null, 1L);
         assertEquals(AfterSaleStatus.COMPLETED.name(), approved.getStatus());
         assertNotNull(approved.getRefundedAt());
         assertEquals(0, approved.getApplyAmount().compareTo(approved.getRefundAmount()));
         assertEquals("已取消", orderStatus(fixture.orderNo()));
+        OrdersVO approvedOrder = ordersService.getOrderDetail(fixture.orderNo(), USER_ID);
+        assertEquals("已取消", approvedOrder.getStatus());
+        assertAfterSaleSummary(approvedOrder, AfterSaleStatus.COMPLETED.name(),
+                "已退款", AfterSaleType.REFUND_ONLY.name(), first.getTicketNo(), false);
         Map<String, Object> product = product(fixture);
         assertEquals(12, ((Number) product.get("stock")).intValue());
         assertEquals(18, ((Number) product.get("sales")).intValue());
@@ -213,10 +237,16 @@ class AfterSaleServiceIntegrationTest {
         AfterSaleTicketVO created = afterSaleService.apply(
                 applyDto(fixture, AfterSaleType.RETURN_REFUND.name(), 1), USER_ID, key());
         assertEquals(0, new BigDecimal("100.00").compareTo(created.getApplyAmount()));
+        assertAfterSaleSummary(ordersService.getOrderDetail(fixture.orderNo(), USER_ID),
+                AfterSaleStatus.PENDING_REVIEW.name(), "售后待审核",
+                AfterSaleType.RETURN_REFUND.name(), created.getTicketNo(), true);
 
         AfterSaleTicketVO approved = afterSaleService.approve(created.getTicketNo(), null, 1L);
         assertEquals(AfterSaleStatus.APPROVED.name(), approved.getStatus());
         assertNull(approved.getRefundedAt());
+        assertAfterSaleSummary(ordersService.getOrderDetail(fixture.orderNo(), USER_ID),
+                AfterSaleStatus.APPROVED.name(), "退货待寄回",
+                AfterSaleType.RETURN_REFUND.name(), created.getTicketNo(), true);
 
         AfterSaleReturnShipmentDTO shipment = new AfterSaleReturnShipmentDTO();
         shipment.setReturnCompany("顺丰速运");
@@ -224,11 +254,17 @@ class AfterSaleServiceIntegrationTest {
         AfterSaleTicketVO returning = afterSaleService.submitReturnShipment(USER_ID, created.getTicketNo(), shipment);
         assertEquals(AfterSaleStatus.RETURNING.name(), returning.getStatus());
         assertEquals("SF1234567890", returning.getReturnTrackingNo());
+        assertAfterSaleSummary(ordersService.getOrderDetail(fixture.orderNo(), USER_ID),
+                AfterSaleStatus.RETURNING.name(), "退货中",
+                AfterSaleType.RETURN_REFUND.name(), created.getTicketNo(), true);
 
         AfterSaleTicketVO completed = afterSaleService.confirmReturn(created.getTicketNo(), null, 1L);
         assertEquals(AfterSaleStatus.COMPLETED.name(), completed.getStatus());
         assertNotNull(completed.getRefundedAt());
         assertEquals("已完成", orderStatus(fixture.orderNo()));
+        assertAfterSaleSummary(ordersService.getOrderDetail(fixture.orderNo(), USER_ID),
+                AfterSaleStatus.COMPLETED.name(), "已退货退款",
+                AfterSaleType.RETURN_REFUND.name(), created.getTicketNo(), false);
         Map<String, Object> product = product(fixture);
         // 此前 10/20，退货 1 件：库存 +1，销量 -1
         assertEquals(11, ((Number) product.get("stock")).intValue());
@@ -244,9 +280,46 @@ class AfterSaleServiceIntegrationTest {
         AfterSaleTicketVO approved = afterSaleService.approve(created.getTicketNo(), null, 1L);
         assertEquals(AfterSaleStatus.COMPLETED.name(), approved.getStatus());
         assertEquals("已完成", orderStatus(fixture.orderNo()));
+        assertAfterSaleSummary(ordersService.getOrderDetail(fixture.orderNo(), USER_ID),
+                AfterSaleStatus.COMPLETED.name(), "已退款",
+                AfterSaleType.REFUND_ONLY.name(), created.getTicketNo(), false);
         Map<String, Object> product = product(fixture);
         assertEquals(10, ((Number) product.get("stock")).intValue());
         assertEquals(20, ((Number) product.get("sales")).intValue());
+    }
+
+    @Test
+    void activeAfterSaleSummaryClearedAfterUserCancel() {
+        OrderFixture fixture = createOrder("待发货", null, new BigDecimal("50.00"), 1, BigDecimal.ZERO);
+        AfterSaleTicketVO ticket = afterSaleService.apply(
+                applyDto(fixture, AfterSaleType.REFUND_ONLY.name(), 1), USER_ID, key());
+        AfterSaleTicketVO cancelled = afterSaleService.cancelMine(USER_ID, ticket.getTicketNo());
+        assertEquals(AfterSaleStatus.CANCELLED.name(), cancelled.getStatus());
+
+        OrdersVO detail = ordersService.getOrderDetail(fixture.orderNo(), USER_ID);
+        assertNull(detail.getAfterSaleStatus());
+        assertNull(detail.getAfterSaleStatusText());
+        assertNull(detail.getAfterSaleTicketNo());
+        assertEquals(false, detail.getAfterSaleActive());
+    }
+
+    @Test
+    void shipOrderRejectedWhileAfterSaleActive() {
+        OrderFixture fixture = createOrder("待发货", null, new BigDecimal("50.00"), 1, BigDecimal.ZERO);
+        afterSaleService.apply(applyDto(fixture, AfterSaleType.REFUND_ONLY.name(), 1), USER_ID, key());
+        BizException ex = assertThrows(BizException.class, () -> ordersService.shipOrders(fixture.orderNo()));
+        assertEquals(ErrorCode.AFTER_SALE_IN_PROGRESS, ex.getErrorCode());
+        assertEquals("订单存在进行中的售后，暂不能发货", ex.getMessage());
+    }
+
+    @Test
+    void receiveOrderRejectedWhileAfterSaleActive() {
+        OrderFixture fixture = createOrder("待收货", null, new BigDecimal("50.00"), 1, BigDecimal.ZERO);
+        afterSaleService.apply(applyDto(fixture, AfterSaleType.REFUND_ONLY.name(), 1), USER_ID, key());
+        BizException ex = assertThrows(BizException.class,
+                () -> ordersService.receiveOrders(fixture.orderNo(), USER_ID));
+        assertEquals(ErrorCode.AFTER_SALE_IN_PROGRESS, ex.getErrorCode());
+        assertEquals("订单存在进行中的售后，暂不能确认收货", ex.getMessage());
     }
 
     @Test

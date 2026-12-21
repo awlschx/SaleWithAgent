@@ -166,6 +166,12 @@ const API = (() => {
     paidAt: toMs(o.paidAt ?? o.paidAt),
     shipT: toMs(o.shipTime ?? o.shipT),
     receiveT: toMs(o.receiveTime ?? o.receiveT),
+    /* 订单履约状态 st 保持不变；售后状态单独映射，供列表/详情展示与冲突操作禁用 */
+    afterSaleStatus: o.afterSaleStatus ?? '',
+    afterSaleStatusText: o.afterSaleStatusText ?? '',
+    afterSaleType: o.afterSaleType ?? '',
+    afterSaleTicketNo: o.afterSaleTicketNo ?? '',
+    afterSaleActive: !!o.afterSaleActive,
     addr: mapAddressSnapshot(o.addressSnapshot ?? o.addr),
     sub: num(o.itemAmount ?? o.sub),
     ship: num(o.shipFee ?? o.ship),

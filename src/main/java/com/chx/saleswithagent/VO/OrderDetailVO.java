@@ -25,6 +25,11 @@ public class OrderDetailVO {
     private BigDecimal shipFee;
     private BigDecimal discount;
     private BigDecimal payAmount;
+    private String afterSaleStatus;
+    private String afterSaleStatusText;
+    private String afterSaleType;
+    private String afterSaleTicketNo;
+    private Boolean afterSaleActive;
     private List<OrderItemsVO> items;
     private MaskedAddressVO addressSnapshot;
     private Long userCouponId;

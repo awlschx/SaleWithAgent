@@ -1,10 +1,12 @@
 package com.chx.saleswithagent.Repository;
 
 import com.chx.saleswithagent.Common.BizException;
+import com.chx.saleswithagent.Constant.AfterSaleStatus;
 import com.chx.saleswithagent.Constant.ErrorCode;
 import com.chx.saleswithagent.DTO.OrdersDTO;
 import com.chx.saleswithagent.DTO.OrdersItemsDTO;
 import com.chx.saleswithagent.Entity.AddressEntity;
+import com.chx.saleswithagent.Entity.AfterSaleTicketEntity;
 import com.chx.saleswithagent.Entity.OrdersEntity;
 import com.chx.saleswithagent.Entity.OrdersItemsEntity;
 import com.chx.saleswithagent.Outbox.OutboxEventTypes;
@@ -79,6 +81,8 @@ public class OrdersRepository {
     private AddressRepository addressRepository;
     @Resource
     private OutboxRepository outboxRepository;
+    @Resource
+    private AfterSaleRepository afterSaleRepository;
 
     public OrdersRepository(JdbcTemplate jdbc,
                             ObjectMapper objectMapper) {
@@ -500,7 +504,37 @@ public class OrdersRepository {
             items.add(iv);
         }
         vo.setItems(items);
+        fillAfterSaleSummaries(List.of(vo));
         return vo;
+    }
+
+    /**
+     * 批量补齐订单售后摘要：履约状态 status 不变，售后状态单独给出，供订单列表/详情及 Agent 展示。
+     * 无有效售后单时 afterSaleActive=false，其余售后字段保持 null。
+     */
+    public void fillAfterSaleSummaries(List<OrdersVO> orders) {
+        if (orders == null || orders.isEmpty()) {
+            return;
+        }
+        List<String> orderNos = orders.stream()
+                .map(OrdersVO::getOrderNo)
+                .filter(no -> no != null && !no.isBlank())
+                .distinct()
+                .toList();
+        Map<String, AfterSaleTicketEntity> summary = afterSaleRepository.findLatestRelevantByOrderNos(orderNos);
+        for (OrdersVO vo : orders) {
+            AfterSaleTicketEntity ticket = summary.get(vo.getOrderNo());
+            if (ticket == null) {
+                vo.setAfterSaleActive(false);
+                continue;
+            }
+            AfterSaleStatus status = AfterSaleStatus.parse(ticket.getStatus());
+            vo.setAfterSaleStatus(status != null ? status.name() : ticket.getStatus());
+            vo.setAfterSaleStatusText(status != null ? status.displayText(ticket.getAfterSaleType()) : null);
+            vo.setAfterSaleType(ticket.getAfterSaleType());
+            vo.setAfterSaleTicketNo(ticket.getTicketNo());
+            vo.setAfterSaleActive(status != null && status.isActive());
+        }
     }
 
     /*
@@ -648,6 +682,9 @@ public class OrdersRepository {
     @Transactional
     public OrdersVO shipOrders(String orderNo) {
         OrdersEntity order = lockOrderForTransition(orderNo, null, STATUS_PENDING_SHIP, "发货");
+        if (hasActiveAfterSale(orderNo)) {
+            throw new BizException(ErrorCode.AFTER_SALE_IN_PROGRESS, "订单存在进行中的售后，暂不能发货");
+        }
         updateOrderStatus(order, STATUS_PENDING_SHIP, STATUS_SHIPPED, "ship_time");
         return getTrueOrdersVO(orderNo);
     }
@@ -658,6 +695,9 @@ public class OrdersRepository {
     @Transactional
     public OrdersVO receiveOrders(String orderNo, Long userId) {
         OrdersEntity order = lockOrderForTransition(orderNo, userId, STATUS_SHIPPED, "确认收货");
+        if (hasActiveAfterSale(orderNo)) {
+            throw new BizException(ErrorCode.AFTER_SALE_IN_PROGRESS, "订单存在进行中的售后，暂不能确认收货");
+        }
         updateOrderStatus(order, STATUS_SHIPPED, STATUS_DONE, "receive_time");
         return getTrueOrdersVO(orderNo);
     }

@@ -25,5 +25,11 @@ public class OrderListItemVO {
     private BigDecimal shipFee;
     private BigDecimal discount;
     private BigDecimal payAmount;
+    /** 订单售后摘要（履约 status 保持真实状态，售后状态单独给 Agent/前端展示） */
+    private String afterSaleStatus;
+    private String afterSaleStatusText;
+    private String afterSaleType;
+    private String afterSaleTicketNo;
+    private Boolean afterSaleActive;
     private List<OrderItemsVO> items;
 }

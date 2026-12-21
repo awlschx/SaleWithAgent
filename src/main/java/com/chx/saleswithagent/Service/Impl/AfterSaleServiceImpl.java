@@ -66,7 +66,7 @@ public class AfterSaleServiceImpl implements AfterSaleService {
     @Resource
     private ObjectMapper objectMapper;
 
-    @Value("${app.after-sale.policy-version:2026-12-20.1}")
+    @Value("${app.after-sale.policy-version:2026-12-21.1}")
     private String policyVersion;
 
     @Override

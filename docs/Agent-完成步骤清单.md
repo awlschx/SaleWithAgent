@@ -1,7 +1,7 @@
 # Agent 完成步骤清单
 
 > 更新时间：2026-12-20
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页，见第十六节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
@@ -1006,8 +1006,8 @@ sk:{a<id>}:p:<pid>:adj:<requestId> STRING 管理库存调整幂等 delta
 
 - 订单明细 VO/实体新增 `orderItemId`（`OrderItemsVO`、`OrdersItemsEntity`、`OrdersRepository.getOrdersItems` 查询 `oi.id AS order_item_id`），前端售后按订单行提交。
 - 待发货/待收货仅退款审核通过：`OrdersRepository.completeUnreceivedAfterSaleRefund` 复用取消订单的领域副作用（回补库存、回退销量、退回未过期优惠券、订单置 `已取消`、发 `ORDER_CANCELED` Outbox 事件），但不走普通取消接口；
-- 已完成退货退款确认收货：按售后明细回补 `products.stock`、按 `stock_deducted/sales_counted` 保护回退 `products.sales`，不退回已核销优惠券；已完成仅退款不回补库存/销量/券，订单保持 `已完成`；
-- 订单存在 `PENDING_REVIEW/APPROVED/RETURNING` 售后单时，`OrdersRepository.cancelOrders` 抛 `AFTER_SALE_IN_PROGRESS(40017)`；提交售后前锁订单行，与取消订单、重复提交串行化；
+- 已完成退货退款确认收货：按售后明细回补 `products.stock`、按 `stock_deducted/sales_counted` 保护回退 `products.sales`，不退回已核销优惠券；已完成仅退款不回补库存/销量/券；履约状态 `status` 保持 `已完成`，订单摘要售后状态显示 `已退款/已退货退款`；
+- 订单存在 `PENDING_REVIEW/APPROVED/RETURNING` 售后单时，`OrdersRepository.cancelOrders` / `shipOrders` / `receiveOrders` 均抛 `AFTER_SALE_IN_PROGRESS(40017)`（取消/发货/确认收货均不可与进行中售后并发）；提交售后前锁订单行，与取消订单、重复提交串行化；
 - 幂等：`(user_id, idempotency_key)` 唯一；先查再锁订单后二次查，插入撞唯一键时回查返回已有单；`ticket_no` 冲突重试 3 次；
 - 错误码新增 40012~40017，见 `Constant/ErrorCode`。
 
@@ -1015,13 +1015,14 @@ sk:{a<id>}:p:<pid>:adj:<requestId> STRING 管理库存调整幂等 delta
 
 - 新增 `js/components/AfterSaleForm.js`：订单详情内售后申请弹窗。待发货/待收货固定整单仅退款；已完成可选仅退款/退货退款，勾选商品行与数量；选择原因、填写说明与**用户自述事实**（已拆封/质量问题/描述）；复用 `idempotencyKey()` 作为 Header，失败保留同一个键可安全重试。
 - 新增 `js/components/AfterSalePanel.js`：`#/me/aftersales` 我的售后，状态筛选、取消申请、填写退货物流（公司+单号），展示自述事实/审核备注/退款金额。
-- `OrderDetail.js`：显示申请售后按钮（待发货/待收货/已完成 7×24h 内，存在进行中售后或秒杀单时隐藏）、售后记录区块；存在进行中售后时禁用取消订单；申请成功后刷新详情与售后记录。
-- `index.html` 顶部增加「我的售后」入口并加载新组件；`router.js`/`Me.js` 增加 `aftersales` 标签；`api.js` 增加 `mapAfterSale` 与 `applyAfterSale/getAfterSales/getAfterSale/cancelAfterSale/submitAfterSaleReturn`，`mapOrder` 带出 `orderItemId`；`pages.css` 增加售后样式（复用现有 CSS 变量）；`HelpCenter.js` 引导文案改为指向「我的-我的售后」。
+- `OrderDetail.js`：显示申请售后按钮（待发货/待收货/已完成 7×24h 内，存在进行中售后或秒杀单时隐藏）、售后记录区块；存在进行中售后时禁用取消订单；申请成功后刷新详情与售后记录；订单头部显示售后状态标签（如“售后待审核/退货中/已退款/已退货退款”）。
+- `OrderPanel.js`：订单列表在履约状态旁显示售后状态标签；`afterSaleActive=true` 时隐藏“取消订单”和“确认收货”按钮，避免展示必然被服务端拒绝的操作（后端同时校验 40017）。
+- `index.html` 顶部增加「我的售后」入口并加载新组件；`router.js`/`Me.js` 增加 `aftersales` 标签；`api.js` 增加 `mapAfterSale` 与 `applyAfterSale/getAfterSales/getAfterSale/cancelAfterSale/submitAfterSaleReturn`，`mapOrder` 带出 `orderItemId` 及订单售后摘要字段；`pages.css` 增加售后样式（复用现有 CSS 变量）；`HelpCenter.js` 引导文案改为指向「我的-我的售后」。
 
 ### 6. 验证结果
 
 - `mvnw.cmd -q -DskipTests compile` 通过。
-- 新增 `AfterSaleServiceIntegrationTest`（`@SpringBootTest` + `@Transactional`，真实本地 MySQL、测试回滚）：9 个用例全部通过 —— 待发货仅退款全流程（含幂等重放、审核后模拟退款完成、订单取消、库存/销量回补、已取消订单再次申请被拒 40012 文案）、重复进行中售后 40015、进行中售后时取消订单 40017、待发货退货退款不允许、待发货部分数量不允许、已完成退货退款全流程（同意→填物流→确认收货→回补库存/销量）、已完成仅退款不动库存/订单状态、已完成超 7×24h 拒绝 40012、已完成 167h 边界内允许。
+- 新增 `AfterSaleServiceIntegrationTest`（`@SpringBootTest` + `@Transactional`，真实本地 MySQL、测试回滚）：12 个用例全部通过 —— 原 9 个（待发货仅退款全流程含幂等/审核/库存销量回补、重复进行中售后 40015、进行中售后时取消订单 40017、待发货退货退款/部分数量不允许、已完成退货退款全流程、已完成仅退款不动库存、超 7×24h 拒绝、167h 边界允许）+ 新增 3 个（订单售后摘要随售后流转更新：待审核/退货待寄回/退货中/已退款/已退货退款与列表同源；取消售后后摘要清空；进行中售后时发货/确认收货被 40017 拒绝）。全部 Java 测试共 17 个通过（`AfterSaleServiceIntegrationTest` 12 + `PythonAgentStreamTest` 4 + 应用上下文 1）。
 - 启动应用后验证：`/api/aftersales`、`/api/admin/aftersales` 无凭证返回 401（映射生效）；新增前端 JS 文件经应用 200 可访问；改动的 JS 文件全部 `node --check` 通过。
 - 未做：真实浏览器登录态点击联调（本机 Redis 未运行，JWT 黑名单校验依赖 Redis）；真实支付渠道退款（按约定模拟）。
 
@@ -1031,3 +1032,18 @@ sk:{a<id>}:p:<pid>:adj:<requestId> STRING 管理库存调整幂等 delta
 - Java 修改：`Constant/ErrorCode`（40012~40017）、`Entity/OrdersItemsEntity`、`VO/OrderItemsVO`、`Repository/OrdersRepository`（订单行 id、公开状态常量/锁、`completeUnreceivedAfterSaleRefund`、`hasActiveAfterSale`、取消前校验）、`Config/WebMvcConfig`（注释说明）、`src/main/resources/application.yaml`（`app.after-sale.policy-version`）。
 - SQL：`docs/sql/after_sale.sql`。
 - 前端新增：`js/components/AfterSaleForm.js`、`js/components/AfterSalePanel.js`；修改：`index.html`、`js/api.js`、`js/router.js`、`js/components/Me.js`、`js/components/OrderDetail.js`、`js/components/HelpCenter.js`、`css/pages.css`。
+
+### 8. 订单情况随售后更新（2026-12-21，保留履约状态 + 独立售后摘要）
+
+- **数据模型选择**：用户确认保留订单履约状态 `orders.status`（待支付/待发货/待收货/已完成/已取消），在订单列表/详情 VO 增加售后摘要字段，避免把售后状态揉进履约状态机；已完成退款/退货后订单 `status` 仍为已完成，但订单的售后状态明确显示已退款/已退货退款。
+- **订单 VO 新增字段**（`OrdersVO`、`OrderListItemVO`、`OrderDetailVO`，`/api/orders*` 与 `/internal/orders*` 同步）：
+  - `afterSaleStatus`：当前/最近有效售后单状态码（`PENDING_REVIEW/APPROVED/RETURNING/COMPLETED`），无有效售后为 null；
+  - `afterSaleStatusText`：展示文案：`售后待审核` / `退货待寄回` / `退货中` / `已退款`（仅退款完成）/ `已退货退款`（退货退款完成）；
+  - `afterSaleType`、`afterSaleTicketNo`；
+  - `afterSaleActive`：是否存在进行中的售后（`PENDING_REVIEW/APPROVED/RETURNING`）。
+- **聚合实现**：`AfterSaleRepository.findLatestRelevantByOrderNos` 一次批量查询（进行中优先 > 最近 COMPLETED，REJECTED/CANCELLED 不进入订单摘要，订单恢复为无售后）；`OrdersRepository.fillAfterSaleSummaries` 在 `getTrueOrdersVO`（详情/单动作返回）与 `OrdersServiceImpl.getOrders`（列表）统一补齐；`AfterSaleStatus.displayText(afterSaleType)` 提供文案；`AfterSaleType` 保留在订单摘要供前端/Agent 判断。
+- **冲突操作保护**：`OrdersRepository.cancelOrders` / `shipOrders` / `receiveOrders` 都检查 `hasActiveAfterSale(orderNo)`，存在进行中售后抛 `AFTER_SALE_IN_PROGRESS(40017)`，消息分别说明暂不能取消/发货/确认收货；前端 `OrderPanel` 隐藏取消和确认收货按钮、`OrderDetail` 禁用取消并隐藏申请售后。
+- **前端**：`api.js` 的 `mapOrder` 映射五个售后摘要字段；`OrderPanel` 在履约状态旁展示 `as-tag` 售后状态标签并按 `afterSaleActive` 控制操作按钮；`OrderDetail` 头部展示售后状态标签，`hasActiveAfterSale` 优先读取后端 `afterSaleActive`；`pages.css` 增加 `.od-as`。
+- **Agent 同步**：`/internal/orders` 列表与 `/internal/orders/{orderNo}` 详情已带出上述字段；Python `tools.list_my_orders/get_order_detail` 原样走内部接口，Responder prompt 升 `responder_v5`，要求订单类回答如实转述售后状态、进行中时说明暂不能取消/确认收货并引导「我的-我的售后」，不得输出字段名。
+- **政策版本对齐（2026-12-21 后续）**：Python 政策升 `2026-12-21.1` 并新增 `AS-003`（`order.after_sale_active == true` 时预检拒绝重复申请；fact 来自 Java `afterSaleActive`）；Java `application.yaml` 与 `AfterSaleServiceImpl` 默认 `app.after-sale.policy-version` 同步为 `2026-12-21.1`，旧售后单保留各自 `policyVersion` 审计值。
+- **验证**：`AfterSaleServiceIntegrationTest` 12/12 通过、Java 全量 17/17 通过；前端改动 JS `node --check` 通过；Python `test_after_sale_policy.py` 通过（新增 responder_v5 断言与 AS-003 断言）。

@@ -967,6 +967,7 @@
 .as-body { display: grid; gap: 8px; padding: 13px 15px; font-size: 13px; }
 .as-body b { color: var(--pr); font-size: 16px; font-variant-numeric: tabular-nums; }
 .as-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--pr2); color: var(--pr); font-size: 11px; font-weight: 600; }
+.od-as { margin: 2px 0 5px; }
 .as-items { display: flex; flex-wrap: wrap; gap: 6px 12px; color: var(--tx); font-size: 12px; }
 .as-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0 15px 13px; }
 .as-actions button { min-height: 32px; padding: 4px 15px; border: 1px solid var(--ln); border-radius: 999px; background: var(--card); color: var(--mu); font-size: 12px; transition: color .2s, border-color .2s, background .2s, transform .2s; }

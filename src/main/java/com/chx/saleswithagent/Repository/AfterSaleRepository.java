@@ -18,6 +18,7 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -82,6 +83,29 @@ public class AfterSaleRepository {
 
     public AfterSaleRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /**
+     * 订单列表/详情的售后摘要：每个订单只取一张“最相关”的售后单。
+     * 优先级：进行中（PENDING_REVIEW/APPROVED/RETURNING）> 最近已完成（COMPLETED）；
+     * 被拒绝/已取消的售后单不进入订单摘要（订单恢复为无售后状态），历史仍可在售后记录里查看。
+     */
+    public Map<String, AfterSaleTicketEntity> findLatestRelevantByOrderNos(List<String> orderNos) {
+        Map<String, AfterSaleTicketEntity> result = new HashMap<>();
+        if (orderNos == null || orderNos.isEmpty()) {
+            return result;
+        }
+        String placeholders = String.join(",", Collections.nCopies(orderNos.size(), "?"));
+        String sql = "SELECT " + TICKET_COLUMNS + " FROM after_sale_tickets " +
+                "WHERE order_no IN (" + placeholders + ") " +
+                "AND status IN ('PENDING_REVIEW','APPROVED','RETURNING','COMPLETED') " +
+                "ORDER BY order_no, CASE status " +
+                "WHEN 'PENDING_REVIEW' THEN 0 WHEN 'APPROVED' THEN 1 WHEN 'RETURNING' THEN 2 ELSE 3 END, id DESC";
+        List<AfterSaleTicketEntity> rows = jdbc.query(sql, TICKET_MAPPER, orderNos.toArray());
+        for (AfterSaleTicketEntity ticket : rows) {
+            result.putIfAbsent(ticket.getOrderNo(), ticket);
+        }
+        return result;
     }
 
     public List<AfterSaleTicketEntity> listTickets(Long userId, String status, String orderNo,
