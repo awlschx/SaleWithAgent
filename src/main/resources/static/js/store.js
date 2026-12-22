@@ -10,6 +10,8 @@ const Store = Vue.reactive({
   catalogLoading: false, catalogError: '',
   catalogSort: 'def', catalogAsc: true,
   route: { name: 'home' }, cartOpen: false, co: null, rv: null, help: null, msg: '', q: '', cat: '全部',
+  /* Agent 操作卡片点击后的一次性界面预置（由目标页面消费并清空，不持久化业务数据） */
+  uiPreset: null,
   pending: { cart: false, coupon: false, address: false, favorite: false },
 });
 
@@ -325,6 +327,8 @@ const Auth = {
     Store.token = '';
     Store.cartOpen = false;
     Store.co = null;
+    Store.rv = null;
+    Store.uiPreset = null;
     Cart.apply(null);
     Store.favs = [];
     Store.orders = [];

@@ -19,6 +19,8 @@ public class SeckillMonitorOverviewVO {
     private long outboxBacklog;
     /** 当前进程内所有 seckill./outbox. 计数器累计值（name -> count） */
     private Map<String, Double> counters;
-    /** 当前触发的告警文案 */
+    /** 当前触发的告警文案（兼容旧前端/飞书摘要） */
     private List<String> alerts;
+    /** 当前触发的告警结构（稳定 key + 指标值），用于历史落库/确认/静默 */
+    private List<SeckillAlertItemVO> alertItems;
 }

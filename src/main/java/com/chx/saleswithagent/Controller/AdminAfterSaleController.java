@@ -4,6 +4,8 @@ import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.DTO.AfterSaleReviewDTO;
 import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Result.Result;
+import com.chx.saleswithagent.Security.AdminPermission;
+import com.chx.saleswithagent.Security.RequireAdminPermission;
 import com.chx.saleswithagent.Service.AfterSaleService;
 import com.chx.saleswithagent.VO.AfterSaleTicketVO;
 import jakarta.annotation.Resource;
@@ -32,6 +34,7 @@ public class AdminAfterSaleController {
     private AfterSaleService afterSaleService;
 
     @GetMapping
+    @RequireAdminPermission(AdminPermission.AFTER_SALE_VIEW)
     public Result<PageResult<AfterSaleTicketVO>> list(
             @RequestParam(required = false, defaultValue = "all") String status,
             @RequestParam(required = false) String orderNo,
@@ -41,11 +44,13 @@ public class AdminAfterSaleController {
     }
 
     @GetMapping("/{ticketNo}")
+    @RequireAdminPermission(AdminPermission.AFTER_SALE_VIEW)
     public Result<AfterSaleTicketVO> detail(@PathVariable String ticketNo) {
         return Result.ok(afterSaleService.adminDetail(ticketNo));
     }
 
     @PostMapping("/{ticketNo}/approve")
+    @RequireAdminPermission(AdminPermission.AFTER_SALE_REVIEW)
     public Result<AfterSaleTicketVO> approve(@PathVariable String ticketNo,
                                              @RequestBody(required = false) AfterSaleReviewDTO dto) {
         long operatorId = UserContext.requireUserId();
@@ -53,6 +58,7 @@ public class AdminAfterSaleController {
     }
 
     @PostMapping("/{ticketNo}/reject")
+    @RequireAdminPermission(AdminPermission.AFTER_SALE_REVIEW)
     public Result<AfterSaleTicketVO> reject(@PathVariable String ticketNo,
                                             @RequestBody(required = false) AfterSaleReviewDTO dto) {
         long operatorId = UserContext.requireUserId();
@@ -60,6 +66,7 @@ public class AdminAfterSaleController {
     }
 
     @PostMapping("/{ticketNo}/confirm-return")
+    @RequireAdminPermission(AdminPermission.AFTER_SALE_REVIEW)
     public Result<AfterSaleTicketVO> confirmReturn(@PathVariable String ticketNo,
                                                    @RequestBody(required = false) AfterSaleReviewDTO dto) {
         long operatorId = UserContext.requireUserId();

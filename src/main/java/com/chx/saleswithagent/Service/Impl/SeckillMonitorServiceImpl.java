@@ -3,6 +3,7 @@ package com.chx.saleswithagent.Service.Impl;
 import com.chx.saleswithagent.Outbox.OutboxRepository;
 import com.chx.saleswithagent.Service.SeckillMetrics;
 import com.chx.saleswithagent.Service.SeckillMonitorService;
+import com.chx.saleswithagent.VO.SeckillAlertItemVO;
 import com.chx.saleswithagent.VO.SeckillMonitorOverviewVO;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Meter;
@@ -11,6 +12,8 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -72,27 +75,57 @@ public class SeckillMonitorServiceImpl implements SeckillMonitorService {
         vo.setCounters(counters);
 
         List<String> alerts = new ArrayList<>();
+        List<SeckillAlertItemVO> alertItems = new ArrayList<>();
         if (vo.getOpenReconcileDiffs() > 0) {
-            alerts.add("存在 " + vo.getOpenReconcileDiffs() + " 条未处理的对账差异");
+            String message = "存在 " + vo.getOpenReconcileDiffs() + " 条未处理的对账差异";
+            alerts.add(message);
+            alertItems.add(alertItem("reconcile_open", "RECONCILE", "CRITICAL", message,
+                    vo.getOpenReconcileDiffs(), 0));
         }
         if (vo.getFrozenActivities() > 0) {
-            alerts.add("存在 " + vo.getFrozenActivities() + " 个被冻结的秒杀活动");
+            String message = "存在 " + vo.getFrozenActivities() + " 个被冻结的秒杀活动";
+            alerts.add(message);
+            alertItems.add(alertItem("activity_frozen", "ACTIVITY_FROZEN", "WARNING", message,
+                    vo.getFrozenActivities(), 0));
         }
         if (vo.getExpiredPendingOrders() > 0) {
-            alerts.add("存在 " + vo.getExpiredPendingOrders() + " 笔超时未关闭的待支付秒杀订单");
+            String message = "存在 " + vo.getExpiredPendingOrders() + " 笔超时未关闭的待支付秒杀订单";
+            alerts.add(message);
+            alertItems.add(alertItem("expired_pending_orders", "ORDER_TIMEOUT", "CRITICAL", message,
+                    vo.getExpiredPendingOrders(), 0));
         }
         if (vo.getOutboxBacklog() > OUTBOX_BACKLOG_ALERT_THRESHOLD) {
-            alerts.add("Outbox 待投递积压 " + vo.getOutboxBacklog() + " 超过阈值 "
-                    + OUTBOX_BACKLOG_ALERT_THRESHOLD);
+            String message = "Outbox 待投递积压 " + vo.getOutboxBacklog() + " 超过阈值 "
+                    + OUTBOX_BACKLOG_ALERT_THRESHOLD;
+            alerts.add(message);
+            alertItems.add(alertItem("outbox_backlog", "OUTBOX_BACKLOG", "WARNING", message,
+                    vo.getOutboxBacklog(), OUTBOX_BACKLOG_ALERT_THRESHOLD));
         }
         for (Map.Entry<String, Double> entry : counters.entrySet()) {
             String name = entry.getKey();
             if ((name.contains("failed") || name.contains("dlq"))
                     && entry.getValue() != null && entry.getValue() > 0) {
-                alerts.add("计数器 " + name + " 非零（" + entry.getValue() + "），请检查失败日志/DLT");
+                String message = "计数器 " + name + " 非零（" + entry.getValue() + "），请检查失败日志/DLT";
+                alerts.add(message);
+                String keySuffix = name.length() > 110 ? name.substring(0, 110) : name;
+                alertItems.add(alertItem("counter_failed:" + keySuffix, "COUNTER_FAILED", "CRITICAL",
+                        message, entry.getValue(), 0));
             }
         }
         vo.setAlerts(alerts);
+        vo.setAlertItems(alertItems);
         return vo;
+    }
+
+    private SeckillAlertItemVO alertItem(String key, String type, String severity,
+                                         String message, double metricValue, double thresholdValue) {
+        SeckillAlertItemVO item = new SeckillAlertItemVO();
+        item.setAlertKey(key);
+        item.setAlertType(type);
+        item.setSeverity(severity);
+        item.setMessage(message);
+        item.setMetricValue(BigDecimal.valueOf(metricValue).setScale(2, RoundingMode.HALF_UP));
+        item.setThresholdValue(BigDecimal.valueOf(thresholdValue).setScale(2, RoundingMode.HALF_UP));
+        return item;
     }
 }

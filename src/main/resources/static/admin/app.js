@@ -1,18 +1,52 @@
-/* 管理员控制台入口：独立管理员账号登录、页面导航与全局提示。 */
+/* 管理员控制台入口：独立管理员账号登录、角色权限导航与全局提示。 */
 (function () {
   const { createApp } = Vue;
   const PAGE_COMPONENTS = {
     dashboard: 'AdminDashboard',
+    business: 'AdminBusiness',
+    alerts: 'AdminAlerts',
     activities: 'AdminActivities',
     reconcile: 'AdminReconcile',
+    orders: 'AdminOrders',
+    products: 'AdminProducts',
+    coupons: 'AdminCoupons',
+    banners: 'AdminBanners',
     aftersales: 'AdminAfterSales',
+    'admin-users': 'AdminUsers',
   };
   const NAV_ITEMS = [
-    { key: 'dashboard', label: '运行概览' },
-    { key: 'activities', label: '活动管理' },
-    { key: 'reconcile', label: '对账差异' },
-    { key: 'aftersales', label: '售后审核' },
+    { key: 'dashboard', label: '运行概览', perm: 'dashboard.view' },
+    { key: 'business', label: '经营看板', perm: 'dashboard.view' },
+    { key: 'alerts', label: '告警历史', perm: 'dashboard.view' },
+    { key: 'activities', label: '活动管理', perm: 'activities.view' },
+    { key: 'reconcile', label: '对账差异', perm: 'reconcile.view' },
+    { key: 'orders', label: '订单管理', perm: 'orders.view' },
+    { key: 'products', label: '商品管理', perm: 'products.view' },
+    { key: 'coupons', label: '优惠券管理', perm: 'coupons.view' },
+    { key: 'banners', label: '轮播图管理', perm: 'banners.view' },
+    { key: 'aftersales', label: '售后审核', perm: 'aftersales.view' },
+    { key: 'admin-users', label: '管理员账号', perm: 'admin.users.manage' },
   ];
+  /* 与后端 AdminPermissionChecker 保持一致的前端权限矩阵（仅用于导航/按钮显隐，最终以后端校验为准） */
+  const ROLE_PERMS = {
+    SUPER_ADMIN: ['*'],
+    OPERATOR: [
+      'dashboard.view', 'alerts.manage', 'activities.view', 'activities.manage', 'reconcile.view', 'reconcile.manage',
+      'orders.view', 'orders.manage', 'products.view', 'products.manage', 'coupons.view', 'coupons.manage',
+      'banners.view', 'banners.manage', 'aftersales.view',
+    ],
+    AFTER_SALE_REVIEWER: ['dashboard.view', 'orders.view', 'aftersales.view', 'aftersales.review'],
+    MONITOR_VIEWER: [
+      'dashboard.view', 'activities.view', 'reconcile.view', 'orders.view', 'products.view',
+      'coupons.view', 'banners.view', 'aftersales.view',
+    ],
+  };
+  const ROLE_LABELS = {
+    SUPER_ADMIN: '超级管理员',
+    OPERATOR: '运营',
+    AFTER_SALE_REVIEWER: '售后审核',
+    MONITOR_VIEWER: '只读监控',
+  };
 
   const app = createApp({
     data: () => ({
@@ -22,16 +56,21 @@
       reloadKey: 0,
       checking: !!AdminAPI.getAdminJwt(),
       toastMsg: '',
-      navItems: NAV_ITEMS,
       loginUsername: '',
       loginPassword: '',
       loggingIn: false,
       loginError: '',
     }),
     computed: {
-      pageComponent() { return PAGE_COMPONENTS[this.page] || 'AdminDashboard'; },
+      allowedNav() {
+        return NAV_ITEMS.filter(item => this.can(item.perm));
+      },
+      pageComponent() {
+        const item = this.allowedNav.find(n => n.key === this.page) || this.allowedNav[0];
+        return item ? (PAGE_COMPONENTS[item.key] || 'AdminDashboard') : 'AdminDashboard';
+      },
       pageTitle() {
-        const item = NAV_ITEMS.find(n => n.key === this.page);
+        const item = this.allowedNav.find(n => n.key === this.page) || this.allowedNav[0];
         return item ? item.label : '管理后台';
       },
       loggedIn() { return !!this.adminJwt; },
@@ -40,7 +79,10 @@
         return info.nickname || info.username || '管理员';
       },
       adminRole() {
-        return (this.adminInfo && this.adminInfo.role) || 'SUPER_ADMIN';
+        return (this.adminInfo && this.adminInfo.role) || '';
+      },
+      adminRoleLabel() {
+        return ROLE_LABELS[this.adminRole] || this.adminRole || '未知角色';
       },
     },
     async mounted() {
@@ -56,13 +98,24 @@
       clearTimeout(this.toastTimer);
     },
     methods: {
+      can(perm) {
+        if (!this.adminJwt) return false;
+        const perms = ROLE_PERMS[this.adminRole] || [];
+        return perms.includes('*') || perms.includes(perm);
+      },
       syncHash() {
+        const allowed = this.allowedNav.map(item => item.key);
         const raw = (location.hash || '#dashboard').slice(1);
-        this.page = PAGE_COMPONENTS[raw] ? raw : 'dashboard';
+        const next = allowed.includes(raw) ? raw : (allowed[0] || 'dashboard');
+        this.page = next;
+        if (next !== raw) {
+          try { history.replaceState(null, '', '#' + next); } catch (e) { location.hash = next; }
+        }
       },
       syncSession() {
         this.adminJwt = AdminAPI.getAdminJwt();
         this.adminInfo = AdminAPI.getAdminInfo();
+        this.syncHash();
       },
       toast(message) {
         this.toastMsg = message;
@@ -123,9 +176,9 @@
     },
     template: `<div class="admin-layout">
       <aside class="admin-side">
-        <div class="admin-brand"><b>秒杀管理后台</b><span>Admin Console</span></div>
+        <div class="admin-brand"><b>商城管理后台</b><span>Mall Admin Console</span></div>
         <nav class="admin-nav">
-          <a v-for="item in navItems" :key="item.key" :href="'#' + item.key" :class="{ on: page === item.key }">{{ item.label }}</a>
+          <a v-for="item in allowedNav" :key="item.key" :href="'#' + item.key" :class="{ on: page === item.key }">{{ item.label }}</a>
         </nav>
         <div class="admin-side-foot">
           <a href="/" target="_blank" rel="noopener">打开商城首页</a>
@@ -134,10 +187,10 @@
       </aside>
       <div class="admin-main">
         <header class="admin-top">
-          <div class="admin-top-title"><h2>{{ pageTitle }}</h2><span class="admin-muted">Operations · Seckill</span></div>
+          <div class="admin-top-title"><h2>{{ pageTitle }}</h2><span class="admin-muted">Mall Admin · RBAC</span></div>
           <div class="admin-top-actions">
             <template v-if="loggedIn">
-              <span class="admin-admin-name">{{ adminDisplay }}<small>{{ adminRole }}</small></span>
+              <span class="admin-admin-name">{{ adminDisplay }}<small>{{ adminRoleLabel }}</small></span>
               <button class="admin-btn small ghost" @click="logout">退出管理员登录</button>
             </template>
             <a class="admin-link" href="/#/login" target="_blank" rel="noopener">用户登录</a>
@@ -156,7 +209,7 @@
               <button class="admin-btn primary" :disabled="loggingIn" @click="submitLogin">{{ loggingIn ? '登录中…' : '登录' }}</button>
               <a class="admin-link" href="/#/login" target="_blank" rel="noopener">前往统一登录页（用户 / 管理员切换）</a>
             </div>
-            <div class="admin-note">当前是独立管理员账号体系；角色字段已保留，但细粒度 RBAC 权限尚未实现，本轮所有启用的管理员均可访问管理功能。</div>
+            <div class="admin-note">四类角色：超级管理员、运营、售后审核、只读监控；菜单和操作按钮按角色权限展示，后端接口同步强制校验。</div>
           </div>
           <div v-else-if="checking" class="admin-gate">
             <h1>正在校验管理员登录态…</h1>

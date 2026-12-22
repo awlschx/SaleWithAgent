@@ -1,0 +1,68 @@
+name: policy-governance
+
+# 政策版本/回归/冲突治理门禁：
+# - Java 默认 policy-version 或售后实现变更时触发；
+# - 每天定时跑一次，捕获 Python 侧政策漂移；
+# - 需要在本仓库 Settings → Variables 配置 AGENT_SERVICE_REPOSITORY（Python agent-service 仓库，如 org/agent-service），
+#   可选 AGENT_SERVICE_REF（默认 master）；私有仓库时在 Secrets 配置 AGENT_SERVICE_TOKEN。
+# - ci_policy_gate.py（位于 agent-service）内部以子进程调用 scripts/eval_after_sale_policy.py。
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - "src/main/resources/application.yaml"
+      - "src/main/java/com/chx/saleswithagent/Service/Impl/AfterSaleServiceImpl.java"
+      - ".github/workflows/policy-governance.yml"
+  pull_request:
+    paths:
+      - "src/main/resources/application.yaml"
+      - "src/main/java/com/chx/saleswithagent/Service/Impl/AfterSaleServiceImpl.java"
+      - ".github/workflows/policy-governance.yml"
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+jobs:
+  policy-governance:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate repository variable
+        run: |
+          if [ -z "${{ vars.AGENT_SERVICE_REPOSITORY }}" ]; then
+            echo "::error::请配置仓库变量 AGENT_SERVICE_REPOSITORY（Python agent-service 仓库，如 org/agent-service）"
+            exit 1
+          fi
+      - name: Checkout Java backend
+        uses: actions/checkout@v4
+        with:
+          path: SalesWithAgent
+      - name: Checkout Python agent-service
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.AGENT_SERVICE_REPOSITORY }}
+          ref: ${{ vars.AGENT_SERVICE_REF || 'master' }}
+          token: ${{ secrets.AGENT_SERVICE_TOKEN || github.token }}
+          path: agent-service
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r agent-service/requirements.txt
+      - name: Policy governance gate (version sync + conflict analysis + regression CLI)
+        working-directory: agent-service
+        run: |
+          python scripts/ci_policy_gate.py \
+            --java-root ../SalesWithAgent \
+            --eval-report ../policy-eval-report.json \
+            --json-report ../policy-governance-report.json
+      - name: Upload policy reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: policy-governance-report
+          path: |
+            policy-governance-report.json
+            policy-eval-report.json

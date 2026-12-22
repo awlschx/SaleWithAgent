@@ -3,6 +3,8 @@ package com.chx.saleswithagent.Controller;
 import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.DTO.AdminLoginDTO;
 import com.chx.saleswithagent.Result.Result;
+import com.chx.saleswithagent.Security.AdminPermission;
+import com.chx.saleswithagent.Security.RequireAdminPermission;
 import com.chx.saleswithagent.Service.AdminAuthService;
 import com.chx.saleswithagent.VO.AdminLoginVO;
 import jakarta.annotation.Resource;
@@ -35,12 +37,14 @@ public class AdminAuthController {
     }
 
     @GetMapping("/api/admin/auth/me")
+    @RequireAdminPermission(AdminPermission.AUTHENTICATED)
     public Result<AdminLoginVO> me() {
         long adminId = UserContext.requireUserId();
         return Result.ok(adminAuthService.currentAdmin(adminId));
     }
 
     @PostMapping("/api/admin/auth/logout")
+    @RequireAdminPermission(AdminPermission.AUTHENTICATED)
     public Result<Map<String, Boolean>> logout(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         if (authorization != null && authorization.startsWith("Bearer ")) {

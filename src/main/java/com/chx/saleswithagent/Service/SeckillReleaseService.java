@@ -26,4 +26,7 @@ public interface SeckillReleaseService {
 
     /** 活动结束：回收活动池剩余库存、关闭所有待支付订单、全部退回商品库存 */
     void endActivity(long activityId);
+
+    /** 管理员手动提前结束：跳过 end_at 时间判断，但仍执行同一套回收/关单/台账/RDB 状态机 */
+    void endActivityManually(long activityId);
 }

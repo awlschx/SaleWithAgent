@@ -59,6 +59,15 @@ app:
   # 正式接入支付渠道后应替换为渠道签名验签 + 时间戳防重放）
   payment:
     callback-token: ${PAYMENT_CALLBACK_TOKEN:dev-seckill-payment-callback-token}
+  # 飞书群机器人告警：不配置 webhook-url 时自动跳过（不影响本地开发/测试）
+  alert:
+    # 活跃告警未被确认/静默时，两次飞书提醒的间隔（分钟）；首次触发立即发送
+    reminder-minutes: ${ALERT_REMINDER_MINUTES:15}
+    feishu:
+      enabled: ${FEISHU_ALERT_ENABLED:true}
+      webhook-url: ${FEISHU_WEBHOOK_URL:}
+      secret: ${FEISHU_WEBHOOK_SECRET:}
+      timeout-ms: ${FEISHU_ALERT_TIMEOUT_MS:3000}
 
   # 阶段1.5：outbox 投递模式。in-process 本地开发；kafka 走真实 broker
   outbox:

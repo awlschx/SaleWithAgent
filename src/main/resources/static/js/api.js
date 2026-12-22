@@ -52,7 +52,7 @@ const API = (() => {
         const err = new Error((json && typeof json === 'object' && (json.message || json.error)) || ('HTTP ' + res.status));
         err.status = res.status;
         err.code = json && typeof json === 'object' ? json.code : undefined;
-        if (res.status === 401 && !/^\/auth\/(login|register)$/.test(path) && typeof Auth !== 'undefined') {
+        if (res.status === 401 && !/^\/auth\/(login|register|admin\/login)$/.test(path) && typeof Auth !== 'undefined') {
           Auth.onUnauthorized();
         }
         throw err;
@@ -255,6 +255,9 @@ const API = (() => {
     orderNo: r.orderNo ?? '',
     payExpireAt: toMs(r.payExpireAt),
     reason: r.reason ?? '',
+    /* submit 命中用户已有成功订单时为 true；结果轮询返回的是当前资格订单结果 */
+    existingOrder: !!r.existingOrder,
+    orderStatus: r.orderStatus ?? '',
     activityId: r.activityId ?? null,
     productId: r.productId ?? null,
   });
@@ -336,6 +339,9 @@ const API = (() => {
     senderType: String(m.senderType ?? m.sender ?? m.role ?? 'AGENT').toUpperCase(),
     contentType: m.contentType ?? 'TEXT',
     content: m.content ?? '',
+    /* extra 为后端消息扩展 JSON；当前仅使用 extra.ui_action 作为“打开业务界面”的操作卡片 */
+    extra: m.extra ?? null,
+    uiAction: m.extra && m.extra.ui_action ? m.extra.ui_action : null,
     createdAt: toMs(m.createdAt ?? m.createAt ?? m.created_at ?? m.sentAt),
     status: String(m.status ?? 'SENT').toUpperCase(),
   });
@@ -609,6 +615,7 @@ const API = (() => {
     },
 
     async login(phone, password) { return request('/auth/login', { method: 'POST', body: { phone, password } }); },
+    async adminLogin(username, password) { return request('/auth/admin/login', { method: 'POST', body: { username, password } }); },
     async register(phone, password, nickname) { return request('/auth/register', { method: 'POST', body: { phone, password, nickname } }); },
     async getMe() { return request('/auth/me'); },
     async logout() { return request('/auth/logout', { method: 'POST' }); },

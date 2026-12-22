@@ -79,7 +79,7 @@
         <div><h1>对账差异</h1><p>对账只发现并隔离问题，不会自动修改库存；处理差异后仍需到活动管理手动解冻。</p></div>
         <button class="admin-btn" :disabled="loading" @click="loadDiffs">刷新</button>
       </div>
-      <div class="admin-panel">
+      <div v-if="$root.can('reconcile.manage')" class="admin-panel">
         <div class="admin-panel-head"><h2>触发单活动对账</h2></div>
         <div class="admin-filter">
           <select v-model="activityId">
@@ -114,7 +114,7 @@
             <td>{{ fmtTime(d.createdAt) }}</td>
             <td>
               <button class="admin-btn small" @click="detailDlg = d">查看证据</button>
-              <button v-if="d.status === 'OPEN'" class="admin-btn small primary" @click="openResolve(d)">标记已处理</button>
+              <button v-if="d.status === 'OPEN' && $root.can('reconcile.manage')" class="admin-btn small primary" @click="openResolve(d)">标记已处理</button>
             </td>
           </tr>
         </tbody>

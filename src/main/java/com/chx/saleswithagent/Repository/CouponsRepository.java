@@ -132,7 +132,8 @@ public class CouponsRepository {
     *
      */
     public List<CouponsTemplateEntity> listCoupons(){
-        String sql = "SELECT * FROM coupon_templates";
+        // 前台“可领取优惠券”只展示上架模板；后台仍可查看/编辑下架模板
+        String sql = "SELECT * FROM coupon_templates WHERE status = 1 ORDER BY id";
         return jdbc.query(sql, ENTITY_MAPPER_template);
     }
     /*

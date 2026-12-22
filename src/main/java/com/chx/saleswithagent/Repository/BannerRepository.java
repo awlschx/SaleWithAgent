@@ -27,8 +27,9 @@ public class BannerRepository {
     *获取商品轮播
      */
     public List<BannerVO> getBanners() {
-       String sql = "select * from banners where (start_at IS NULL OR start_at <= :now)\n" +
-               "and (end_at   IS NULL OR end_at   >  :now)";
+       String sql = "select * from banners where enabled = 1 " +
+               "and (start_at IS NULL OR start_at <= :now) " +
+               "and (end_at IS NULL OR end_at > :now) ORDER BY sort ASC, id ASC";
         SqlParameterSource p = new MapSqlParameterSource("now", LocalDateTime.now());
        return namedjdbc.query(sql,p,(rs, i)->{
            BannerVO bannerVO = new BannerVO();
@@ -37,6 +38,7 @@ public class BannerRepository {
            bannerVO.setImage(rs.getString("image"));
            bannerVO.setDescription(rs.getString("description"));
            bannerVO.setButtonText(rs.getString("button_text"));
+           bannerVO.setBgColor(rs.getString("bg_color"));
            bannerVO.setLinkType(rs.getString("link_type"));
            bannerVO.setLinkTarget(rs.getString("link_target"));
            return bannerVO;

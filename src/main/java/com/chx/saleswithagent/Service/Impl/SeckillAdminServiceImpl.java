@@ -6,10 +6,12 @@ import com.chx.saleswithagent.DTO.SeckillActivityCreateDTO;
 import com.chx.saleswithagent.DTO.SeckillActivityProductCreateDTO;
 import com.chx.saleswithagent.DTO.SeckillStockAdjustDTO;
 import com.chx.saleswithagent.Repository.SeckillAdminRepository;
+import com.chx.saleswithagent.Repository.SeckillReconcileRepository;
 import com.chx.saleswithagent.Repository.SeckillRedisRepository;
 import com.chx.saleswithagent.Repository.SeckillReleaseRepository;
 import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Service.SeckillAdminService;
+import com.chx.saleswithagent.Service.SeckillReleaseService;
 import com.chx.saleswithagent.VO.SeckillActivityAdminVO;
 import com.chx.saleswithagent.VO.SeckillActivityProductAdminVO;
 import jakarta.annotation.Resource;
@@ -57,12 +59,19 @@ public class SeckillAdminServiceImpl implements SeckillAdminService {
     private static final String ACTION_UNFREEZE = "UNFREEZE";
     private static final String ACTION_ADJUST_IN = "ADJUST_IN";
     private static final String ACTION_ADJUST_OUT = "ADJUST_OUT";
+    private static final String ACTION_END = "END";
 
     @Resource
     private SeckillAdminRepository adminRepository;
 
     @Resource
     private SeckillReleaseRepository releaseRepository;
+
+    @Resource
+    private SeckillReconcileRepository reconcileRepository;
+
+    @Resource
+    private SeckillReleaseService seckillReleaseService;
 
     @Resource
     private SeckillRedisRepository seckillRedisRepository;
@@ -173,6 +182,10 @@ public class SeckillAdminServiceImpl implements SeckillAdminService {
         requireOperator(operatorId);
         String safeRequestId = requireRequestId(requestId);
         String action = freeze ? ACTION_FREEZE : ACTION_UNFREEZE;
+        // 强制门禁：存在 OPEN 对账差异时禁止解冻（包括重复 requestId 重放，不能借重放绕过）
+        if (!freeze && reconcileRepository.countOpenDiffs(activityId) > 0) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "存在未处理的对账差异，禁止解冻活动");
+        }
 
         SeckillAdminRepository.AuditRow existing = adminRepository.findAuditByRequestId(safeRequestId);
         if (existing != null) {
@@ -219,6 +232,40 @@ public class SeckillAdminServiceImpl implements SeckillAdminService {
         }
         log.info("秒杀活动{}成功 activityId={} operatorId={} requestId={}",
                 freeze ? "冻结" : "解冻", activityId, operatorId, safeRequestId);
+        return getActivity(activityId);
+    }
+
+    @Override
+    @Transactional
+    public SeckillActivityAdminVO endActivity(long activityId, String requestId, Long operatorId) {
+        requireOperator(operatorId);
+        if (activityId <= 0) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "参数不合法");
+        }
+        String safeRequestId = requireRequestId(requestId);
+        SeckillAdminRepository.AuditRow existing = adminRepository.findAuditByRequestId(safeRequestId);
+        if (existing != null) {
+            if (existing.activityId() != activityId || !ACTION_END.equals(existing.action())) {
+                throw new BizException(ErrorCode.COMMON_ERROR, "请求号已用于其他管理操作");
+            }
+            return getActivity(activityId);
+        }
+        SeckillAdminRepository.ActivityAdminRow activity = adminRepository.lockActivity(activityId);
+        if (activity == null) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "秒杀活动不存在");
+        }
+        if (activity.status() != ACTIVITY_ENDED) {
+            // 复用统一活动结束释放：回收 Redis 活动池、退回商品库存、关闭待支付订单、写台账
+            seckillReleaseService.endActivityManually(activityId);
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("requestId", safeRequestId);
+        payload.put("activityId", activityId);
+        payload.put("action", ACTION_END);
+        payload.put("alreadyEnded", activity.status() == ACTIVITY_ENDED);
+        adminRepository.insertAudit(activityId, ACTION_END, operatorId, safeRequestId, toJson(payload));
+        log.info("管理员手动结束秒杀活动成功 activityId={} operatorId={} requestId={} alreadyEnded={}",
+                activityId, operatorId, safeRequestId, activity.status() == ACTIVITY_ENDED);
         return getActivity(activityId);
     }
 
@@ -389,6 +436,7 @@ public class SeckillAdminServiceImpl implements SeckillAdminService {
         vo.setFrozen(activity.frozen());
         vo.setStartAt(activity.startAt());
         vo.setEndAt(activity.endAt());
+        vo.setOpenDiffCount(reconcileRepository.countOpenDiffs(activityId));
 
         List<SeckillActivityProductAdminVO> products = new ArrayList<>();
         for (SeckillAdminRepository.ActivityProductAdminRow row

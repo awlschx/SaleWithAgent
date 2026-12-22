@@ -65,9 +65,10 @@
         }
       },
       closeDetail() { if (!this.submitting) this.detailOpen = false; },
-      canApprove() { return this.detail && this.detail.status === 'PENDING_REVIEW'; },
-      canReject() { return this.detail && this.detail.status === 'PENDING_REVIEW'; },
-      canConfirmReturn() { return this.detail && this.detail.status === 'RETURNING'; },
+      canReview() { return this.$root.can('aftersales.review'); },
+      canApprove() { return this.canReview() && this.detail && this.detail.status === 'PENDING_REVIEW'; },
+      canReject() { return this.canReview() && this.detail && this.detail.status === 'PENDING_REVIEW'; },
+      canConfirmReturn() { return this.canReview() && this.detail && this.detail.status === 'RETURNING'; },
       askAction(mode) {
         if (!this.detail) return;
         let title; let message;
@@ -183,7 +184,8 @@
               <button class="admin-btn primary" v-if="canApprove()" :disabled="submitting" @click="askAction('approve')">同意</button>
               <button class="admin-btn primary" v-if="canConfirmReturn()" :disabled="submitting" @click="askAction('confirmReturn')">确认收货并完成退款</button>
             </div>
-            <div v-if="!canApprove() && !canReject() && !canConfirmReturn()" class="admin-muted">当前状态无可执行的审核操作。</div>
+            <div v-if="!$root.can('aftersales.review')" class="admin-muted">当前角色仅可查看售后，无审核权限。</div>
+            <div v-else-if="!canApprove() && !canReject() && !canConfirmReturn()" class="admin-muted">当前状态无可执行的审核操作。</div>
           </template>
         </div>
       </div>

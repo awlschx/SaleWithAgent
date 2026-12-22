@@ -93,6 +93,11 @@ a { color: inherit; }
 .admin-badge.as-COMPLETED { background: var(--ok-soft); color: var(--ok); }
 .admin-badge.as-REJECTED { background: var(--danger-soft); color: var(--danger); }
 .admin-badge.as-CANCELLED { background: var(--bg); color: var(--muted); }
+.admin-badge.sev-CRITICAL { background: var(--danger-soft); color: var(--danger); }
+.admin-badge.sev-WARNING { background: var(--warn-soft); color: var(--warn); }
+.biz-bar { height: 8px; min-width: 90px; border-radius: 999px; background: var(--bg); overflow: hidden; }
+.biz-bar > i { display: block; height: 100%; border-radius: 999px; background: var(--primary); }
+.admin-alert-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .admin-gate h1 { margin: 0 0 8px; font-size: 22px; }
 .admin-gate p { margin: 0 0 14px; color: var(--muted); }

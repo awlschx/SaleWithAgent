@@ -1,8 +1,10 @@
 package com.chx.saleswithagent.Agent;
 
 import com.chx.saleswithagent.Common.ReplyStatus;
+import com.chx.saleswithagent.Common.TraceContext;
 import com.chx.saleswithagent.Common.UserContext;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -31,12 +33,16 @@ public class PythonAgentReply implements replyProvider {
     record ChatResp(String content, String status) {}
     @Override
     public Reply reply(Long conversationId, Long currentMessageId, String userMessage) {
-        ChatResp body = restClient.post()
+        RestClient.RequestBodySpec request = restClient.post()
                 .uri("/agent/chat")
                 .body(new agentRequestBody(userMessage, conversationId, currentMessageId, UserContext.getUserId()))
-                .contentType(MediaType.APPLICATION_JSON)
-                .retrieve()
-                .body(ChatResp.class);
+                .contentType(MediaType.APPLICATION_JSON);
+        // 跨服务 traceId：与 Python 入站中间件/Java TraceIdFilter 使用同一个 X-Request-Id
+        String traceId = MDC.get(TraceContext.MDC_KEY);
+        if (traceId != null && !traceId.isBlank()) {
+            request.header(TraceContext.HEADER, traceId);
+        }
+        ChatResp body = request.retrieve().body(ChatResp.class);
 
         log.info("body    {}",body.toString());
         Reply reply = null;

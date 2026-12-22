@@ -7,6 +7,8 @@ import com.chx.saleswithagent.DTO.SeckillResolveDiffDTO;
 import com.chx.saleswithagent.DTO.SeckillStockAdjustDTO;
 import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Result.Result;
+import com.chx.saleswithagent.Security.AdminPermission;
+import com.chx.saleswithagent.Security.RequireAdminPermission;
 import com.chx.saleswithagent.Service.SeckillAdminService;
 import com.chx.saleswithagent.Service.SeckillMonitorService;
 import com.chx.saleswithagent.Service.SeckillReconcileService;
@@ -48,11 +50,13 @@ public class SeckillAdminController {
 
     /** 秒杀指标告警面板数据：DB 计数 + Micrometer 计数器 + 当前告警 */
     @GetMapping("/monitor/overview")
+    @RequireAdminPermission(AdminPermission.DASHBOARD_VIEW)
     public Result<SeckillMonitorOverviewVO> monitorOverview() {
         return Result.ok(seckillMonitorService.overview());
     }
 
     @PostMapping("/activities")
+    @RequireAdminPermission(AdminPermission.ACTIVITY_MANAGE)
     public Result<SeckillActivityAdminVO> createActivity(@RequestBody SeckillActivityCreateDTO dto) {
         long operatorId = UserContext.requireUserId();
         return Result.ok(seckillAdminService.createActivity(dto, operatorId));
@@ -60,6 +64,7 @@ public class SeckillAdminController {
 
     /** 管理端活动列表：分页 + 状态/名称筛选（列表不读取 Redis 活动池库存，详情页按需读取） */
     @GetMapping("/activities")
+    @RequireAdminPermission(AdminPermission.ACTIVITY_VIEW)
     public Result<PageResult<SeckillActivityAdminVO>> listActivities(
             @RequestParam(required = false, defaultValue = "1") int page,
             @RequestParam(required = false, defaultValue = "10") int size,
@@ -69,11 +74,13 @@ public class SeckillAdminController {
     }
 
     @GetMapping("/activities/{activityId}")
+    @RequireAdminPermission(AdminPermission.ACTIVITY_VIEW)
     public Result<SeckillActivityAdminVO> getActivity(@PathVariable long activityId) {
         return Result.ok(seckillAdminService.getActivity(activityId));
     }
 
     @PostMapping("/activities/{activityId}/freeze")
+    @RequireAdminPermission(AdminPermission.ACTIVITY_MANAGE)
     public Result<SeckillActivityAdminVO> freezeActivity(@PathVariable long activityId,
                                                          @RequestBody(required = false) SeckillAdminActionDTO dto) {
         long operatorId = UserContext.requireUserId();
@@ -82,6 +89,7 @@ public class SeckillAdminController {
     }
 
     @PostMapping("/activities/{activityId}/unfreeze")
+    @RequireAdminPermission(AdminPermission.ACTIVITY_MANAGE)
     public Result<SeckillActivityAdminVO> unfreezeActivity(@PathVariable long activityId,
                                                            @RequestBody(required = false) SeckillAdminActionDTO dto) {
         long operatorId = UserContext.requireUserId();
@@ -89,7 +97,17 @@ public class SeckillAdminController {
         return Result.ok(seckillAdminService.unfreezeActivity(activityId, requestId, operatorId));
     }
 
+    @PostMapping("/activities/{activityId}/end")
+    @RequireAdminPermission(AdminPermission.ACTIVITY_MANAGE)
+    public Result<SeckillActivityAdminVO> endActivity(@PathVariable long activityId,
+                                                      @RequestBody(required = false) SeckillAdminActionDTO dto) {
+        long operatorId = UserContext.requireUserId();
+        String requestId = dto == null ? null : dto.getRequestId();
+        return Result.ok(seckillAdminService.endActivity(activityId, requestId, operatorId));
+    }
+
     @PostMapping("/activities/{activityId}/products/{productId}/stock/adjust")
+    @RequireAdminPermission(AdminPermission.ACTIVITY_MANAGE)
     public Result<SeckillActivityAdminVO> adjustStock(@PathVariable long activityId,
                                                       @PathVariable long productId,
                                                       @RequestBody SeckillStockAdjustDTO dto) {
@@ -98,11 +116,13 @@ public class SeckillAdminController {
     }
 
     @PostMapping("/reconcile/activities/{activityId}")
+    @RequireAdminPermission(AdminPermission.RECONCILE_MANAGE)
     public Result<SeckillReconcileResultVO> reconcileActivity(@PathVariable long activityId) {
         return Result.ok(seckillReconcileService.reconcileActivity(activityId));
     }
 
     @GetMapping("/reconcile/diffs")
+    @RequireAdminPermission(AdminPermission.RECONCILE_VIEW)
     public Result<List<SeckillReconcileDiffVO>> listDiffs(
             @RequestParam(required = false, defaultValue = "OPEN") String status,
             @RequestParam(required = false, defaultValue = "100") int limit) {
@@ -110,6 +130,7 @@ public class SeckillAdminController {
     }
 
     @PostMapping("/reconcile/diffs/{diffId}/resolve")
+    @RequireAdminPermission(AdminPermission.RECONCILE_MANAGE)
     public Result<SeckillReconcileDiffVO> resolveDiff(@PathVariable long diffId,
                                                       @RequestBody SeckillResolveDiffDTO dto) {
         long operatorId = UserContext.requireUserId();

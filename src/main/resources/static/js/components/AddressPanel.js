@@ -1,6 +1,21 @@
 Comps.AddressPanel = {
   data: () => ({ editing: null }),
+  async mounted() {
+    if (Store.user && !Store.addrs.length) {
+      try { await Addr.load(); } catch (e) {}
+    }
+    this.consumeUiPreset();
+  },
   methods: {
+    consumeUiPreset() {
+      const p = Store.uiPreset;
+      if (!p || p.kind !== 'address_edit') return;
+      Store.uiPreset = null;
+      if (p.addressId == null) return;
+      const target = Store.addrs.find(a => String(a.id) === String(p.addressId));
+      if (target) this.editing = target;
+      else toast('未找到该收货地址，请刷新后重试');
+    },
     async save(a) {
       const id = await Addr.save(a);
       if (id != null) { this.editing = null; toast('地址已保存'); }

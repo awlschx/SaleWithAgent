@@ -15,5 +15,7 @@ public class SeckillActivityAdminVO {
     private int frozen;
     private LocalDateTime startAt;
     private LocalDateTime endAt;
+    /** 当前 OPEN 对账差异数；>0 时管理端禁止解冻 */
+    private long openDiffCount;
     private List<SeckillActivityProductAdminVO> products;
 }

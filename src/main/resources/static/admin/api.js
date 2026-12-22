@@ -136,6 +136,9 @@
       '/admin/seckill/activities/' + encodeURIComponent(activityId)
       + '/products/' + encodeURIComponent(productId) + '/stock/adjust',
       { method: 'POST', body: payload }),
+    endActivity: (activityId, requestId) => request(
+      '/admin/seckill/activities/' + encodeURIComponent(activityId) + '/end',
+      { method: 'POST', body: { requestId } }),
     reconcile: activityId => request(
       '/admin/seckill/reconcile/activities/' + encodeURIComponent(activityId), { method: 'POST' }),
     diffs: (status = 'OPEN', limit = 100) => request('/admin/seckill/reconcile/diffs' + qs({ status, limit })),
@@ -150,6 +153,52 @@
       '/admin/aftersales/' + encodeURIComponent(ticketNo) + '/reject', { method: 'POST', body: payload || {} }),
     confirmAfterSaleReturn: (ticketNo, payload) => request(
       '/admin/aftersales/' + encodeURIComponent(ticketNo) + '/confirm-return', { method: 'POST', body: payload || {} }),
+
+    /* 管理员账号管理（仅 SUPER_ADMIN） */
+    adminUsers: params => request('/admin/users' + qs(params)),
+    createAdminUser: payload => request('/admin/users', { method: 'POST', body: payload }),
+    updateAdminUserStatus: (id, status) => request(
+      '/admin/users/' + encodeURIComponent(id) + '/status', { method: 'POST', body: { status } }),
+    resetAdminUserPassword: (id, password) => request(
+      '/admin/users/' + encodeURIComponent(id) + '/reset-password', { method: 'POST', body: { password } }),
+
+    /* 商城后台：商品 */
+    mallProducts: params => request('/admin/products' + qs(params)),
+    mallProduct: id => request('/admin/products/' + encodeURIComponent(id)),
+    createMallProduct: payload => request('/admin/products', { method: 'POST', body: payload }),
+    updateMallProduct: (id, payload) => request(
+      '/admin/products/' + encodeURIComponent(id), { method: 'PUT', body: payload }),
+    deleteMallProduct: id => request('/admin/products/' + encodeURIComponent(id), { method: 'DELETE' }),
+
+    /* 商城后台：订单 */
+    orders: params => request('/admin/orders' + qs(params)),
+    order: orderNo => request('/admin/orders/' + encodeURIComponent(orderNo)),
+    shipOrder: orderNo => request(
+      '/admin/orders/' + encodeURIComponent(orderNo) + '/ship', { method: 'POST' }),
+
+    /* 商城后台：优惠券模板 */
+    coupons: params => request('/admin/coupons' + qs(params)),
+    createCoupon: payload => request('/admin/coupons', { method: 'POST', body: payload }),
+    updateCoupon: (id, payload) => request(
+      '/admin/coupons/' + encodeURIComponent(id), { method: 'PUT', body: payload }),
+    deleteCoupon: id => request('/admin/coupons/' + encodeURIComponent(id), { method: 'DELETE' }),
+
+    /* 商城后台：轮播图 */
+    banners: () => request('/admin/banners'),
+    createBanner: payload => request('/admin/banners', { method: 'POST', body: payload }),
+    updateBanner: (id, payload) => request(
+      '/admin/banners/' + encodeURIComponent(id), { method: 'PUT', body: payload }),
+    deleteBanner: id => request('/admin/banners/' + encodeURIComponent(id), { method: 'DELETE' }),
+
+    /* 告警历史 / 确认 / 静默 */
+    alerts: params => request('/admin/alerts' + qs(params)),
+    ackAlert: (id, note) => request(
+      '/admin/alerts/' + encodeURIComponent(id) + '/ack', { method: 'POST', body: { note } }),
+    silenceAlert: (id, payload) => request(
+      '/admin/alerts/' + encodeURIComponent(id) + '/silence', { method: 'POST', body: payload }),
+
+    /* 业务经营看板 */
+    businessOverview: days => request('/admin/business/overview' + qs({ days })),
   };
 
   window.AdminUtil = {

@@ -15,7 +15,10 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
+import java.sql.Types;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -33,15 +36,26 @@ public class SupportRepository {
         this.namedJdbc = namedJdbc;
     }
 
-    /* 消息列与行映射：发送接口和列表接口共用，避免两处字段对不齐 */
+    /* 消息列与行映射：发送接口和列表接口共用，避免两处字段对不齐；extra 为已有 JSON 扩展列 */
     private static final String MESSAGE_SQL =
-            "select id,role,content,created_at from agent_messages";
+            "select id,role,content,extra,created_at from agent_messages";
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final RowMapper<MessageVO> MESSAGE_MAPPER = (rs, i) -> {
         MessageVO mvo = new MessageVO();
         mvo.setId(rs.getInt("id"));
         mvo.setRole(rs.getString("role"));
         mvo.setContent(rs.getString("content"));
+        String extra = rs.getString("extra");
+        if (extra != null && !extra.isBlank()) {
+            try {
+                JsonNode node = JSON.readTree(extra);
+                mvo.setExtra(node);
+            } catch (Exception ignore) {
+                // 旧脏数据/非 JSON 扩展不阻断消息读取；按无 extra 处理
+            }
+        }
         var createdAt = rs.getTimestamp("created_at");
         mvo.setCreatedAt(createdAt == null ? null : createdAt.toLocalDateTime());
         return mvo;
@@ -107,21 +121,28 @@ public class SupportRepository {
     *把用户消息落库，返回落库后的消息（带真实 id 与时间，前端用它替换本地临时消息）
      */
     public MessageVO sendMessage(int conversationId, String message, String role) {
-        return saveMessage(conversationId, message, role);
+        return saveMessage(conversationId, message, role, null);
     }
 
     /*
     *把助手回复落库，返回落库后的消息
      */
     public MessageVO insertReply(int conversationId, String content, String role) {
-        return saveMessage(conversationId, content, role);
+        return saveMessage(conversationId, content, role, null);
+    }
+
+    /*
+    *把助手回复和扩展元数据（如 extra.ui_action）一起落库，供刷新/历史继续渲染操作入口
+     */
+    public MessageVO insertReply(int conversationId, String content, String role, String extraJson) {
+        return saveMessage(conversationId, content, role, extraJson);
     }
 
     /*
     *消息落库并更新会话摘要：用户消息和助手回复共用
      */
-    private MessageVO saveMessage(int conversationId, String content, String role) {
-        MessageVO vo = insertMessage(conversationId, role, content);
+    private MessageVO saveMessage(int conversationId, String content, String role, String extraJson) {
+        MessageVO vo = insertMessage(conversationId, role, content, extraJson);
         touchConversation(conversationId, content);
         return vo;
     }
@@ -129,15 +150,16 @@ public class SupportRepository {
     /*
     *插入一条消息并查回完整行：insert 只返回影响行数，前端要的是 id 和时间
      */
-    private MessageVO insertMessage(int conversationId, String role, String content) {
-        String sql = "insert into agent_messages (conversation_id,role,content,token_count) values " +
-                "(:conversationId,:role,:content,:tokenCount)";
+    private MessageVO insertMessage(int conversationId, String role, String content, String extraJson) {
+        String sql = "insert into agent_messages (conversation_id,role,content,token_count,extra) values " +
+                "(:conversationId,:role,:content,:tokenCount, CAST(:extra AS JSON))";
         MapSqlParameterSource p = new MapSqlParameterSource();
         p.addValue("conversationId", conversationId);
         p.addValue("role", role);
         p.addValue("content", content);
         // token 计数改由 Python Agent 负责，这里仅存字符数占位
         p.addValue("tokenCount", content == null ? 0 : content.length());
+        p.addValue("extra", extraJson, Types.VARCHAR);
 
         KeyHolder keyHolder = new GeneratedKeyHolder();
         namedJdbc.update(sql, p, keyHolder);

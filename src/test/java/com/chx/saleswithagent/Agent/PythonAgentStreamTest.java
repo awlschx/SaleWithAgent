@@ -1,10 +1,12 @@
 package com.chx.saleswithagent.Agent;
 
+import com.chx.saleswithagent.Common.TraceContext;
 import com.chx.saleswithagent.Repository.SupportRepository;
 import com.chx.saleswithagent.VO.MessageVO;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.core.SpringProperties;
 import tools.jackson.databind.ObjectMapper;
 
@@ -27,6 +29,7 @@ class PythonAgentStreamTest {
 
     private HttpServer server;
     private volatile String lastUpgradeHeader;
+    private volatile String lastRequestIdHeader;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @AfterEach
@@ -40,6 +43,7 @@ class PythonAgentStreamTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/agent/chat/stream", exchange -> {
             lastUpgradeHeader = exchange.getRequestHeaders().getFirst("Upgrade");
+            lastRequestIdHeader = exchange.getRequestHeaders().getFirst(TraceContext.HEADER);
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(status, status == 200 ? 0 : bytes.length);
@@ -72,6 +76,7 @@ class PythonAgentStreamTest {
 
     static final class RecordingRepository extends SupportRepository {
         final List<String> replies = new ArrayList<>();
+        final List<String> extras = new ArrayList<>();
 
         RecordingRepository() {
             super(null, null);
@@ -79,7 +84,13 @@ class PythonAgentStreamTest {
 
         @Override
         public MessageVO insertReply(int conversationId, String content, String role) {
+            return insertReply(conversationId, content, role, null);
+        }
+
+        @Override
+        public MessageVO insertReply(int conversationId, String content, String role, String extraJson) {
             replies.add(content);
+            extras.add(extraJson);
             MessageVO vo = new MessageVO();
             vo.setId(100 + replies.size());
             vo.setRole(role);
@@ -116,9 +127,16 @@ class PythonAgentStreamTest {
         PythonAgentStream stream = new PythonAgentStream(base, mapper, repo);
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        stream.stream(1, userMessage(), 10L, "hi", 7L).writeTo(out);
+        MDC.put(TraceContext.MDC_KEY, "trace-test-123");
+        try {
+            stream.stream(1, userMessage(), 10L, "hi", 7L).writeTo(out);
+        } finally {
+            MDC.remove(TraceContext.MDC_KEY);
+        }
         String text = out.toString(StandardCharsets.UTF_8);
 
+        assertTrue("trace-test-123".equals(lastRequestIdHeader),
+                "Java→Python 必须透传 X-Request-Id=" + lastRequestIdHeader);
         assertTrue(text.contains("event: meta"), text);
         assertTrue(text.contains("\"userMessage\""), text);
         assertTrue(text.contains(": ping"), text);
@@ -130,6 +148,31 @@ class PythonAgentStreamTest {
         assertTrue(text.indexOf("event: persisted") < text.indexOf("event: done"), text);
         assertTrue(text.endsWith("event: done\ndata: {\"content\":\"你好\",\"status\":\"SENT\"}\n\n"), text);
         assertEquals(List.of("你好"), repo.replies);
+    }
+
+    @Test
+    void persistsUiActionExtraFromDoneFrame() throws Exception {
+        String sse = """
+                event: start
+                data: {"conversation_id":1}
+
+                event: done
+                data: {"content":"请点击下方操作卡片打开订单详情，核对后由您在页面确认。","status":"SENT","ui_action":{"action":"order_cancel","params":{"orderNo":"SG1"},"requires_user_confirm":true}}
+
+                """;
+        String base = startUpstream(200, sse);
+        RecordingRepository repo = new RecordingRepository();
+        PythonAgentStream stream = new PythonAgentStream(base, mapper, repo);
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        stream.stream(1, userMessage(), 10L, "帮我取消订单", 7L).writeTo(out);
+        String text = out.toString(StandardCharsets.UTF_8);
+
+        assertTrue(text.contains("\"ui_action\""), text);
+        assertTrue(text.contains("\"action\":\"order_cancel\""), text);
+        assertEquals(1, repo.replies.size());
+        assertTrue(repo.extras.getFirst().contains("\"ui_action\""), repo.extras.getFirst());
+        assertTrue(repo.extras.getFirst().contains("\"order_cancel\""), repo.extras.getFirst());
     }
 
     @Test

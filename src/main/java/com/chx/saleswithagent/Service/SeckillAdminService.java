@@ -20,6 +20,9 @@ public interface SeckillAdminService {
 
     SeckillActivityAdminVO unfreezeActivity(long activityId, String requestId, Long operatorId);
 
+    /** 管理员手动提前结束活动（跳过 end_at，但仍走统一结束释放/台账/Redis 回收） */
+    SeckillActivityAdminVO endActivity(long activityId, String requestId, Long operatorId);
+
     SeckillActivityAdminVO adjustStock(long activityId,
                                        long productId,
                                        SeckillStockAdjustDTO dto,

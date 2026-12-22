@@ -159,6 +159,10 @@
       closeDetail() { if (!this.detailBusy) this.detailOpen = false; },
       askFreeze(freeze) {
         if (!this.detail) return;
+        if (!freeze && this.detail.openDiffCount > 0) {
+          this.$root.toast('存在 OPEN 对账差异，必须先处理并 resolve 后才能解冻');
+          return;
+        }
         const action = freeze ? '冻结' : '解冻';
         this.confirmDlg = {
           kind: 'freeze', freeze, activityId: this.detail.id,
@@ -166,6 +170,14 @@
           message: freeze
             ? '冻结后只阻止新提交，已在途/订单/支付/释放任务继续运行。确认冻结「' + this.detail.name + '」？'
             : '解冻后活动恢复新提交，但必须确认 OPEN 对账差异已经处理。确认解冻「' + this.detail.name + '」？',
+        };
+      },
+      askEnd() {
+        if (!this.detail) return;
+        this.confirmDlg = {
+          kind: 'end', activityId: this.detail.id,
+          title: '提前结束活动',
+          message: '提前结束会立即回收 Redis 活动池剩余库存、退回商品库存、关闭全部待支付订单并写入台账，活动状态变为已结束且不可恢复。确认提前结束「' + this.detail.name + '」？',
         };
       },
       askAdjust(product) {
@@ -218,13 +230,18 @@
         this.confirmBusy = true;
         const dlg = this.confirmDlg;
         const run = async () => {
-          this.detailBusy = 'freeze';
+          this.detailBusy = dlg.kind === 'end' ? 'end' : 'freeze';
           try {
-            const updated = dlg.freeze
-              ? await AdminAPI.freezeActivity(dlg.activityId, AdminAPI.newRequestId())
-              : await AdminAPI.unfreezeActivity(dlg.activityId, AdminAPI.newRequestId());
+            let updated;
+            if (dlg.kind === 'end') {
+              updated = await AdminAPI.endActivity(dlg.activityId, AdminAPI.newRequestId());
+            } else {
+              updated = dlg.freeze
+                ? await AdminAPI.freezeActivity(dlg.activityId, AdminAPI.newRequestId())
+                : await AdminAPI.unfreezeActivity(dlg.activityId, AdminAPI.newRequestId());
+            }
             if (this.detail && this.detail.id === dlg.activityId) this.detail = updated;
-            this.$root.toast(dlg.freeze ? '活动已冻结' : '活动已解冻');
+            this.$root.toast(dlg.kind === 'end' ? '活动已提前结束' : (dlg.freeze ? '活动已冻结' : '活动已解冻'));
             await this.loadList();
           } finally {
             this.detailBusy = '';
@@ -241,7 +258,7 @@
     template: `<div class="admin-page">
       <div class="admin-page-head">
         <div><h1>活动管理</h1><p>创建活动会从商品库存划出活动库存并预热 Redis；冻结只停新提交，解冻前先处理对账差异。</p></div>
-        <button class="admin-btn primary" @click="openCreate">创建活动</button>
+        <button v-if="$root.can('activities.manage')" class="admin-btn primary" @click="openCreate">创建活动</button>
       </div>
       <div class="admin-filter">
         <select v-model="status" @change="search">
@@ -326,13 +343,16 @@
               <div><span>状态</span><b>{{ statusText(detail) }} / {{ frozenText(detail) }}</b></div>
               <div><span>开始时间</span><b>{{ fmtTime(detail.startAt) }}</b></div>
               <div><span>结束时间</span><b>{{ fmtTime(detail.endAt) }}</b></div>
+              <div><span>OPEN 对账差异</span><b>{{ detail.openDiffCount || 0 }}</b></div>
             </div>
             <div class="admin-actions-row">
               <button class="admin-btn small" :disabled="!!detailBusy" @click="loadDetail(detail.id)">刷新</button>
-              <button class="admin-btn small danger" :disabled="!!detailBusy || detail.frozen === 1" @click="askFreeze(true)">冻结活动</button>
-              <button class="admin-btn small" :disabled="!!detailBusy || detail.frozen !== 1" @click="askFreeze(false)">解冻活动</button>
-              <button class="admin-btn small" :disabled="!!detailBusy" @click="reconcile">{{ detailBusy === 'reconcile' ? '对账中…' : '立即对账' }}</button>
+              <button v-if="$root.can('activities.manage')" class="admin-btn small danger" :disabled="!!detailBusy || detail.frozen === 1" @click="askFreeze(true)">冻结活动</button>
+              <button v-if="$root.can('activities.manage')" class="admin-btn small" :disabled="!!detailBusy || detail.frozen !== 1 || detail.openDiffCount > 0" :title="detail.openDiffCount > 0 ? '存在 OPEN 对账差异，先处理差异后才能解冻' : ''" @click="askFreeze(false)">解冻活动</button>
+              <button v-if="$root.can('reconcile.manage')" class="admin-btn small" :disabled="!!detailBusy" @click="reconcile">{{ detailBusy === 'reconcile' ? '对账中…' : '立即对账' }}</button>
+              <button v-if="$root.can('activities.manage')" class="admin-btn small danger" :disabled="!!detailBusy || detail.status === 2" @click="askEnd">提前结束活动</button>
             </div>
+            <div v-if="detail.openDiffCount > 0" class="admin-note">当前存在 {{ detail.openDiffCount }} 条 OPEN 对账差异，服务端已强制禁止解冻；请先到「对账差异」处理并 resolve。</div>
             <div v-if="reconcileResult" class="admin-panel" style="margin-top:10px">
               <div class="admin-panel-head"><h3>本次对账结果</h3></div>
               <div class="admin-kv">
@@ -352,7 +372,7 @@
                   <td>{{ p.redisPoolStock == null ? '未读取/不可用' : p.redisPoolStock }}</td>
                   <td>{{ p.productStock == null ? '-' : p.productStock }}</td>
                   <td>{{ p.perUserLimit }}</td>
-                  <td><button class="admin-btn small" :disabled="!!detailBusy" @click="askAdjust(p)">调整库存</button></td>
+                  <td><button v-if="$root.can('activities.manage')" class="admin-btn small" :disabled="!!detailBusy" @click="askAdjust(p)">调整库存</button></td>
                 </tr>
               </tbody>
             </table>

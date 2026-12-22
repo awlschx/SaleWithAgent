@@ -1,7 +1,7 @@
 # Agent 完成步骤清单
 
-> 更新时间：2026-12-21
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
+> 更新时间：2026-12-22
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
@@ -639,7 +639,7 @@ SET  sk:{a1}:p:1:stock 10
 | Lua 返回 | 提交接口 `state` | `reason` / 文案 |
 |---|---|---|
 | `ACCEPTED\|qualId\|acceptedAtMs` | `PROCESSING` | message「已受理，处理中」，返回 qualificationId |
-| `EXISTING_SUCCESS\|orderNo` | `SUCCESS` | message「已有成功订单」，返回 orderNo/payExpireAt；重复提交直接展示已有成功结果 |
+| `EXISTING_SUCCESS\|orderNo` | `SUCCESS` + `existingOrder=true` | message「您已抢购过该商品，已有成功订单，请勿重复抢购」，返回 orderNo/payExpireAt/orderStatus；前端展示「已抢购过」和原订单，不再提示「抢购成功」 |
 | `DUPLICATE_CLICK` | `DUPLICATE_CLICK` | 「请勿重复点击」 |
 | `FROZEN` | `FAILED` | `FROZEN` /「活动已停止」 |
 | `NOT_STARTED` | `FAILED` | `NOT_STARTED` /「活动未开始」 |
@@ -1099,3 +1099,592 @@ sk:{a<id>}:p:<pid>:adj:<requestId> STRING 管理库存调整幂等 delta
 - 未接真实支付渠道/退款渠道；模拟支付仅记录订单状态与流水并写日志，不代表真实资金清算；退款仍走原售后管理员审批流程（`POST /api/admin/aftersales/{ticketNo}/approve`）。
 - 未做真实浏览器端到端点击联调；前端仅语法/静态资源与组件逻辑检查，需在运行中的应用里验证提交页轮询、确认支付按钮、售后弹窗与管理员面板。
 - 告警只提供面板、日志和管理接口，未接入钉钉/企业微信/Alertmanager 等外部渠道；当前 counters 为进程内累计值，重启归零，生产应接集中式指标存储。
+
+---
+
+## 十八、首页「限时秒杀」购买入口补齐（2026-12-21）
+
+### 1. 问题原因
+
+- 首页原「限时秒杀」区块读取的是旧商品接口 `GET /api/products/flash` 返回的 `products.flash_*` 字段（`Store.flash`），卡片点击只跳商品详情，没有调用新秒杀活动接口，也没有购买按钮；
+- 新秒杀系统已有 `GET /api/seckill/activities` 与 `#/seckill` 提交页，但首页区块没有接入它们，因此用户在首页看到「限时秒杀」时找不到抢购入口。
+
+### 2. 改动
+
+| 文件 | 改动 |
+|---|---|
+| `static/js/components/HomeView.js` | 新增 `loadSeckill()`，用户已登录时调用 `API.getSeckillActivities()`，把真实秒杀活动商品展平为首页秒杀列表（最多 5 个）；每个真实秒杀商品显示活动名、状态、活动池库存、距离开始/结束时间，并增加 `立即抢购` 按钮；点击后校验登录、写入 `Store.seckillFocus` 并跳转 `#/seckill`；无真实活动时保留旧 `flash` 展示，但在标题区增加 `进入秒杀专区`，旧卡片也增加入口按钮 |
+| `static/js/components/SeckillView.js` | 新增 `focusKey` 与 `applyFocus()`：从首页跳入后定位并高亮对应活动商品，滚动到可视区域；只定位不自动提交，仍需用户选择地址并点击抢购按钮 |
+| `static/js/store.js` | Store 增加 `seckillFocus`，用于首页到提交页的一次性商品定位，不持久化、不承载业务状态 |
+| `static/css/pages.css` | 增加首页秒杀入口按钮 `.sk-entry`、秒杀卡片状态/时间行 `.sk-line/.sk-state`、卡片购买按钮和 `.sk-focus` 高亮样式 |
+
+### 3. 行为说明
+
+- 首页「限时秒杀」优先展示新秒杀系统中真实活动商品（活动状态以服务端时间为准）；在活动进行中、未冻结且活动池库存未耗尽时按钮为「立即抢购」，未开始显示「未开始」，冻结显示「活动已停止」，已结束/抢光对应禁用；
+- 点击「立即抢购」只负责导航和定位活动商品，真正创建资格仍走 `POST /api/seckill/activities/{activityId}/products/{productId}/orders`，库存/资格/防重复仍由服务端 Lua 与数据库判定；
+- 如果后台尚未创建进行中的秒杀活动，首页退回旧 `products.flash` 商品展示；此时卡片只提供「进入秒杀专区」入口，不会把旧 flash 商品伪装成新秒杀活动。管理员需先通过秒杀管理接口创建并预热活动，首页才会出现真实活动的「立即抢购」按钮；
+- 未登录用户点击入口会先走现有 `Auth.require()` 登录流程；首页加载秒杀活动仅在已登录时请求，避免未登录访问受保护接口触发额外 401。
+
+### 4. 验证与未验证
+
+- 修改的 `HomeView.js`、`SeckillView.js`、`store.js` 均通过 `node --check`；`mvnw.cmd -o -q -DskipTests compile` 通过，最新静态资源已复制到 `target/classes/static`。
+- 未做真实浏览器点击联调；需要在运行中的应用里验证：登录 → 后台创建进行中的秒杀活动 → 首页显示真实活动并出现「立即抢购」→ 跳转提交页后目标商品高亮 → 选择地址 → 点击抢购并轮询结果。
+
+---
+
+## 十九、管理员控制台（2026-12-21）
+
+### 1. 本轮顺序与范围
+
+- 先落地管理员前端页面与前端 API 客户端，再补齐前端依赖的缺失后端接口；
+- 范围限定为秒杀管理 + 售后审核 + 监控告警，不包含整个商城的商品/订单/优惠券后台；
+- 认证：本节最初沿用商城用户 JWT + 共享 `X-Admin-Token`；**后续第二十节已升级为独立管理员账号 admin_user + typ=ADMIN JWT，旧的 X-Admin-Token 已从代码和配置移除**；
+- 本节未新增数据库表/字段；独立管理员账号表与登录接口见第二十节。
+
+### 2. 前端页面与接口客户端
+
+| 文件 | 内容 |
+|---|---|
+| `static/admin/index.html` | 管理控制台壳页面，加载 Vue 3 全局构建和控制台脚本 |
+| `static/admin/admin.css` | 控制台布局、表格、表单、弹窗、状态徽标、移动端适配 |
+| `static/admin/api.js` | 本节最初为 `Authorization: Bearer <sg_token>` + `X-Admin-Token`；第二十节已改为管理员 JWT（`sg_admin_jwt`）并新增管理员登录/当前身份/登出方法；活动列表/详情/创建/冻结/解冻/调库存、对账/差异/处理、售后列表/详情/审核/确认退货等方法保持不变；`AdminUtil` 提供时间/JSON/数字格式化 |
+| `static/admin/app.js` | 控制台壳：登录门禁、`#dashboard/#activities/#reconcile/#aftersales` 路由、全局 toast、页面组件注册；第二十节已改为独立管理员登录态校验与退出 |
+| `static/admin/components/dashboard.js` | 运行概览：统计卡片、告警、计数器表、自动刷新 |
+| `static/admin/components/activities.js` | 活动列表/筛选/分页、创建活动（商品选择、时间、秒杀价、库存、限购）、活动详情、冻结/解冻确认、库存调整、手动对账；产品名/规格/库存与 Redis 活动池展示 |
+| `static/admin/components/reconcile.js` | 单活动触发对账、差异列表筛选、期望/实际 JSON 证据查看、人工标记 FIXED |
+| `static/admin/components/aftersales.js` | 售后列表/筛选/分页、详情、商品与自述事实、同意/拒绝/确认收货；秒杀订单仅退款审核提示不可再次购买 |
+| `static/admin/seckill.html` | 旧指标页已改为跳转到 `/admin/index.html#dashboard` 的兼容入口 |
+| `static/admin/components/...` | 各页面通过现有 `/api/admin/seckill/**`、`/api/admin/aftersales/**` 接口工作；活动创建页的商品下拉复用 `GET /api/products` |
+
+### 3. 前端依赖的后端补齐
+
+- 新增 `GET /api/admin/seckill/activities?page=&size=&status=&keyword=`：
+  - `SeckillAdminController.listActivities` → `SeckillAdminService.listActivities`；
+  - `SeckillAdminRepository.countActivities/findActivityIds` 使用占位符拼接状态/名称筛选，按 id 倒序分页；
+  - 列表完全不读取 Redis 活动池库存，避免 Redis 故障拖慢管理列表；活动详情仍通过 `getActivity` best-effort 读取 Redis，读取失败只把该字段降级为 null。
+- 扩展 `SeckillAdminRepository.ActivityProductAdminRow`、`SeckillActivityProductAdminVO`：
+  - 活动商品查询 LEFT JOIN `products`，返回 `productName/productSpec/productStock`；
+  - 修复活动详情/列表商品显示只依赖商品 ID 的问题；库存锁查询仍只锁活动商品行，不额外锁商品行。
+- 活动列表 VO 仍复用 `SeckillActivityAdminVO`；`PageResult` 复用现有分页结构。
+- 现有创建/冻结/解冻/调库存/对账/差异处理/售后审核接口直接复用，没有重复实现业务规则。
+
+### 4. 管理员前端能力边界与注意
+
+- 当前控制台可完成（在第二十节升级后）：管理员独立账号登录 → 查看概览 → 创建/预热活动 → 查看详情与商品库存 → 冻结/解冻 → 调整库存 → 手动对账/查看差异/标记处理 → 售后审核/拒绝/确认收货；
+- 管理员 JWT 存在浏览器 `sessionStorage.sg_admin_jwt`；不同标签页/浏览器需要重新登录；
+- 高风险管理操作均带前端确认或二次弹窗；后端仍保留 requestId 幂等与审计；
+- 尚未实现：细粒度 RBAC、活动编辑、管理员审计列表、管理员订单/资格/台账查询、告警历史/确认、外部告警渠道；独立管理员账号已在第二十节实现；
+- 活动列表/创建页商品下拉依赖 `/api/products`，最多拉取前 200 条；商品很多时需要后续增加管理员专用商品分页查询接口。
+
+### 5. 验证结果
+
+- `mvnw.cmd -o -q test` 全量 Java 测试通过：`AfterSaleServiceIntegrationTest` 13、`SeckillCompletionIntegrationTest` 5、`PythonAgentStreamTest` 4、`SalesWIthAgentApplicationTests` 1，共 23 个用例，0 failure / 0 error；
+- `SeckillCompletionIntegrationTest` 新增管理端活动列表用例：分页、状态/名称筛选、商品名/规格/商品库存映射、列表不读取 Redis 活动池库存、非法状态参数拒绝；
+- `static/admin/**` 下 JS 全部 `node --check` 通过；`mvnw.cmd -o -q -DskipTests compile` 通过，最新静态资源已复制到 `target/classes/static/admin`；
+- 未做真实浏览器点击联调；需在运行中的应用里用独立管理员账号登录后走一遍创建活动→首页购买→对账→售后审核链路（第二十节已替换旧 X-Admin-Token 方案）。
+
+---
+
+## 二十、独立管理员账号与用户/管理员登录分流（2026-12-22）
+
+### 1. 设计目标
+
+- 管理员使用独立账号，不再借用商城 `users` 账号；
+- 用户与管理员共用登录入口页面，但通过「用户登录 / 管理员登录」明确分流；
+- 用户登录成功进入商城 SPA；管理员登录成功进入 `/admin/index.html` 管理控制台；
+- 管理员接口只接受管理员 JWT，用户接口只接受用户 JWT，彻底移除共享 `X-Admin-Token`。
+
+### 2. 数据模型
+
+新增迁移脚本 `docs/sql/admin_account.sql`（幂等，已在本机 MySQL 执行）：
+
+- `admin_user`：`id`、`username` 唯一、`password_hash`（BCrypt）、`nickname`、`role_code`（默认 `SUPER_ADMIN`）、`status`（1 启用/0 禁用）、`last_login_at`、`created_at`、`updated_at`；
+- 种子管理员：`admin / admin123456`（仅用于本地开发/首次初始化，生产必须更换或删除）；
+- 不与 `users` 表共用 ID、手机号或密码字段；`admin_user` 中不存在普通用户注册入口。
+
+### 3. 后端认证与 token 隔离
+
+| 类/接口 | 作用 |
+|---|---|
+| `Entity/AdminUserEntity`、`Repository/AdminAccountRepository` | 查询管理员账号、更新最近登录时间 |
+| `Service/AdminAuthService(+Impl)` | 管理员登录：查 `admin_user` + BCrypt 校验密码；状态禁用/账号不存在/密码错误统一返回「管理员账号或密码错误」；签发管理员 token；当前身份查询；登出写黑名单 |
+| `Controller/AdminAuthController` | `POST /api/auth/admin/login`（公开）、`GET /api/admin/auth/me`、`POST /api/admin/auth/logout` |
+| `Security/JwtTokenService` | 新增 claim `typ`：用户 token 为 `USER`、管理员 token 为 `ADMIN`；管理员 token 带 `role`；保留对无 `typ` 旧用户 token 的兼容 |
+| `Interceptor/AdminAuthenticationInterceptor` | `/api/admin/**` 只接受 `typ=ADMIN` 且签名有效、未黑名单、管理员启用；把 adminId 写入 `UserContext` 供现有管理服务记录操作人 |
+| `Interceptor/JwtAuthenticationInterceptor` | `/api/**` 用户接口遇到管理员 token 直接返回 401「请使用用户账号登录」 |
+| `Config/WebMvcConfig` | `/api/admin/**` 从用户 JWT 拦截器排除，由管理员拦截器单独处理；`/api/auth/admin/login` 公开 |
+| `application.yaml` | 移除 `app.seckill.admin-token` 配置（原 `X-Admin-Token` 方案废弃） |
+
+鉴权边界：
+
+```text
+用户登录 POST /api/auth/login       -> 用户 JWT typ=USER  -> 只可访问 /api/**（非 admin）
+管理员登录 POST /api/auth/admin/login -> 管理员 JWT typ=ADMIN -> 只可访问 /api/admin/**
+```
+
+管理员接口需要 Redis 校验 JWT 黑名单；Redis 未运行时管理员登录接口本身可用，但进入控制台后 `/api/admin/auth/me` 及管理接口会失败。
+
+### 4. 用户登录安全修复
+
+原 `LoginRepository.login` 只查询手机号是否存在，未校验密码；本轮改为：
+
+- 回表读取 `users.password`（BCrypt）；
+- `passwordEncoder.matches` 校验失败或账号不存在统一抛「手机号或密码错误」；
+- 成功后才签发 `typ=USER` token。
+
+### 5. 前端登录与页面分流
+
+- `static/js/components/LoginView.js`：
+  - 顶部增加「用户登录 / 管理员登录」切换；
+  - 用户登录保留手机号/密码、注册、验证码等原有逻辑，成功后 `go('#/')` 进入商城；
+  - 管理员登录使用独立账号/密码表单，成功后 `Auth.adminLogin` 写入 `sg_admin_jwt`/`sg_admin_info`，整页跳转 `/admin/index.html`。
+- `static/js/api.js`、`static/js/store.js`：
+  - 新增 `API.adminLogin` 与 `Auth.adminLogin`；
+  - 401 处理排除 `/auth/admin/login`，避免管理员密码错误触发用户登出。
+- `static/admin/api.js`：
+  - 只读取 `sg_admin_jwt`，请求头只带 `Authorization: Bearer <adminJwt>`；
+  - 新增管理员 `login/me/logout`；
+  - 删除 `X-Admin-Token`、`sg_admin_token` 逻辑。
+- `static/admin/app.js`：
+  - 管理控制台门禁改为校验 `sg_admin_jwt`，启动时调用 `/api/admin/auth/me` 验证管理员账号仍启用；
+  - 登录表单改为管理员账号/密码；
+  - 顶栏显示当前管理员昵称/角色，提供「退出管理员登录」；
+  - 不再要求填写共享管理员令牌。
+- `static/admin/seckill.html`：旧指标页改为跳转到新版控制台。
+- `static/css/pages.css`：增加登录页用户/管理员切换样式；`static/admin/admin.css` 增加管理员身份显示样式。
+
+### 6. 验证结果
+
+- 全量 `mvnw.cmd -o -q test` 通过：共 34 个 Java 测试用例，0 failure / 0 error：
+  - `AdminAuthIntegrationTest`：3（种子管理员 BCrypt 登录、管理员 token 声明、错误密码/不存在账号统一拒绝、当前身份、用户 token 非管理员 token、用户登录密码校验）
+  - `AuthInterceptorTest`：4（管理员拦截器接受管理员 token 并写入 adminId、拒绝用户 token、拒绝缺失头/禁用管理员、用户拦截器拒绝管理员 token）
+  - `AfterSaleServiceIntegrationTest`：17
+  - `SeckillCompletionIntegrationTest`：5
+  - `PythonAgentStreamTest`：4
+  - `SalesWIthAgentApplicationTests`：1
+- 登录页、管理控制台及既有组件的 JS 全部 `node --check` 通过；修改的 Vue 模板通过编译器模板校验；
+- `mvnw.cmd -o -q -DskipTests compile` 通过，最新静态资源已复制到 `target/classes`；
+- 未做真实浏览器点击联调；需在运行中的应用里验证：用户登录进入商城、管理员登录进入控制台、管理员刷新/退出、用户 token 访问 `/api/admin/**` 被拒绝、管理员 token 访问用户接口被拒绝（后两项已用拦截器单元测试覆盖）。
+
+### 7. 尚未实现 / 后续
+
+- 管理员账号增删改、修改密码、重置密码界面/接口；目前通过 `docs/sql/admin_account.sql` 初始化一个管理员，后续可补管理员管理页；
+- 细粒度角色权限（当前 `role_code` 仅存储与展示，未做接口级授权矩阵）；
+- 管理员登录限流、验证码、密码复杂度校验、登录失败锁定；
+- 独立管理员操作审计列表（现有秒杀审计仍保留 operatorId=adminId）；
+- 生产环境必须修改默认管理员密码并移除默认种子账号风险。
+
+---
+
+## 二十一、重复抢购已有成功订单的前端错误提示修复（2026-12-22）
+
+### 1. 问题现象
+
+- 用户第一次抢购成功后，秒杀商品 `per_user_limit=1`；
+- 用户再次点击同一活动商品，页面仍提示「抢购成功」；
+- 实际没有生成新订单，原有订单仍在。
+
+### 2. 根因
+
+- 后端设计本身是正确的幂等行为：Redis 用户槽位为 `S|<orderNo>` 时，`seckill_accept.lua` 返回 `EXISTING_SUCCESS|<orderNo>`，不扣库存、不写新资格、不生成新订单；
+- `SeckillAdmissionServiceImpl.existingSuccess` 返回 `state=SUCCESS`、`message=已有成功订单`、原订单号/支付截止时间；
+- 前端 `SeckillView.js` 只判断 `state === 'SUCCESS'`，无论是否命中已有订单，都固定：
+  - toast 提示「抢购成功，请尽快确认支付」；
+  - 结果卡标题显示「抢购成功」；
+  - 因此把“幂等命中已有订单”错误展示成了“本次抢购成功”。
+
+### 3. 修复内容
+
+#### 后端
+
+- `VO/SeckillSubmitVO` 新增：
+  - `existingOrder`：本次提交是否命中的是用户已有成功订单；
+  - `orderStatus`：原订单/新订单当前履约状态（待支付/待发货/待收货/已完成等）。
+- `SeckillAdmissionServiceImpl.existingSuccess`：
+  - 设置 `existingOrder=true`；
+  - 文案改为「您已抢购过该商品，已有成功订单，请勿重复抢购」；
+  - 带回原订单号、支付截止时间、资格 id、订单状态；
+  - Lua `EXISTING_SUCCESS` 仍然不扣库存、不生成新订单，幂等语义不变。
+- `SeckillResultServiceImpl.success` 也带回订单状态，但明确 `existingOrder=false`（结果轮询是当前资格订单结果，不是重复提交命中原订单）。
+
+#### 前端
+
+- `api.js` 的 `mapSeckillResult` 映射 `existingOrder`、`orderStatus`；
+- `SeckillView.js`：
+  - `newAttempt` / `updateAttempt` 保存 `existingOrder`、`orderStatus`；
+  - 提交返回 `SUCCESS + existingOrder=true` 时，toast 改为「您已抢购过该商品，已展示原订单，不能重复抢购」；
+  - 结果卡标题按类型显示：
+    - 新抢到：`抢购成功`；
+    - 命中已有订单：`已抢购过`；
+  - 命中已有订单时展示原订单号、订单状态和「查看已有订单」按钮；如原订单仍待支付，才显示支付截止时间；已支付/已发货等不再显示“请在…前支付”；
+  - 新抢到的成功订单仍保留支付截止时间与「查看订单 / 去支付」；
+  - `sessionStorage` 中保存的 attempt 也会保留 `existingOrder`，刷新页面后仍显示“已抢购过”。
+
+### 4. 验证结果
+
+- 新增 `SeckillAdmissionExistingOrderTest`（Mockito 单元测试，不依赖 Redis）：
+  - 模拟 Redis 返回 `EXISTING_SUCCESS|SKOLD001`，断言 `state=SUCCESS`、`existingOrder=true`、原订单号/资格 id/订单状态、提示文案包含“请勿重复抢购”；
+  - 模拟 `ACCEPTED`，断言 `state=PROCESSING`、`existingOrder=false`。
+- `SeckillCompletionIntegrationTest` 5 个用例继续通过；全量 Java 测试 36 个用例全部通过（`AdminAuthIntegrationTest` 3、`AfterSaleServiceIntegrationTest` 17、`PythonAgentStreamTest` 4、`AuthInterceptorTest` 4、应用上下文 1、`SeckillAdmissionExistingOrderTest` 2、`SeckillCompletionIntegrationTest` 5）；
+- `SeckillView.js`、`api.js` 通过 `node --check`，Vue 模板编译检查通过（新增 existingOrder 条件分支）；
+- 未做真实浏览器重复点击联调；需要重启/重新编译应用后确认第二次点击只显示“已抢购过”和原订单，不出现“抢购成功” toast/标题。
+
+---
+
+## 二十二、P0：售后只读预检支撑接口 + 政策口径对齐（2026-12-22）
+
+### 1. 目标与边界
+
+- 用户要求实现 P0 ①售后回答硬校验、②预检支持商品行/数量/金额、③政策 RAG 真实索引与 E2E，明确不做 ④RAG/planner 路由评测集；预检粒度选择「Java 提供只读预检支撑接口」。
+- 分工：订单/商品行事实、可退数量、累计占用、整单/部分规则与金额试算由 Java 权威计算；政策条款/判定解释、售后回答硬校验与 RAG 由 Python 承担；不开放 Agent 代提交/代审核/代填物流接口。
+- 本接口只读：`@Transactional(readOnly = true)`，不加锁、不创建/修改售后单、库存、优惠券、订单或 Outbox；预检结果仍是 advisory，最终以用户真实提交售后时的加锁/幂等/状态机校验为准。
+
+### 2. 新增接口与数据契约
+
+- 新增 `POST /internal/aftersales/precheck`（`InternalAfterSaleController`，鉴权沿用 `X-Internal-Token + X-User-Id` / `PythonAgentInterceptor` / `UserContext`），请求 `AfterSalePrecheckDTO`：
+  - `orderNo`（必填，归属校验失败抛 40006）；
+  - `afterSaleType`（`REFUND_ONLY` / `RETURN_REFUND`；`EXCHANGE` 由 Python 政策层直接拒绝，不进入 Java 预检）；
+  - `items`（可选）：`AfterSalePrecheckItemDTO{orderItemId?, productId?, spec?, quantity}`；优先 `orderItemId`，缺失时用 `productId(+spec)` 在订单行内解析，多候选/不存在/数量非法返回 40016。
+- 返回 `AfterSalePrecheckVO`：
+  - 订单事实：`orderNo/status/orderType/receiveTime/paidAt/afterSaleActive/afterSaleType/policyVersion`；
+  - `fullOrderRequired`（秒杀或非已完成订单必须整单）、`itemsProvided`、`fullOrderAutoSelected`；
+  - `itemsValid`（null=未做商品行校验；true/false=校验结果）、`itemErrorCode`、`itemErrorMessage`；`applyAmount`（所选商品行预检可退金额）；`maxRefundAmount`（已完成普通订单未指定 items 时按剩余可退数量估算的最大可退金额）；
+  - `items`：每行 `orderItemId/productId/productName/spec/price/purchasedQuantity/usedQuantity/availableQuantity/requestedQuantity/refundAmount`。
+- 未传 `items` 时的行为：待发货/待收货/秒杀订单自动按整单试算（仅有的合法申请方式，返回整单 `applyAmount`）；已完成普通订单不自动选行，返回每行可退数量与 `maxRefundAmount`，最终金额待调用方选择商品行/数量后确定。
+- 新增文件：`DTO/AfterSalePrecheckDTO`、`DTO/AfterSalePrecheckItemDTO`、`VO/AfterSalePrecheckVO`、`VO/AfterSalePrecheckItemVO`；`Service/AfterSaleService` 增 `precheck`；`Service/Impl/AfterSaleServiceImpl` 实现；`Agent/AgentController/InternalAfterSaleController` 增 POST `/precheck`。
+
+### 3. 与已有 `apply` 的关系（避免口径漂移）
+
+- 原 `apply` 中“商品明细读取 → 数量校验（整单必须全行/全量；已完成普通订单按 `usedQuantities + requested <= purchased`）→ 折扣分摊/行退款金额/合计计算 → 构造 `AfterSaleItemEntity`”抽取为私有 `evaluateItems` + `calculateItems`，`apply` 与 `precheck` 共用：
+  - 整单/待发货/待收货/秒杀（含已完成秒杀）必须选择全部订单行且数量等于购买数量，否则 40016「未发货/待收货订单仅支持整单申请仅退款」；
+  - 已完成普通订单保留原分摊折扣、按行数量比例、`RoundingMode.HALF_DOWN` 口径；
+  - 累计占用查询仍为 `AfterSaleRepository.getUsedQuantitiesByOrderItem`（进行中/已完成售后单都计入），保证部分售后后预检与提交一致；
+  - `getOrdersItems` 与用量查询在原 `apply` 锁单后使用，在 `precheck` 只读事务中使用；预检不做 `lockOrder`、不做幂等键检查与状态写入。
+- 按当前 Java 售后口径（2026-12-21 秒杀补齐）同步：已支付秒杀订单仅支持整单仅退款（待发货/待收货无时限；已完成需在 `receive_time + 7×24h` 内），不支持退货退款，退款后资格不恢复；但秒杀预检只计算订单事实/商品行，不执行提交时的活动资格/退款台账副作用。
+- 政策版本：`app.after-sale.policy-version` 默认值在 `application.yaml` 与 `AfterSaleServiceImpl` 由 `2026-12-21.1` 升为 `2026-12-21.2`，与 Python `after_sale_policy.yaml` 对齐（覆盖 §8 中旧版本记录）；旧售后单保留各自 `policyVersion` 审计值。
+
+### 4. 测试与验证
+
+- `AfterSaleServiceIntegrationTest` 新增 4 个真实 MySQL（事务回滚）用例：
+  - `precheckAutoSelectsFullOrderAndComputesAmount`：待发货普通订单不传 items → `fullOrderRequired=true/fullOrderAutoSelected=true/itemsValid=true`，整单金额 190.00，行数量 2/2、可用 2；
+  - `precheckPartialItemOnPendingOrderRejected`：待发货只退 1 件 → `itemsValid=false`、40016、消息含“整单”、`applyAmount=null`；
+  - `precheckCompletedPartialAndCumulativeAvailableQuantity`：已完成普通订单不传 items 返回 `maxRefundAmount=100.00`；通过 `productId` 预检退 1 件返回 50.00；完成一笔部分退货后已占用 1、可用 1、最大可退 50；再退 2 件返回 40016「售后数量超过可申请数量」；
+  - `precheckRejectsOtherUsersOrder`：越权订单 40006。
+- 测试结果：`AfterSaleServiceIntegrationTest` **17/17**；`mvnw test` 全量 **36/36** 通过（`AdminAuthIntegrationTest` 3、`AfterSaleServiceIntegrationTest` 17、`PythonAgentStreamTest` 4、`AuthInterceptorTest` 4、应用上下文 1、`SeckillAdmissionExistingOrderTest` 2、`SeckillCompletionIntegrationTest` 5）。
+- 真实联调（2026-12-22）：运行中的 Java `127.0.0.1:8080` 已暴露 `/internal/aftersales/precheck`；Python 服务 `8000` 以真实订单 `SG20261214191658787145`（用户 8，待发货普通单）调用整单预检返回 AS-201/金额 4088.00；同一订单传 `items=[{product_id:2, quantity:1}]` 返回 `itemsValid=false`/40016「未发货/待收货订单仅支持整单申请仅退款」；Python 工具最终决策覆盖为 ineligible/AFTER_SALE_ITEM_INVALID。Python 侧政策 RAG 已重建 `policies`（`2026-12-21.2`，13 chunk）并通过 SSE 真实问答验证，详见 Python 仓 `.docs/Agent-完成步骤清单.md` §3.10/§3.11。
+- 未做：不提供 Agent 写接口；不做跨用户/并发的预检锁单（预检本质无锁；并发重复提交仍由 `apply` 的订单行锁 + 幂等键 + 活跃售后总量校验兜底）；真实浏览器前端售后流程未在本轮变更。
+
+---
+
+## 二十三、商城后台扩展与 RBAC（2026-12-22）
+
+### 1. 本轮确认的产品决策
+
+- 管理端由“秒杀管理后台”扩展为完整商城后台：商品、订单、优惠券、轮播图，同时保留秒杀活动/对账/售后模块。
+- 管理员角色四类：
+  - `SUPER_ADMIN` 超级管理员
+  - `OPERATOR` 运营
+  - `AFTER_SALE_REVIEWER` 售后审核
+  - `MONITOR_VIEWER` 只读监控
+- 存在 `OPEN` 对账差异时，**服务端强制禁止解冻活动**（前端同时禁用解冻按钮）。
+- 允许管理员手动提前结束活动；复用统一活动结束释放链路，跳过 `end_at` 时间判断。
+- 高风险操作采用**前端二次确认**：库存调整、冻结/解冻、提前结束、管理员禁用/重置密码、商品/优惠券/轮播图删除、订单发货、售后审核、对账差异 resolve 均需要确认弹窗。本轮未实现“双人复核”审批单流程。
+- 超级管理员可在后台新增管理员、禁用/启用管理员、重置管理员密码；管理员首次登录**不强制改密**。
+- 告警通知渠道：飞书群机器人（`FEISHU_WEBHOOK_URL`，可选 `FEISHU_WEBHOOK_SECRET` 签名）。
+
+### 2. RBAC 权限矩阵
+
+| 权限点 | SUPER_ADMIN | OPERATOR | AFTER_SALE_REVIEWER | MONITOR_VIEWER |
+|---|---|---|---|---|
+| 运行概览 `DASHBOARD_VIEW` | ✅ | ✅ | ✅ | ✅ |
+| 活动查看 `ACTIVITY_VIEW` | ✅ | ✅ | ❌ | ✅ |
+| 活动写操作 `ACTIVITY_MANAGE` | ✅ | ✅ | ❌ | ❌ |
+| 对账查看 `RECONCILE_VIEW` | ✅ | ✅ | ❌ | ✅ |
+| 对账写操作 `RECONCILE_MANAGE` | ✅ | ✅ | ❌ | ❌ |
+| 售后查看 `AFTER_SALE_VIEW` | ✅ | ✅ | ✅ | ✅ |
+| 售后审核 `AFTER_SALE_REVIEW` | ✅ | ❌ | ✅ | ❌ |
+| 商品查看/管理 | ✅ / ✅ | ✅ / ✅ | ❌ / ❌ | ✅ / ❌ |
+| 订单查看 `ORDER_VIEW` | ✅ | ✅ | ✅ | ✅ |
+| 订单管理 `ORDER_MANAGE`（发货） | ✅ | ✅ | ❌ | ❌ |
+| 优惠券查看/管理 | ✅ / ✅ | ✅ / ✅ | ❌ / ❌ | ✅ / ❌ |
+| 轮播图查看/管理 | ✅ / ✅ | ✅ / ✅ | ❌ / ❌ | ✅ / ❌ |
+| 管理员账号管理 `ADMIN_USER_MANAGE` | ✅ | ❌ | ❌ | ❌ |
+
+实现方式：
+
+- `Security/AdminPermission.java` 权限枚举；
+- `Security/RequireAdminPermission.java` 注解，可放类或方法上；方法优先、类兜底；
+- `Security/AdminPermissionChecker.java` 四角色权限矩阵；
+- `AdminAuthenticationInterceptor` 在原有管理员 JWT/黑名单/启用状态校验后，根据 `HandlerMethod` 注解校验权限；**真实 HandlerMethod 未声明权限时默认拒绝（403）**，未知角色无法通过 `AUTHENTICATED`；非法权限返回 403「当前管理员角色无此操作权限」；
+- 原有管理员接口全部补权限注解：
+  - `SeckillAdminController`：概览 `DASHBOARD_VIEW`；活动查询 `ACTIVITY_VIEW`；创建/冻结/解冻/库存调整/手动结束 `ACTIVITY_MANAGE`；对账触发/差异处理 `RECONCILE_MANAGE`；差异查询 `RECONCILE_VIEW`；
+  - `AdminAfterSaleController`：列表/详情 `AFTER_SALE_VIEW`；审核动作 `AFTER_SALE_REVIEW`；
+  - `AdminAuthController`：`/me`、`/logout` 使用 `AUTHENTICATED`，仅要求有效管理员登录；
+  - 新增商城后台接口分别使用 `PRODUCT_*`、`ORDER_*`、`COUPON_*`、`BANNER_*`、`ADMIN_USER_MANAGE`。
+- 前端 `admin/app.js` 维护同一份角色权限矩阵的菜单/按钮显隐（最终以后端为准）；无权限的 hash 自动重定向到当前角色首个可用页面；操作按钮按权限隐藏；只读角色不显示任何写操作。
+
+### 3. 管理员账号管理
+
+- 新增 `AdminAccountController`（`/api/admin/users`，类级 `ADMIN_USER_MANAGE`）：
+  - `GET /api/admin/users?page=&size=&keyword=&role=&status=`：分页列表，不返回密码哈希；
+  - `POST /api/admin/users`：`username/password/nickname/role`，BCrypt 存储；用户名唯一、密码 8~72 位、角色必须为四类角色之一；
+  - `POST /api/admin/users/{id}/status`：启用/禁用；不能禁用当前登录账号；至少保留一个启用的超级管理员；
+  - `POST /api/admin/users/{id}/reset-password`：重置密码，BCrypt 存储；管理员首次登录不强制改密。
+- 并发创建同名账号由 `admin_user.username` 唯一索引兜底并转换为业务错误“管理员账号已存在”。
+- `AdminAccountRepository` 新增分页/搜索/插入/状态/重置密码/活跃超管计数。
+- 前端新增「管理员账号」页面（仅超级管理员可见），含角色/状态筛选、新增弹窗、禁用/启用和重置密码二次确认弹窗。
+
+### 4. 手动提前结束活动 + OPEN 差异门禁
+
+- `SeckillReleaseService` 新增 `endActivityManually(long activityId)`；`SeckillReleaseServiceImpl` 抽出 `endActivityInternal(activityId, force)`：
+  - 定时任务 `endActivity` 仍要求到达 `end_at`；
+  - 管理员手动结束 `force=true` 跳过时间判断；
+  - 两者共用同一套：锁活动 → Redis 活动池幂等回收 → DB 退回商品库存/写台账 → 关闭全部待支付订单 → 结束状态 CAS。
+- `SeckillAdminService.endActivity(activityId, requestId, operatorId)`：
+  - 写 `seckill_admin_audit`，动作 `END`，requestId 幂等重放；同一 requestId 用于其他活动/动作会拒绝；
+  - 已结束活动再次手动结束不重复调用释放，只补审计并返回当前活动；
+  - `SeckillAdminController` 新增 `POST /api/admin/seckill/activities/{activityId}/end`，权限 `ACTIVITY_MANAGE`。
+- `SeckillAdminServiceImpl` 注入 `SeckillReconcileRepository`：
+  - `unfreezeActivity` 在任何解冻动作之前检查 `countOpenDiffs(activityId) > 0`，存在 OPEN 差异直接抛业务错误“存在未处理的对账差异，禁止解冻活动”；该检查位于 requestId 重放之前，避免借历史 requestId 重放绕过；
+  - `SeckillActivityAdminVO` 新增 `openDiffCount`；列表/详情统一返回；前端详情展示 OPEN 数量并在 >0 时禁用解冻按钮、同时显示提示。
+- 前端活动详情新增「提前结束活动」按钮（仅 `activities.manage` 可见），二次确认文案明确会回收活动池、关待支付订单且不可恢复。
+
+### 5. 商城后台模块（后端 + 前端）
+
+#### 商品
+
+- 后端：`AdminProductController` / `AdminProductService` / `AdminProductRepository` / `AdminProductDTO` / `AdminProductVO`：
+  - `GET /api/admin/products`（分页、关键字、分类；`PRODUCT_VIEW`）
+  - `GET /api/admin/products/{id}`（`PRODUCT_VIEW`）
+  - `POST /api/admin/products`、`PUT /api/admin/products/{id}`、`DELETE /api/admin/products/{id}`（`PRODUCT_MANAGE`）
+  - 校验名称/规格/分类/价格/库存/色相/图片地址长度；
+  - 删除前检查 `order_items`、`cart_items`、`seckill_activity_product`、`reviews`、`favorites` 引用，有引用拒绝删除；
+  - 新增/编辑/删除商品时同步维护 `product_search_doc` 搜索投影（upsert/delete），避免后台改价/改库存后 DB 搜索索引仍是旧值；订单链路仍由 Outbox `SearchIndexConsumer` 驱动；
+  - 商品销量由订单/退款链路维护，后台不直接改销量；历史订单仍使用订单明细快照。
+- 前端：`admin/components/products.js` 商品列表、搜索、分页、新增/编辑、删除二次确认。
+
+#### 订单
+
+- 后端：`AdminOrderController` / `AdminOrderService` / `AdminOrderRepository` / `AdminOrderVO`：
+  - `GET /api/admin/orders`（分页；订单号模糊、用户 ID、状态、订单类型筛选；`ORDER_VIEW`）
+  - `GET /api/admin/orders/{orderNo}`（订单、商品明细、收货地址快照、支付信息、售后占用摘要；`ORDER_VIEW`）
+  - `POST /api/admin/orders/{orderNo}/ship`（`ORDER_MANAGE`，复用 `OrdersService.shipOrders` 的原状态机、行锁与“存在进行中售后禁止发货”校验）
+  - 跨表查询 `after_sale_tickets.order_no` 时显式 `COLLATE utf8mb4_0900_ai_ci`，解决本地表间 collation 不一致导致的 SQL 1267。
+- 前端：`admin/components/orders.js` 跨用户订单列表、详情弹窗、发货二次确认；存在进行中售后时隐藏/禁止发货并提示。
+
+#### 优惠券
+
+- 后端：`AdminCouponController` / `AdminCouponService` / `AdminCouponRepository` / `AdminCouponDTO` / `AdminCouponVO`：
+  - `/api/admin/coupons` 列表、详情、新增、编辑、删除；权限 `COUPON_VIEW` / `COUPON_MANAGE`；
+  - 校验名称、门槛、优惠金额（优惠金额不得大于门槛）、品类、有效天数、发放总量；总量不能小于已领取数量；
+  - 已被用户领取的模板禁止删除，只能下架；
+  - 前台 `CouponsRepository.listCoupons` 改为只查询 `status = 1`，使后台上架/下架真实影响用户可领取列表；领取/核销原子逻辑未变。
+- 前端：`admin/components/coupons.js` 列表、筛选、新增/编辑、删除确认。
+
+#### 轮播图
+
+- 后端：`AdminBannerController` / `AdminBannerService` / `AdminBannerRepository` / `AdminBannerDTO` / `AdminBannerVO`：
+  - `/api/admin/banners` 列表、详情、新增、编辑、删除；权限 `BANNER_VIEW` / `BANNER_MANAGE`；
+  - 校验标题、跳转类型（CATEGORY/PRODUCT/COUPON/URL）、跳转目标、时间窗口（结束必须晚于开始）、启用状态；
+  - 前台 `BannerRepository.getBanners` 补上 `enabled = 1` 并按 `sort, id` 排序；`BannerVO` 补 `bgColor` 返回，前端 mapBanner 的 `bg` 不再永远回退默认色。
+- 前端：`admin/components/banners.js` 列表、新增/编辑（含开始/结束时间、启用、排序、图片地址）、删除确认。
+
+### 6. 飞书告警
+
+- 新增 `Service/FeishuAlertNotifier`：
+  - 读取 `app.alert.feishu.enabled / webhook-url / secret / timeout-ms`；
+  - 未配置 `FEISHU_WEBHOOK_URL` 时 `isConfigured()=false`，自动跳过，不影响本地开发/测试；
+  - 配置后异步发送 `msg_type=text` 消息（`CompletableFuture.runAsync`），不阻塞告警巡检线程；网络异常只记录日志，不影响告警判定；
+  - 配置 `FEISHU_WEBHOOK_SECRET` 时按飞书自定义机器人规则追加 `timestamp` 与 `sign`（HMAC-SHA256，key=`timestamp+"\n"+secret`，空消息体，Base64）；
+  - 响应校验 `code=0`（或旧版 `StatusCode=0`）。
+- `SeckillAlertScheduler` 在告警集合变化时调用：
+  - 告警触发：`【秒杀告警】...`
+  - 全部解除：`【秒杀告警恢复】当前秒杀告警已全部解除`
+- `application.yaml` 新增 `app.alert.feishu.*`，环境变量：`FEISHU_ALERT_ENABLED`（默认 true）、`FEISHU_WEBHOOK_URL`、`FEISHU_WEBHOOK_SECRET`、`FEISHU_ALERT_TIMEOUT_MS`。
+
+### 7. 验证结果
+
+- 全量 Java 测试通过：**49 个用例，0 failure / 0 error**：
+  - 原有用例保持通过：`AdminAuthIntegrationTest` 3、`AfterSaleServiceIntegrationTest` 17、`PythonAgentStreamTest` 4、`AuthInterceptorTest` 4、应用上下文 1、`SeckillAdmissionExistingOrderTest` 2、`SeckillCompletionIntegrationTest` 5；
+  - 新增 `AdminRbacTest` 3：四角色权限矩阵、只读角色被方法权限 403、运营可创建商品但不能管理管理员账号；
+  - 新增 `SeckillAdminPolicyTest` 3：OPEN 差异禁止解冻、手动结束调用统一释放并写 END 审计、END 请求重放幂等；
+  - 新增 `FeishuAlertNotifierTest` 2：本地 HTTP Server 验证签名载荷、未配置 webhook 自动跳过；
+  - 新增 `AdminMallServiceIntegrationTest` 5（真实 MySQL、测试事务回滚）：商品 CRUD/引用校验、优惠券 CRUD/门槛校验、轮播图 CRUD、订单列表/详情可读、管理员账号创建/禁用/重置密码/非法参数拒绝。
+- 前端全部 admin JS 通过 `node --check`；全部 admin 组件与 `app.js` Vue 模板编译通过。
+- 未做真实浏览器联调与真实 Redis/Kafka 环境验证；管理员业务接口（除登录接口外）依赖 Redis 黑名单校验，必须在 Redis 可用环境做端到端回归。
+
+### 8. 本轮未实现/后续事项
+
+- 未实现双人复核流程（本轮采用前端二次确认 + 后端幂等/权限门禁；如需双人复核，需要新增审批单表、状态机、双管理员确认与审计页面）。
+- 未实现管理员修改自己密码的独立接口/页面；当前由超级管理员重置密码；首次登录不强制改密是按需求保留的现状。
+- 商品/优惠券/轮播图未做图片上传，使用 URL 输入。
+- 管理端订单本轮支持跨用户查询、详情与发货；没有新增管理员手动取消订单或后台支付/退款入口（售后审核仍走售后流程）。
+- 未做管理员新商城操作（商品/订单/优惠券/轮播图/管理员账号）的统一审计查询页面；秒杀操作仍写 `seckill_admin_audit`，其他模块目前以操作日志为主。
+- 登录限流/验证码/双人复核/MFA、RBAC 权限变更审批、管理端 E2E 自动化未实现。
+
+---
+
+## 二十四、可观测性跨服务 traceId 转发 + 政策治理 CI 配套（2026-12-22）
+
+### 1. 目标与边界
+
+- 用户要求补齐可观测性（指标、告警、与 Java traceId 跨服务关联）与政策版本治理（CI 版本同步/政策回归、冲突遮蔽分析、发布归档/灰度）。
+- Java 侧只做跨服务 trace 传递所需的最小改动：`PythonAgentStream`、`PythonAgentReply` 两个 Agent 转发类把当前 MDC traceId 作为 `X-Request-Id` 传给 Python；**未改 Controller/Service 业务逻辑、未改数据库/表结构**。
+- Java 不新增指标导出端；Python Agent 侧暴露 `/metrics` Prometheus 指标与 `/health/alerts` 进程内告警快照，Prometheus 规则在 Python 仓 `ops/observability/prometheus/agent_alerts.yml`。
+
+### 2. Java 改动
+
+- `Agent/PythonAgentStream.java`：构造 Python SSE 请求时读取 `MDC.get(TraceContext.MDC_KEY)`，非空时加 `X-Request-Id` 请求头；Python 入站中间件校验后写入 ContextVar，并在所有回调 Java `/internal/**` 时继续带同一个 `X-Request-Id`，Java `TraceIdFilter`（已存在）把该值写入 MDC 与响应头，从而串起“Java 网关请求 → Python parser/planner/executor/responder → Java 内部接口”的日志。
+- `Agent/PythonAgentReply.java`：旧非流式 `/agent/chat` 转发同样按当前 MDC traceId 条件添加 `X-Request-Id`（RestClient `RequestBodySpec.header`）。
+- `Agent/PythonAgentStreamTest.java`：新增 trace 头断言（测试中设置 MDC `trace-test-123`，断言 Python mock 收到的请求头等于该值）；`PythonAgentStreamTest` 4/4 通过。
+- 说明：`TraceContext.HEADER` 既有值为 `X-Request-Id`，未新增/修改常量；Python 侧使用同一 header 名和相同的 `[A-Za-z0-9._-]{1,64}` 校验规则。
+
+### 3. 政策治理 CI workflow（Java 仓）
+
+- 新增 `.github/workflows/policy-governance.yml`：
+  - 触发：`src/main/resources/application.yaml`、`AfterSaleServiceImpl.java` 变更的 push/PR，外加 daily schedule 与 `workflow_dispatch`；
+  - checkout 当前 Java 仓 + 变量 `vars.AGENT_SERVICE_REPOSITORY` 指定的 Python `agent-service` 仓（可选 `AGENT_SERVICE_REF`，默认 `master`；私有仓用 `secrets.AGENT_SERVICE_TOKEN`）；
+  - 安装 Python 依赖后运行 `python scripts/ci_policy_gate.py --java-root ../SalesWithAgent --eval-report ... --json-report ...`：解析 Python 政策 `policy_version` 与 Java `application.yaml`/`@Value` 默认值一致性，跑规则冲突/遮蔽分析，再以子进程调用 `scripts/eval_after_sale_policy.py` 跑 28 例政策回归，结果上传 artifact；
+  - 未配置 `AGENT_SERVICE_REPOSITORY` 时 workflow 明确报错提示配置仓库变量（避免静默跳过门禁）。
+- 本地等价验证：Python 仓 `scripts/check_policy_version_sync.py`、`scripts/analyze_policy_conflicts.py`、`scripts/eval_after_sale_policy.py`、`scripts/ci_policy_gate.py`、`scripts/policy_release.py` 均可执行；当前三处版本均为 `2026-12-21.2`，门禁 PASS；Java `application.yaml`/Service 默认版本未再漂移。
+
+### 4. 测试与验证（2026-12-22）
+
+- Java：`mvnw test` 全量 **49/49** 通过（含 `AfterSaleServiceIntegrationTest` 17、`PythonAgentStreamTest` 4、`AdminAuthIntegrationTest` 3、`AdminRbacTest` 3、`AdminMallServiceIntegrationTest` 5、`FeishuAlertNotifierTest` 2、`SeckillAdminPolicyTest` 3、`SeckillAdmissionExistingOrderTest` 2、`SeckillCompletionIntegrationTest` 5、`AuthInterceptorTest` 4、上下文 1）；本轮改动文件为 `PythonAgentStream.java`、`PythonAgentReply.java`、`PythonAgentStreamTest.java`。
+- Python：全部 16 个 `scripts/test_*.py` 通过（新增 `test_observability.py`、`test_policy_governance.py`，含真实 Postgres `test_graph1_postgres.py`）；`ci_policy_gate.py --java-root C:\SalesWithAgent\SalesWIthAgent` PASS；`/metrics`/`/health/alerts`/`/health/policy-index` 在运行中的 Python 服务实测 200（带 `X-Request-Id` 回写一致）。
+- 未做/注意：Prometheus/Alertmanager 进程未在本机启动，规则 YAML 仅做语法/键名校验；真实跨服务日志串联依赖 Java 进程重启后加载新的 Agent 转发类（本轮 Java 8080 在后段未监听，未做真实 Java→Python trace E2E，仅 Java 单测 + Python 实测入站/响应头与出站头）；生产灰度按 `ops/policy/README.md` 的实例级 `AFTER_SALE_POLICY_FILE` 流程执行，未做按用户/会话流量染色（产品拍板项）。
+
+---
+
+## 二十五、告警历史/确认/静默与业务经营看板（2026-12-22）
+
+### 1. 本轮新增范围
+
+- 告警历史：秒杀告警触发/恢复落库，管理端按状态、天数、关键字分页查询；
+- 告警确认：管理员确认后停止该告警的飞书重复提醒，告警仍保持 OPEN 直到指标恢复；
+- 告警静默：管理员选择 15 分钟~7 天静默期并填写原因，静默期内不发飞书提醒，到期后若告警仍未恢复则恢复提醒；
+- 业务经营看板：GMV、退款、净收入、客单价、支付率、订单结构、每日趋势、商品 Top 5、售后分布、运营快照；
+- 菜单：新增「经营看板」「告警历史」；后端新增 `ALERT_MANAGE` 权限点（超级管理员、运营可确认/静默，其他角色只读）。
+
+### 2. 告警历史数据模型
+
+新增幂等 SQL：[`docs/sql/seckill_alert_event.sql`](C:/SalesWithAgent/SalesWIthAgent/docs/sql/seckill_alert_event.sql)（本地 MySQL 已执行）。
+
+表 `seckill_alert_event` 关键字段：
+
+- `alert_key`：稳定告警键，如 `reconcile_open`、`activity_frozen`、`expired_pending_orders`、`outbox_backlog`、`counter_failed:<metric>`
+- `alert_type` / `severity` / `message` / `metric_value` / `threshold_value`
+- `status`：`OPEN` / `RESOLVED`
+- `first_triggered_at`、`last_seen_at`、`resolved_at`、`occurrence_count`
+- 确认：`acked`、`acked_by`、`acked_at`、`ack_note`
+- 静默：`silenced_until`、`silenced_by`、`silenced_at`、`silence_reason`
+- 通知：`notified`、`notified_at`（用于提醒间隔和恢复通知判断）
+- `open_alert_key` 生成列 + 唯一索引 `uk_alert_open_key`：同一 `alert_key` 同时只允许一条 `OPEN`，多实例并发巡检由数据库兜底
+
+告警状态机：
+
+```text
+条件出现 -> INSERT OPEN（first_triggered_at）
+条件持续 -> 更新 message/metric/last_seen_at
+条件消失 -> UPDATE status=RESOLVED, resolved_at（释放 open_alert_key）
+新一次触发 -> 新建一条 OPEN，历史保留
+```
+
+### 3. 告警同步与飞书提醒语义
+
+- `SeckillMonitorServiceImpl` 在原有 `alerts` 字符串列表之外新增 `alertItems`（稳定 key/类型/级别/数值/阈值），原 `alerts` 文案保持兼容；
+- `SeckillAlertScheduler` 每次巡检（默认 30 秒）：
+  1. 若任一监控指标为 `-1`（DB 读取失败），跳过本轮同步，避免把 OPEN 告警误判为已恢复；
+  2. 调 `SeckillAlertService.sync(alertItems, reminderMinutes)`：新建/刷新/恢复告警；
+  3. 对未确认、未静默且到提醒周期的告警发送飞书；首次触发立即发送，之后按 `app.alert.reminder-minutes`（默认 15 分钟）重复提醒；
+  4. 对本次恢复且此前通知过的事件发送恢复摘要；飞书未配置时只落历史、不发送、不标记 notified。
+- 确认/静默不改变告警 OPEN/RESOLVED 状态，只抑制提醒；静默到期后若条件仍存在，下一次到提醒周期会重新提醒。
+- 新增配置 `app.alert.reminder-minutes`，环境变量 `ALERT_REMINDER_MINUTES`。
+
+### 4. 告警历史/确认/静默接口
+
+新增 `AdminAlertController`（`/api/admin/alerts`）：
+
+```text
+GET  /api/admin/alerts?status=ALL|OPEN|RESOLVED&days=30&keyword=&page=1&size=10
+POST /api/admin/alerts/{id}/ack       body: { "note": "可选备注" }
+POST /api/admin/alerts/{id}/silence   body: { "minutes": 60, "reason": "必填原因" }
+```
+
+- 查询权限：`DASHBOARD_VIEW`（四类角色均可查看）
+- 确认/静默权限：`ALERT_MANAGE`（`SUPER_ADMIN`、`OPERATOR`）
+- 只能对 `OPEN` 告警确认/静默；已恢复返回业务错误
+- 静默时长 1~10080 分钟（7 天），原因必填且 ≤255 字
+- 返回 `SeckillAlertVO` 含确认人/静默人用户名、静默是否当前生效、是否已被抑制提醒（`suppressed`）
+
+新增前端 [`admin/components/alerts.js`](C:/SalesWithAgent/SalesWIthAgent/src/main/resources/static/admin/components/alerts.js)：
+
+- 状态/天数/关键字筛选、分页、10 秒自动刷新
+- 展示首次触发、级别、告警 key/内容、OPEN/RESOLVED、处置状态、最近发生/恢复时间
+- 确认弹窗（可选备注）、静默弹窗（时长 + 必填原因）
+- 无 `ALERT_MANAGE` 权限的只读角色只展示列表，不显示确认/静默按钮
+
+### 5. 业务经营看板
+
+#### 后端
+
+新增：
+
+- `AdminBusinessController`：`GET /api/admin/business/overview?days=7`（`DASHBOARD_VIEW`，四类角色可看）
+- `AdminBusinessService` / `Impl`
+- `AdminBusinessRepository`（只读聚合查询）
+- `AdminBusinessOverviewVO`（含 `DailyMetric`、`OrderTypeMetric`、`TopProductMetric`、`AfterSaleMetric`）
+
+统计口径（与 VO 注释、前端说明一致）：
+
+- 订单/成交：按 `orders.created_at` 落在期间内统计；`paid_at` 非空视为已支付；
+- GMV：期间创建且已支付订单的 `pay_amount` 合计，**未扣退款**；
+- 退款金额：`after_sale_tickets.status='COMPLETED'` 且 `refunded_at` 落在期间内的 `refund_amount` 合计；
+- 净收入：`GMV - 退款金额`；
+- 客单价：`GMV / 支付订单数`；
+- 支付率：期间创建订单中已支付订单数 / 期间创建订单数（百分比）；
+- 每日趋势：按订单创建日统计下单/支付/GMV，退款按退款完成日单独统计；前端用 GMV 做条形趋势；
+- 商品 Top 5：期间创建且已支付订单的 `order_items` 按销量降序，GMV 未扣退款；
+- 售后状态分布：期间创建的售后单按状态统计；
+- 运营快照（不随期间变化）：用户数、商品数、低库存商品数（`stock <= 10`）、上架优惠券、启用轮播、未结束/冻结活动、OPEN 差异、Outbox 待投递、待审核售后；
+- 非法天数（<1 或 >365）返回业务错误；`outboxBacklog` 读取失败返回 -1，前端显示“未知”。
+
+#### 前端
+
+新增 [`admin/components/business.js`](C:/SalesWithAgent/SalesWIthAgent/src/main/resources/static/admin/components/business.js)：
+
+- 期间切换：今天 / 近 7 天 / 近 30 天 / 近 90 天；
+- 汇总卡片：GMV、退款、净收入、支付订单、客单价、支付率、下单总数、已取消/待支付；
+- 订单结构表、每日趋势表（含 GMV 条形）、商品 Top 5、售后状态分布、运营快照卡片；
+- 页面明确展示统计口径，避免“GMV 未扣退款/净收入已扣退款”理解偏差。
+
+### 6. 权限矩阵补充
+
+- `ALERT_MANAGE` 仅授予 `SUPER_ADMIN`、`OPERATOR`；`AFTER_SALE_REVIEWER`、`MONITOR_VIEWER` 只能查看告警历史；
+- 「经营看板」「告警历史」对所有具备 `DASHBOARD_VIEW` 的角色可见；
+- 后端仍为最终校验（`AdminAlertController` 的 ack/silence 使用 `ALERT_MANAGE`，`AdminBusinessController` 使用 `DASHBOARD_VIEW`）。
+
+### 7. 验证结果
+
+- 新增 `SeckillAlertServiceIntegrationTest` 1 个（真实 MySQL，事务回滚）：
+  - 触发两个告警 -> 首次通知 -> 标记已通知后 15 分钟间隔内不重复通知 -> 提醒间隔为 0 时重新进入 notify；
+  - 确认/静默后 `sync` 不再返回待通知事件；
+  - 条件消失后置 RESOLVED、返回此前通知过的恢复列表；
+  - 已恢复告警不能再确认/静默；非法静默时长/空原因/非法状态筛选被拒绝。
+- 新增 `AdminBusinessServiceIntegrationTest` 2 个（真实 MySQL，只读）：
+  - 7 天看板返回 7 个每日点、2 个订单类型、6 个售后状态，金额/支付率/快照字段非空，日期范围正确；
+  - 天数 0/366 被拒绝。
+- `AdminRbacTest` 补充 `ALERT_MANAGE`：运营允许、售后审核/只读监控拒绝。
+- 全量 Java 测试：**52 个用例，0 failure / 0 error**：
+  - `AdminAuthIntegrationTest` 3、`AdminMallServiceIntegrationTest` 5、`AdminRbacTest` 3、`AfterSaleServiceIntegrationTest` 17、`PythonAgentStreamTest` 4、`AuthInterceptorTest` 4、`FeishuAlertNotifierTest` 2、应用上下文 1、`SeckillAdminPolicyTest` 3、`SeckillAdmissionExistingOrderTest` 2、`SeckillCompletionIntegrationTest` 5、`SeckillAlertServiceIntegrationTest` 1、`AdminBusinessServiceIntegrationTest` 2；
+- admin 前端全部 JS 通过 `node --check`；全部 admin Vue 模板（含新增 `business.js`、`alerts.js`）编译通过。
+- `SeckillAlertScheduler` 增加 `app.seckill.alert-scheduler-enabled` 开关（默认 `true`）；测试资源 `src/test/resources/application.properties` 中设为 `false`，避免后台巡检在自动化测试期间写真实告警历史库。
+
+### 8. 未做/后续
+
+- 告警历史还没有自动归档/清理策略（当前永久保留，可按需按时间归档）；
+- 告警确认/静默未接入钉钉/企业微信等其他渠道；飞书提醒规则已实现；
+- 业务看板没有导出 Excel/CSV，也没有按活动/品类维度细分（当前订单类型 + 商品 Top 5 + 售后分布 + 运营快照）；
+- 经营看板没有按小时粒度或自定义日期范围，当前固定为最近 N 天（1/7/30/90）；
+- 真实浏览器点击验证、真实飞书 webhook、真实 Redis/Kafka 环境仍待联调；
+- 告警历史/业务看板接口需要重启应用并确保已执行 `docs/sql/seckill_alert_event.sql`。

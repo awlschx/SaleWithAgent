@@ -144,6 +144,16 @@ public class SeckillReleaseServiceImpl implements SeckillReleaseService {
     @Override
     @Transactional
     public void endActivity(long activityId) {
+        endActivityInternal(activityId, false);
+    }
+
+    @Override
+    @Transactional
+    public void endActivityManually(long activityId) {
+        endActivityInternal(activityId, true);
+    }
+
+    private void endActivityInternal(long activityId, boolean force) {
         SeckillReleaseRepository.ActivityRow activity = releaseRepository.lockActivity(activityId);
         if (activity == null) {
             return;
@@ -152,7 +162,8 @@ public class SeckillReleaseServiceImpl implements SeckillReleaseService {
             return;
         }
         LocalDateTime now = LocalDateTime.now();
-        if (activity.endAt() != null && now.isBefore(activity.endAt())) {
+        // 定时任务必须等活动 end_at；管理员手动提前结束允许跳过该时间判断
+        if (!force && activity.endAt() != null && now.isBefore(activity.endAt())) {
             return;
         }
 

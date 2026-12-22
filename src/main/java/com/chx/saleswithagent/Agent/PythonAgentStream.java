@@ -117,10 +117,16 @@ public class PythonAgentStream {
             payload.put("userId", userId);
             String body = objectMapper.writeValueAsString(payload);
 
-            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + STREAM_PATH))
+            HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(URI.create(baseUrl + STREAM_PATH))
                     .timeout(REQUEST_TIMEOUT)
                     .header("Content-Type", "application/json")
-                    .header("Accept", "text/event-stream")
+                    .header("Accept", "text/event-stream");
+            // 跨服务 traceId：把当前 Java 网关请求的 traceId 传给 Python，Python 会继续透传给 /internal 调用
+            String traceId = MDC.get(TraceContext.MDC_KEY);
+            if (traceId != null && !traceId.isBlank()) {
+                requestBuilder.header(TraceContext.HEADER, traceId);
+            }
+            HttpRequest request = requestBuilder
                     .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                     .build();
 
@@ -154,7 +160,8 @@ public class PythonAgentStream {
                             String frameData = data.toString();
                             if ("done".equals(frameEvent)) {
                                 doneSeen = true;
-                                MessageVO reply = persistReply(conversationId, contentOf(frameData));
+                                MessageVO reply = persistReply(conversationId, contentOf(frameData),
+                                        extraOf(frameData));
                                 if (reply != null) {
                                     sink.event("persisted", Map.of("reply", reply));
                                 }
@@ -216,17 +223,41 @@ public class PythonAgentStream {
     }
 
     private void persistFallback(int conversationId, SseSink sink) {
-        MessageVO reply = persistReply(conversationId, FALLBACK);
+        MessageVO reply = persistReply(conversationId, FALLBACK, null);
         if (reply != null) {
             sink.event("persisted", Map.of("reply", reply));
         }
     }
 
-    private MessageVO persistReply(int conversationId, String content) {
+    private MessageVO persistReply(int conversationId, String content, String extraJson) {
         try {
+            if (extraJson != null && !extraJson.isBlank()) {
+                return supportRepository.insertReply(conversationId, content, "assistant", extraJson);
+            }
             return supportRepository.insertReply(conversationId, content, "assistant");
         } catch (Exception e) {
             log.error("persist reply failed conversationId={}", conversationId, e);
+            return null;
+        }
+    }
+
+    /**
+     * 从 Python done 帧提取 ui_action，落库到 agent_messages.extra = {"ui_action": ...}。
+     * 无 action/非 JSON/解析失败返回 null，不影响正常回复落库。
+     */
+    private String extraOf(String data) {
+        if (data == null || data.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(data);
+            JsonNode action = node.get("ui_action");
+            if (action == null || action.isNull() || action.isEmpty()) {
+                return null;
+            }
+            return objectMapper.writeValueAsString(Map.of("ui_action", action));
+        } catch (Exception e) {
+            log.warn("parse done ui_action failed: {}", e.toString());
             return null;
         }
     }

@@ -74,6 +74,55 @@ const SupportDemo = (() => {
 /* 正在进行的 SSE 流：按会话保存 AbortController，离开页面时统一取消 */
 const supportStreams = new Map();
 
+/* Agent 写操作只下发“打开现有业务界面”的 action；最终提交按钮始终由用户在业务界面点击。 */
+const SUPPORT_UI_ACTION_META = {
+  cart_checkout: {
+    title: '结算当前购物车',
+    desc: '打开结算页，确认收货地址和优惠券后，由您点击“提交订单”完成下单。',
+    button: '打开结算页',
+  },
+  order_cancel: {
+    title: '取消订单',
+    desc: '打开订单详情，核对订单信息后由您点击“取消订单”完成最终确认。',
+    button: '打开订单详情',
+  },
+  order_pay: {
+    title: '支付订单',
+    desc: '打开订单详情，由您点击“确认支付”完成支付。',
+    button: '打开订单详情',
+  },
+  order_receive: {
+    title: '确认收货',
+    desc: '打开订单详情，由您点击“确认收货”完成最终确认。',
+    button: '打开订单详情',
+  },
+  order_review: {
+    title: '评价商品',
+    desc: '打开订单详情，选择商品后由您填写星级和评价内容并提交。',
+    button: '打开订单详情',
+  },
+  after_sale_apply: {
+    title: '申请售后',
+    desc: '打开订单详情和售后申请弹窗，核对售后类型、商品行与数量后，由您点击“提交售后申请”。',
+    button: '打开售后申请',
+  },
+  after_sale_cancel: {
+    title: '取消售后申请',
+    desc: '打开“我的售后”并定位到该售后单，由您点击“取消申请”完成最终确认。',
+    button: '打开我的售后',
+  },
+  after_sale_return: {
+    title: '填写退货物流',
+    desc: '打开“我的售后”和对应售后单的退货物流弹窗，由您填写物流信息并提交。',
+    button: '打开我的售后',
+  },
+  address_edit: {
+    title: '修改收货地址',
+    desc: '打开收货地址管理，选择要修改的地址后由您编辑并保存。',
+    button: '打开地址管理',
+  },
+};
+
 Comps.SupportView = {
   data() {
     return {
@@ -293,6 +342,72 @@ Comps.SupportView = {
       this.stickToBottom = true;
       await this.dispatchMessage(this.activeId, message);
     },
+    uiActionMeta(action) {
+      return SUPPORT_UI_ACTION_META[(action && action.action) || ''] || {
+        title: '操作入口',
+        desc: '打开对应业务界面完成操作，最终确认由您在界面中点击。',
+        button: '打开界面',
+      };
+    },
+    actionTitle(action) { return this.uiActionMeta(action).title; },
+    actionDesc(action) { return this.uiActionMeta(action).desc; },
+    actionButton(action) { return this.uiActionMeta(action).button; },
+    async openUiAction(action) {
+      if (!action || !action.action) return;
+      if (!Auth.require()) return;
+      const p = action.params || {};
+      const no = p.orderNo;
+      const ticketNo = p.ticketNo;
+      try {
+        if (action.action === 'cart_checkout') {
+          /* 只允许结算当前购物车：重新拉取服务端购物车并使用已勾选商品，不创建商品/不改成 buyNow */
+          await Cart.load();
+          const items = Cart.sel().map(({ id, spec, qty, n }) => ({ id, spec, qty, n }));
+          if (!items.length) {
+            toast('购物车没有选中的商品，请先在购物车勾选');
+            Store.cartOpen = true;
+            return;
+          }
+          Store.cartOpen = false;
+          Store.co = { items, fromCart: true, key: idempotencyKey(), submitting: false };
+          return;
+        }
+        if (['order_cancel', 'order_pay', 'order_receive', 'order_review'].includes(action.action)) {
+          if (!no) { toast('缺少订单号，请重新咨询'); return; }
+          if (action.action === 'order_review') {
+            Store.uiPreset = {
+              kind: 'order_review', orderNo: no,
+              productId: p.productId ?? null, spec: p.spec ?? null,
+            };
+          }
+          go('#/me/orders/' + encodeURIComponent(no));
+          return;
+        }
+        if (action.action === 'after_sale_apply') {
+          if (!no) { toast('缺少订单号，请重新咨询'); return; }
+          Store.uiPreset = {
+            kind: 'after_sale_apply', orderNo: no,
+            afterSaleType: p.afterSaleType || '', items: p.items || [],
+          };
+          go('#/me/orders/' + encodeURIComponent(no));
+          return;
+        }
+        if (action.action === 'after_sale_cancel' || action.action === 'after_sale_return') {
+          if (!ticketNo) { toast('缺少售后单号，请重新咨询'); return; }
+          Store.uiPreset = { kind: action.action, ticketNo };
+          go('#/me/aftersales');
+          return;
+        }
+        if (action.action === 'address_edit') {
+          Store.uiPreset = { kind: 'address_edit', addressId: p.addressId ?? null };
+          go('#/me/address');
+          return;
+        }
+        toast('暂不支持该操作入口');
+      } catch (e) {
+        toast(e.message || '打开操作界面失败，请稍后重试');
+      }
+    },
     async dispatchMessage(conversationId, message) {
       this.sendingById[conversationId] = true;
       message.status = 'SENDING';
@@ -347,6 +462,7 @@ Comps.SupportView = {
         };
 
         let persistedReply = null;
+        let liveAction = null;
         const onEvent = (name, data) => {
           data = data || {};
           if (name === 'meta') {
@@ -389,6 +505,7 @@ Comps.SupportView = {
             syncConversation(reply.content, reply.createdAt || Date.now());
             scrollIfNeeded();
           } else if (name === 'done') {
+            if (data.ui_action) liveAction = data.ui_action;
             const placeholder = findPlaceholder();
             if (placeholder) {
               placeholder.streaming = false;
@@ -396,6 +513,11 @@ Comps.SupportView = {
               if (!persistedReply && data.content != null && data.content !== '') {
                 placeholder.content = String(data.content);
               }
+              if (liveAction) placeholder.uiAction = liveAction;
+            }
+            if (persistedReply && liveAction) {
+              const row = getRows().find(item => String(item.id) === String(persistedReply.id));
+              if (row && !row.uiAction) row.uiAction = liveAction;
             }
             if (!persistedReply && data.content) syncConversation(String(data.content), Date.now());
             scrollIfNeeded();
@@ -701,6 +823,11 @@ Comps.SupportView = {
                 <div class="support-message-content">
                   <div class="support-message-meta"><span>{{ isUser(message) ? '我' : activeConversation.name }}</span><time :title="formatFullTime(message.createdAt)">{{ formatTime(message.createdAt) }}</time></div>
                   <div class="support-bubble">{{ message.content }}<span v-if="message.streaming && message.content" class="support-stream-cursor" aria-hidden="true">▍</span><span v-if="message.streaming && !message.content" class="support-stream-hint">{{ message.streamingStatus || '正在思考…' }}</span></div>
+                  <div v-if="!message.streaming && message.uiAction" class="support-action-card">
+                    <div class="support-action-head">{{ actionTitle(message.uiAction) }}</div>
+                    <div class="support-action-desc">{{ actionDesc(message.uiAction) }}</div>
+                    <button type="button" class="support-action-btn" @click.stop="openUiAction(message.uiAction)">{{ actionButton(message.uiAction) }} →</button>
+                  </div>
                   <div v-if="!message.streaming" class="support-msg-actions">
                     <button type="button" class="support-msg-act" @click.stop="copyMessage(message)">复制</button>
                     <button type="button" class="support-msg-act" @click.stop="quoteMessage(message)">引用</button>
