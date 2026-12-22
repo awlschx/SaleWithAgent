@@ -7,6 +7,7 @@ Comps.Detail = {
     rvSeq: 0,
     sum: null, sumLoading: false,
     rFilter: 'all',
+    focusReviewId: '',
     rvFilters: [
       { k: 'all', n: '全部' }, { k: '5', n: '5星' }, { k: '4', n: '4星' },
       { k: '3', n: '3星' }, { k: '2', n: '2星' }, { k: '1', n: '1星' },
@@ -62,6 +63,7 @@ Comps.Detail = {
       this.loadError = '';
       try {
         this.detail = await API.getProduct(Store.route.id);
+        this.$nextTick(() => this.consumeUiPreset());
       } catch (e) {
         if (!byId(Store.route.id)) {
           this.detail = null;
@@ -72,6 +74,35 @@ Comps.Detail = {
       }
     },
     money(v) { const n = Math.round(Number(v) * 100) / 100; return Number.isInteger(n) ? String(n) : n.toFixed(2); },
+    consumeUiPreset() {
+      const p = Store.uiPreset;
+      if (!p || !this.p) return;
+      if (!['cart_add', 'favorite_add', 'buy_now', 'review_useful'].includes(p.kind)) return;
+      if (p.productId == null || String(p.productId) !== String(this.p.id)) return;
+      Store.uiPreset = null;
+      if (p.kind === 'review_useful') {
+        this.focusReviewId = p.reviewId != null ? String(p.reviewId) : '';
+        this.tab = 'rv';
+        const scroll = () => {
+          const el = Array.from(document.querySelectorAll('.pdp-rv'))
+            .find(node => node.dataset && node.dataset.reviewId === this.focusReviewId);
+          if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+        this.$nextTick(() => { scroll(); setTimeout(scroll, 400); });
+        return;
+      }
+      /* 只预选规格/数量并滚到购买按钮区；加入购物车/收藏/立即购买仍由用户点击 */
+      if (p.spec && (this.opts || []).includes(p.spec)) this.sel = p.spec;
+      if (p.quantity) {
+        const max = this.p.stock != null ? Math.max(1, Number(this.p.stock)) : 99;
+        this.qty = Math.max(1, Math.min(Number(p.quantity) || 1, max));
+      }
+      this.tab = 'info';
+      this.$nextTick(() => {
+        const el = document.querySelector('.pdp-actions');
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    },
     add() { return Cart.add(this.p.id, this.qty, this.sel); },
     buy() {
       if (!Auth.require()) return;
@@ -245,7 +276,7 @@ Comps.Detail = {
       <div class="pdp-chips" v-if="rv.loaded" role="group" aria-label="按星级筛选评价">
         <button v-for="f in rvFilters" :key="f.k" :class="{on:rFilter===f.k}" :aria-pressed="rFilter===f.k" @click="setFilter(f.k)">{{ f.n }}</button>
       </div>
-      <article class="pdp-rv" v-for="r in rv.items" :key="r.id">
+      <article class="pdp-rv" :class="{focus: focusReviewId && String(r.id)===focusReviewId}" :data-review-id="r.id" v-for="r in rv.items" :key="r.id">
         <div class="pdp-av"><img v-if="r.av" :src="r.av" alt=""><template v-else>{{ (r.u || '匿').slice(0, 1) }}</template></div>
         <div class="main">
           <div class="top"><span class="who">{{ r.u }}</span><span class="pdp-stars">{{ stars(r.star) }}</span></div>

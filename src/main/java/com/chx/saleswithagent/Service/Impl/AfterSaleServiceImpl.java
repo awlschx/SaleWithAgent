@@ -19,6 +19,7 @@ import com.chx.saleswithagent.Entity.OrdersItemsEntity;
 import com.chx.saleswithagent.Repository.AfterSaleRepository;
 import com.chx.saleswithagent.Repository.OrdersRepository;
 import com.chx.saleswithagent.Result.PageResult;
+import com.chx.saleswithagent.Service.AfterSaleRuleMetadataService;
 import com.chx.saleswithagent.Service.AfterSaleService;
 import com.chx.saleswithagent.Service.SeckillRefundService;
 import com.chx.saleswithagent.VO.AfterSaleItemVO;
@@ -37,11 +38,13 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -61,7 +64,6 @@ public class AfterSaleServiceImpl implements AfterSaleService {
 
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int MAX_PAGE_SIZE = 50;
-    private static final long RECEIVE_WINDOW_HOURS = 7L * 24L;
     private static final int MAX_FACTS_JSON_LENGTH = 4096;
     private static final DateTimeFormatter TICKET_NO_TIME =
             DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
@@ -72,6 +74,8 @@ public class AfterSaleServiceImpl implements AfterSaleService {
     private AfterSaleRepository afterSaleRepository;
     @Resource
     private SeckillRefundService seckillRefundService;
+    @Resource
+    private AfterSaleRuleMetadataService ruleMetadataService;
     @Resource
     private ObjectMapper objectMapper;
 
@@ -97,8 +101,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         if (orderNo == null) {
             throw new BizException(ErrorCode.COMMON_ERROR, "缺少订单号");
         }
-        AfterSaleType type = AfterSaleType.parse(dto.getAfterSaleType());
-        if (type == null) {
+        String afterSaleTypeName = normalizeAfterSaleTypeName(dto.getAfterSaleType());
+        AfterSaleType type = AfterSaleType.parse(afterSaleTypeName);
+        if (type == null && !"EXCHANGE".equals(afterSaleTypeName)) {
             throw new BizException(ErrorCode.COMMON_ERROR, "售后类型不合法");
         }
         String reasonCode = limitLength(dto.getReasonCode(), 32, "原因编码");
@@ -119,30 +124,15 @@ public class AfterSaleServiceImpl implements AfterSaleService {
             return toVO(existing);
         }
 
-        // 秒杀订单：已支付后支持整单仅退款（不退换货）；退款后资格不恢复、不可再次购买
-        boolean seckill = Integer.valueOf(OrdersRepository.ORDER_TYPE_SECKILL).equals(order.getOrderType());
-        String orderStatus = order.getStatus();
-        boolean pendingShip = OrdersRepository.STATUS_PENDING_SHIP.equals(orderStatus);
-        boolean shipped = OrdersRepository.STATUS_SHIPPED.equals(orderStatus);
-        boolean done = OrdersRepository.STATUS_DONE.equals(orderStatus);
-        boolean doneInWindow = done && order.getReceiveTime() != null
-                && !LocalDateTime.now().isAfter(order.getReceiveTime().plusHours(RECEIVE_WINDOW_HOURS));
-        if (!(pendingShip || shipped || doneInWindow)) {
-            throw new BizException(ErrorCode.AFTER_SALE_NOT_ALLOWED, ErrorCode.AFTER_SALE_NOT_ALLOWED.getMessage());
-        }
-        if ((pendingShip || shipped) && type != AfterSaleType.REFUND_ONLY) {
-            throw new BizException(ErrorCode.AFTER_SALE_NOT_ALLOWED, ErrorCode.AFTER_SALE_NOT_ALLOWED.getMessage());
-        }
-        if (seckill) {
-            if (type != AfterSaleType.REFUND_ONLY) {
-                throw new BizException(ErrorCode.AFTER_SALE_NOT_ALLOWED, "秒杀订单仅支持仅退款");
-            }
-            if (order.getPaidAt() == null) {
-                throw new BizException(ErrorCode.AFTER_SALE_NOT_ALLOWED, "秒杀订单尚未支付，不能申请售后");
-            }
-        }
-        if (afterSaleRepository.countActiveByOrderNo(orderNo) > 0) {
-            throw new BizException(ErrorCode.AFTER_SALE_DUPLICATED);
+        // 订单级资格统一由 Java 规则元数据引擎判定（与 /internal/aftersales/precheck 共用），
+        // 不再在 apply 里维护第二套手写状态/类型/秒杀/进行中售后规则。
+        boolean afterSaleActive = afterSaleRepository.countActiveByOrderNo(orderNo) > 0;
+        AfterSaleRuleMetadataService.Decision policyDecision = ruleMetadataService.evaluate(
+                buildRuleFacts(order, afterSaleTypeName, afterSaleActive));
+        if (!"eligible".equals(policyDecision.decision())) {
+            ErrorCode errorCode = "AFTER_SALE_DUPLICATED".equals(policyDecision.errorCode())
+                    ? ErrorCode.AFTER_SALE_DUPLICATED : ErrorCode.AFTER_SALE_NOT_ALLOWED;
+            throw new BizException(errorCode, policyDecision.message());
         }
 
         // 商品行/数量/金额与 precheck 共用同一评估逻辑，避免预检和提交口径漂移
@@ -207,8 +197,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         if (orderNo == null) {
             throw new BizException(ErrorCode.COMMON_ERROR, "缺少订单号");
         }
-        AfterSaleType type = AfterSaleType.parse(dto.getAfterSaleType());
-        if (type == null) {
+        String afterSaleTypeName = normalizeAfterSaleTypeName(dto.getAfterSaleType());
+        AfterSaleType type = AfterSaleType.parse(afterSaleTypeName);
+        if (type == null && !"EXCHANGE".equals(afterSaleTypeName)) {
             throw new BizException(ErrorCode.COMMON_ERROR, "售后类型不合法");
         }
         OrdersEntity order = ordersRepository.getOrderById(orderNo);
@@ -217,6 +208,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         }
 
         boolean seckill = Integer.valueOf(OrdersRepository.ORDER_TYPE_SECKILL).equals(order.getOrderType());
+        boolean afterSaleActive = afterSaleRepository.countActiveByOrderNo(orderNo) > 0;
+        AfterSaleRuleMetadataService.Decision orderPolicyDecision = ruleMetadataService.evaluate(
+                buildRuleFacts(order, afterSaleTypeName, afterSaleActive));
         boolean fullOrderRequired = seckill || !OrdersRepository.STATUS_DONE.equals(order.getStatus());
 
         Map<Long, OrdersItemsEntity> orderItems = new LinkedHashMap<>();
@@ -351,15 +345,43 @@ public class AfterSaleServiceImpl implements AfterSaleService {
             }
         }
 
+        // 订单级结论来自 Java 规则元数据；只有订单级 eligible 时，商品行校验失败才覆盖为 AFTER_SALE_ITEM_INVALID
+        String decision = orderPolicyDecision.decision();
+        String reasonCode = orderPolicyDecision.reasonCode();
+        String matchedRuleId = orderPolicyDecision.matchedRuleId();
+        String matchedRuleTitle = orderPolicyDecision.matchedRuleTitle();
+        String decisionMessage = orderPolicyDecision.message();
+        String orderRuleId = null;
+        if ("eligible".equals(decision) && (resolveError != null || (evaluation != null && !evaluation.passed))) {
+            decision = "ineligible";
+            reasonCode = "AFTER_SALE_ITEM_INVALID";
+            matchedRuleId = null;
+            matchedRuleTitle = null;
+            orderRuleId = orderPolicyDecision.matchedRuleId();
+            if (resolveError != null) {
+                decisionMessage = resolveMessage != null ? resolveMessage : resolveError.getMessage();
+            } else {
+                decisionMessage = evaluation.errorMessage != null
+                        ? evaluation.errorMessage : evaluation.errorCode.getMessage();
+            }
+        }
+
         AfterSalePrecheckVO vo = new AfterSalePrecheckVO();
         vo.setOrderNo(order.getOrderNo());
         vo.setStatus(order.getStatus());
         vo.setOrderType(order.getOrderType());
         vo.setReceiveTime(order.getReceiveTime());
         vo.setPaidAt(order.getPaidAt());
-        vo.setAfterSaleActive(afterSaleRepository.countActiveByOrderNo(orderNo) > 0);
-        vo.setAfterSaleType(type.name());
+        vo.setAfterSaleActive(afterSaleActive);
+        vo.setAfterSaleType(afterSaleTypeName);
         vo.setPolicyVersion(policyVersion);
+        vo.setDecision(decision);
+        vo.setReasonCode(reasonCode);
+        vo.setMatchedRuleId(matchedRuleId);
+        vo.setMatchedRuleTitle(matchedRuleTitle);
+        vo.setMessage(decisionMessage);
+        vo.setOrderRuleId(orderRuleId);
+        vo.setDecisionSource("JAVA_RULE_METADATA");
         vo.setFullOrderRequired(fullOrderRequired);
         vo.setItemsProvided(requestedByCaller);
         vo.setFullOrderAutoSelected(autoFullOrder);
@@ -895,6 +917,34 @@ public class AfterSaleServiceImpl implements AfterSaleService {
             throw new BizException(ErrorCode.COMMON_ERROR, "用户自述事实内容过长");
         }
         return json;
+    }
+
+    private String normalizeAfterSaleTypeName(String raw) {
+        String s = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
+        if (s.isEmpty()) {
+            throw new BizException(ErrorCode.COMMON_ERROR, "售后类型不合法");
+        }
+        return s;
+    }
+
+    /**
+     * 组装 Java 规则元数据引擎事实；键名与 Python after_sale_policy.yaml 的事实路径一致。
+     * hours_since_receive 为 null 时由元数据三值逻辑处理（缺签收时间由 AS-302 明确拦截）。
+     */
+    private Map<String, Object> buildRuleFacts(OrdersEntity order, String afterSaleTypeName, boolean afterSaleActive) {
+        Map<String, Object> facts = new LinkedHashMap<>();
+        facts.put("order.status", order.getStatus());
+        facts.put("order.order_type", order.getOrderType());
+        facts.put("order.receive_time", order.getReceiveTime());
+        facts.put("order.paid_at", order.getPaidAt());
+        facts.put("order.after_sale_active", afterSaleActive);
+        Double hoursSinceReceive = null;
+        if (order.getReceiveTime() != null) {
+            hoursSinceReceive = Duration.between(order.getReceiveTime(), LocalDateTime.now()).toMillis() / 3_600_000.0;
+        }
+        facts.put("hours_since_receive", hoursSinceReceive);
+        facts.put("request.after_sale_type", afterSaleTypeName);
+        return facts;
     }
 
     @SuppressWarnings("unchecked")

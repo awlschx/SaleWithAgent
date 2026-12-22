@@ -1,7 +1,11 @@
 /* 售后申请弹窗：只收集售后类型、商品行/数量、原因与用户自述事实；
    是否符合资格、退款金额、状态流转全部由服务端判定（前端不可作为安全边界）。 */
 Comps.AfterSaleForm = {
-  props: { order: { type: Object, required: true } },
+  props: {
+    order: { type: Object, required: true },
+    /* Agent 操作卡片带来的只读预选（售后类型/商品行/数量）；最终仍由用户检查并点击提交 */
+    preset: { type: Object, default: null },
+  },
   emits: ['close', 'done'],
   data() {
     return {
@@ -17,7 +21,14 @@ Comps.AfterSaleForm = {
   },
   created() {
     this.key = idempotencyKey();
-    this.type = this.received && !this.seckill ? 'RETURN_REFUND' : 'REFUND_ONLY';
+    const preset = this.preset || {};
+    let type = this.received && !this.seckill ? 'RETURN_REFUND' : 'REFUND_ONLY';
+    if (!this.forceFull && preset.afterSaleType) {
+      type = preset.afterSaleType === 'RETURN_REFUND' && this.received && !this.seckill
+        ? 'RETURN_REFUND' : 'REFUND_ONLY';
+    }
+    if (this.forceFull) type = 'REFUND_ONLY';
+    this.type = type;
     this.items = (this.order.items || []).map(i => ({
       orderItemId: i.orderItemId,
       productId: i.id,
@@ -28,6 +39,33 @@ Comps.AfterSaleForm = {
       qty: Math.max(1, Number(i.qty) || 1),
       checked: true,
     }));
+    if (!this.forceFull && Array.isArray(preset.items) && preset.items.length) {
+      let matched = false;
+      for (const it of this.items) {
+        const req = preset.items.find(r => {
+          if (!r) return false;
+          if (r.orderItemId != null && it.orderItemId != null) {
+            return String(r.orderItemId) === String(it.orderItemId);
+          }
+          if (r.productId != null) {
+            if (String(r.productId) !== String(it.productId)) return false;
+            if (r.spec && String(r.spec) !== String(it.spec)) return false;
+            return true;
+          }
+          return false;
+        });
+        if (req) {
+          matched = true;
+          it.checked = true;
+          const qty = Math.floor(Number(req.quantity));
+          if (Number.isFinite(qty) && qty >= 1) it.qty = Math.min(it.max, qty);
+        } else {
+          it.checked = false;
+        }
+      }
+      /* 预选完全对不上订单行时回退默认全选，避免把用户卡在空选择 */
+      if (!matched) this.items.forEach(it => { it.checked = true; });
+    }
   },
   methods: {
     close() { if (!this.busy) this.$emit('close'); },

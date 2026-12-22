@@ -1,0 +1,405 @@
+{
+  "schema_version": 1,
+  "policy_id": "after-sale",
+  "policy_version": "2026-12-21.2",
+  "timezone": "Asia/Shanghai",
+  "receive_window_hours": 168,
+  "defaults": {
+    "decision": "ineligible",
+    "reason_code": "RULE_NOT_MATCHED",
+    "message": "不好意思，不允许退货"
+  },
+  "rules": [
+    {
+      "id": "AS-002",
+      "title": "换货暂不支持",
+      "priority": 1100,
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "fact": "request.after_sale_type",
+            "op": "eq",
+            "value": "EXCHANGE"
+          }
+        ]
+      },
+      "decision": "ineligible",
+      "reason_code": "TYPE_EXCHANGE_UNSUPPORTED",
+      "message": "暂不支持换货，请选择仅退款或退货退款，或联系平台人工客服。",
+      "error_code": "AFTER_SALE_NOT_ALLOWED"
+    },
+    {
+      "id": "AS-101",
+      "title": "待发货订单仅支持整单仅退款",
+      "priority": 1000,
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "fact": "order.status",
+            "op": "eq",
+            "value": "待发货"
+          },
+          {
+            "fact": "request.after_sale_type",
+            "op": "eq",
+            "value": "RETURN_REFUND"
+          }
+        ]
+      },
+      "decision": "ineligible",
+      "reason_code": "PENDING_SHIP_RETURN_REFUND_UNSUPPORTED",
+      "message": "不好意思，不允许退货",
+      "error_code": "AFTER_SALE_NOT_ALLOWED"
+    },
+    {
+      "id": "AS-102",
+      "title": "待收货订单仅支持整单仅退款",
+      "priority": 990,
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "fact": "order.status",
+            "op": "eq",
+            "value": "待收货"
+          },
+          {
+            "fact": "request.after_sale_type",
+            "op": "eq",
+            "value": "RETURN_REFUND"
+          }
+        ]
+      },
+      "decision": "ineligible",
+      "reason_code": "PENDING_RECEIVE_RETURN_REFUND_UNSUPPORTED",
+      "message": "不好意思，不允许退货",
+      "error_code": "AFTER_SALE_NOT_ALLOWED"
+    },
+    {
+      "id": "SK-002",
+      "title": "秒杀已完成订单仅支持整单仅退款",
+      "priority": 980,
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "fact": "order.order_type",
+            "op": "eq",
+            "value": 1
+          },
+          {
+            "fact": "order.status",
+            "op": "eq",
+            "value": "已完成"
+          },
+          {
+            "fact": "request.after_sale_type",
+            "op": "eq",
+            "value": "RETURN_REFUND"
+          },
+          {
+            "fact": "hours_since_receive",
+            "op": "gte",
+            "value": 0
+          },
+          {
+            "fact": "hours_since_receive",
+            "op": "lte",
+            "value": 168
+          }
+        ]
+      },
+      "decision": "ineligible",
+      "reason_code": "SECKILL_RETURN_REFUND_UNSUPPORTED",
+      "message": "秒杀订单仅支持仅退款",
+      "error_code": "AFTER_SALE_NOT_ALLOWED"
+    },
+    {
+      "id": "SK-001",
+      "title": "秒杀订单未支付不能申请售后",
+      "priority": 970,
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "fact": "order.order_type",
+            "op": "eq",
+            "value": 1
+          },
+          {
+            "fact": "order.paid_at",
+            "op": "is_null"
+          },
+          {
+            "any": [
+              {
+                "fact": "order.status",
+                "op": "in",
+                "value": [
+                  "待发货",
+                  "待收货"
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "fact": "order.status",
+                    "op": "eq",
+                    "value": "已完成"
+                  },
+                  {
+                    "fact": "hours_since_receive",
+                    "op": "gte",
+                    "value": 0
+                  },
+                  {
+                    "fact": "hours_since_receive",
+                    "op": "lte",
+                    "value": 168
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "decision": "ineligible",
+      "reason_code": "SECKILL_PAYMENT_REQUIRED",
+      "message": "秒杀订单尚未支付，不能申请售后",
+      "error_code": "AFTER_SALE_NOT_ALLOWED"
+    },
+    {
+      "id": "AS-003",
+      "title": "订单已有进行中的售后",
+      "priority": 900,
+      "enabled": true,
+      "when": {
+        "fact": "order.after_sale_active",
+        "op": "eq",
+        "value": true
+      },
+      "decision": "ineligible",
+      "reason_code": "AFTER_SALE_ALREADY_ACTIVE",
+      "message": "该订单已有进行中的售后申请，暂不能重复申请。",
+      "error_code": "AFTER_SALE_DUPLICATED"
+    },
+    {
+      "id": "AS-201",
+      "title": "待发货订单可申请整单仅退款",
+      "priority": 700,
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "fact": "order.order_type",
+            "op": "in",
+            "value": [
+              0,
+              1
+            ]
+          },
+          {
+            "fact": "order.status",
+            "op": "eq",
+            "value": "待发货"
+          },
+          {
+            "fact": "request.after_sale_type",
+            "op": "eq",
+            "value": "REFUND_ONLY"
+          }
+        ]
+      },
+      "decision": "eligible",
+      "reason_code": "PENDING_SHIP_REFUND_ELIGIBLE",
+      "message": "订单当前为待发货，支持整单仅退款。",
+      "error_code": "AFTER_SALE_NOT_ALLOWED"
+    },
+    {
+      "id": "AS-202",
+      "title": "待收货订单可申请整单仅退款",
+      "priority": 690,
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "fact": "order.order_type",
+            "op": "in",
+            "value": [
+              0,
+              1
+            ]
+          },
+          {
+            "fact": "order.status",
+            "op": "eq",
+            "value": "待收货"
+          },
+          {
+            "fact": "request.after_sale_type",
+            "op": "eq",
+            "value": "REFUND_ONLY"
+          }
+        ]
+      },
+      "decision": "eligible",
+      "reason_code": "PENDING_RECEIVE_REFUND_ELIGIBLE",
+      "message": "订单当前为待收货，支持整单仅退款。",
+      "error_code": "AFTER_SALE_NOT_ALLOWED"
+    },
+    {
+      "id": "AS-203",
+      "title": "已完成订单 7×24 小时内可申请退货退款",
+      "priority": 680,
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "fact": "order.order_type",
+            "op": "eq",
+            "value": 0
+          },
+          {
+            "fact": "order.status",
+            "op": "eq",
+            "value": "已完成"
+          },
+          {
+            "fact": "request.after_sale_type",
+            "op": "eq",
+            "value": "RETURN_REFUND"
+          },
+          {
+            "fact": "hours_since_receive",
+            "op": "gte",
+            "value": 0
+          },
+          {
+            "fact": "hours_since_receive",
+            "op": "lte",
+            "value": 168
+          }
+        ]
+      },
+      "decision": "eligible",
+      "reason_code": "COMPLETED_RETURN_REFUND_ELIGIBLE",
+      "message": "订单已完成且签收未超过 7×24 小时，可申请退货退款。",
+      "error_code": "AFTER_SALE_NOT_ALLOWED"
+    },
+    {
+      "id": "AS-204",
+      "title": "已完成订单 7×24 小时内可申请仅退款",
+      "priority": 670,
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "fact": "order.order_type",
+            "op": "in",
+            "value": [
+              0,
+              1
+            ]
+          },
+          {
+            "fact": "order.status",
+            "op": "eq",
+            "value": "已完成"
+          },
+          {
+            "fact": "request.after_sale_type",
+            "op": "eq",
+            "value": "REFUND_ONLY"
+          },
+          {
+            "fact": "hours_since_receive",
+            "op": "gte",
+            "value": 0
+          },
+          {
+            "fact": "hours_since_receive",
+            "op": "lte",
+            "value": 168
+          }
+        ]
+      },
+      "decision": "eligible",
+      "reason_code": "COMPLETED_REFUND_ELIGIBLE",
+      "message": "订单已完成且签收未超过 7×24 小时，可申请仅退款。",
+      "error_code": "AFTER_SALE_NOT_ALLOWED"
+    },
+    {
+      "id": "AS-302",
+      "title": "已完成订单缺少签收时间",
+      "priority": 660,
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "fact": "order.order_type",
+            "op": "in",
+            "value": [
+              0,
+              1
+            ]
+          },
+          {
+            "fact": "order.status",
+            "op": "eq",
+            "value": "已完成"
+          },
+          {
+            "fact": "order.receive_time",
+            "op": "is_null"
+          }
+        ]
+      },
+      "decision": "ineligible",
+      "reason_code": "RECEIVE_TIME_MISSING",
+      "message": "不好意思，不允许退货",
+      "error_code": "AFTER_SALE_NOT_ALLOWED"
+    },
+    {
+      "id": "AS-301",
+      "title": "已完成订单超过 7×24 小时",
+      "priority": 650,
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "fact": "order.order_type",
+            "op": "in",
+            "value": [
+              0,
+              1
+            ]
+          },
+          {
+            "fact": "order.status",
+            "op": "eq",
+            "value": "已完成"
+          },
+          {
+            "fact": "request.after_sale_type",
+            "op": "in",
+            "value": [
+              "REFUND_ONLY",
+              "RETURN_REFUND"
+            ]
+          },
+          {
+            "fact": "hours_since_receive",
+            "op": "gt",
+            "value": 168
+          }
+        ]
+      },
+      "decision": "ineligible",
+      "reason_code": "COMPLETED_WINDOW_EXCEEDED",
+      "message": "不好意思，不允许退货",
+      "error_code": "AFTER_SALE_NOT_ALLOWED"
+    }
+  ]
+}

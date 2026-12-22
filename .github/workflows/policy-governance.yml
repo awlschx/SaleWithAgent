@@ -5,17 +5,22 @@ name: policy-governance
 # - 每天定时跑一次，捕获 Python 侧政策漂移；
 # - 需要在本仓库 Settings → Variables 配置 AGENT_SERVICE_REPOSITORY（Python agent-service 仓库，如 org/agent-service），
 #   可选 AGENT_SERVICE_REF（默认 master）；私有仓库时在 Secrets 配置 AGENT_SERVICE_TOKEN。
+# - 未配置 AGENT_SERVICE_REPOSITORY 时：输出 warning 并跳过 Python 仓库相关步骤，
+#   不让 Java 仓的 check 因缺跨仓变量直接失败；配置变量后自动启用完整门禁。
+#   （如需强制门禁，请配置变量并在分支保护中把 policy-governance 设为必需检查。）
 # - ci_policy_gate.py（位于 agent-service）内部以子进程调用 scripts/eval_after_sale_policy.py。
 on:
   push:
     branches: [master, main]
     paths:
       - "src/main/resources/application.yaml"
+      - "src/main/resources/after-sale/after-sale-rules.json"
       - "src/main/java/com/chx/saleswithagent/Service/Impl/AfterSaleServiceImpl.java"
       - ".github/workflows/policy-governance.yml"
   pull_request:
     paths:
       - "src/main/resources/application.yaml"
+      - "src/main/resources/after-sale/after-sale-rules.json"
       - "src/main/java/com/chx/saleswithagent/Service/Impl/AfterSaleServiceImpl.java"
       - ".github/workflows/policy-governance.yml"
   schedule:
@@ -26,17 +31,19 @@ jobs:
   policy-governance:
     runs-on: ubuntu-latest
     steps:
-      - name: Validate repository variable
+      - name: Check Python repository variable
         run: |
           if [ -z "${{ vars.AGENT_SERVICE_REPOSITORY }}" ]; then
-            echo "::error::请配置仓库变量 AGENT_SERVICE_REPOSITORY（Python agent-service 仓库，如 org/agent-service）"
-            exit 1
+            echo "::warning title=policy-governance skipped::未配置仓库变量 AGENT_SERVICE_REPOSITORY（Python agent-service 仓库，如 org/agent-service），本轮跳过跨仓政策门禁；配置后自动启用。"
+          else
+            echo "AGENT_SERVICE_REPOSITORY is configured; cross-repo policy gate will run."
           fi
       - name: Checkout Java backend
         uses: actions/checkout@v4
         with:
           path: SalesWithAgent
       - name: Checkout Python agent-service
+        if: ${{ vars.AGENT_SERVICE_REPOSITORY != '' }}
         uses: actions/checkout@v4
         with:
           repository: ${{ vars.AGENT_SERVICE_REPOSITORY }}
@@ -44,14 +51,17 @@ jobs:
           token: ${{ secrets.AGENT_SERVICE_TOKEN || github.token }}
           path: agent-service
       - name: Setup Python
+        if: ${{ vars.AGENT_SERVICE_REPOSITORY != '' }}
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install Python dependencies
+        if: ${{ vars.AGENT_SERVICE_REPOSITORY != '' }}
         run: |
           python -m pip install --upgrade pip
           pip install -r agent-service/requirements.txt
       - name: Policy governance gate (version sync + conflict analysis + regression CLI)
+        if: ${{ vars.AGENT_SERVICE_REPOSITORY != '' }}
         working-directory: agent-service
         run: |
           python scripts/ci_policy_gate.py \
@@ -59,7 +69,7 @@ jobs:
             --eval-report ../policy-eval-report.json \
             --json-report ../policy-governance-report.json
       - name: Upload policy reports
-        if: always()
+        if: ${{ always() && vars.AGENT_SERVICE_REPOSITORY != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: policy-governance-report

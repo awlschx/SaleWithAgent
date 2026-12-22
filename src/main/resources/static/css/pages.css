@@ -542,6 +542,11 @@
 .support-message.mine .support-message-meta { justify-content: flex-end; }
 .support-bubble { padding: 11px 15px; border: 1px solid var(--ln); border-radius: 5px 15px 15px 15px; background: var(--surface); color: var(--tx); font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; white-space: pre-wrap; text-wrap: pretty; }
 .support-message.mine .support-bubble { border-color: rgba(223,90,52,.16); border-radius: 15px 5px 15px 15px; background: var(--pr2); }
+.support-action-card { margin-top: 8px; max-width: 360px; padding: 12px 14px; border: 1px solid var(--ln); border-radius: 12px; background: var(--card); box-shadow: 0 2px 8px rgba(60,50,40,.06); }
+.support-action-head { font-size: 13px; font-weight: 700; color: var(--tx); }
+.support-action-desc { margin: 5px 0 10px; color: var(--mu); font-size: 12px; line-height: 1.65; }
+.support-action-btn { width: 100%; min-height: 34px; padding: 6px 12px; border: 1px solid transparent; border-radius: 9px; background: var(--pr); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+.support-action-btn:hover { filter: brightness(.96); }
 .support-stream-cursor { display: inline-block; margin-left: 2px; color: var(--pr); animation: supportBlink 1s steps(2, start) infinite; }
 .support-stream-hint { color: var(--mu); }
 @keyframes supportBlink { to { visibility: hidden; } }
@@ -962,6 +967,7 @@
 .as-panel { display: grid; gap: 14px; }
 .as-card { overflow: hidden; border: 1px solid var(--ln); border-radius: 14px; background: var(--card); box-shadow: var(--shadow-sm); transition: border-color .25s, box-shadow .25s; }
 .as-card:hover { border-color: rgba(223,90,52,.28); box-shadow: var(--shadow-md); }
+.as-card.focus { border-color: var(--pr); box-shadow: 0 0 0 3px rgba(223,90,52,.12), var(--shadow-md); }
 .as-hd { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 15px; background: var(--surface); color: var(--mu); font-size: 11px; }
 .as-hd b { font-size: 12px; }
 .as-body { display: grid; gap: 8px; padding: 13px 15px; font-size: 13px; }
@@ -1054,3 +1060,7 @@
 /* 主站登录页：用户 / 管理员登录切换 */
 .role-tabs { margin-bottom: 8px; }
 .role-tabs + .tabs { margin-top: 0; }
+
+/* Agent 操作卡片定位高亮：只提示目标区域，不替用户点击 */
+.ci.focus, .ad.focus, .cp.focus, .pdp-rv.focus, .od .oi.focus { border-color: var(--pr); box-shadow: 0 0 0 3px rgba(223,90,52,.12), var(--shadow-md); }
+.ci.focus, .ad.focus { border-radius: 10px; }

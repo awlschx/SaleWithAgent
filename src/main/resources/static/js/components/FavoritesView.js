@@ -5,15 +5,32 @@ Comps.FavoritesView = {
       goods: [], shops: [],
       loading: false, shopsLoading: false,
       goodsError: '', shopsError: '',
-      busy: false,
+      busy: false, focusProductId: '',
     };
   },
   computed: {
     /* tab 由 URL 决定：#/favorites/goods、#/favorites/shops */
     tab() { return Store.route.tab === 'shops' ? 'shops' : 'goods'; },
   },
-  mounted() { this.loadGoods(); this.loadShops(); },
+  async mounted() {
+    await this.loadGoods();
+    this.consumeUiPreset();
+    this.loadShops();
+  },
   methods: {
+    consumeUiPreset() {
+      const p = Store.uiPreset;
+      if (!p || p.kind !== 'favorite_remove') return;
+      Store.uiPreset = null;
+      if (p.productId == null) return;
+      this.focusProductId = String(p.productId);
+      this.$nextTick(() => {
+        const el = Array.from(document.querySelectorAll('.od .oi'))
+          .find(node => node.dataset && node.dataset.productId === this.focusProductId);
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (!el) toast('该商品不在当前收藏列表中');
+      });
+    },
     setTab(k) { go('#/favorites/' + k); },
     open(id) { go('#/item/' + id); },
     /* 优先用「返回完整商品」的接口；后端没实现时退回 id 列表 + 已加载的商品缓存 */
@@ -90,7 +107,7 @@ Comps.FavoritesView = {
       <div class="empty" v-else-if="goodsError">{{ goodsError }}</div>
       <div class="empty" v-else-if="!goods.length">还没有收藏商品，去 <a @click="go('#/')">首页</a> 看看喜欢的吧</div>
       <div class="od" v-else style="margin-bottom:0">
-        <div class="oi" v-for="p in goods" :key="p.id" @click="open(p.id)"><thumb :p="p"></thumb>
+        <div class="oi" :class="{focus: focusProductId && String(p.id)===focusProductId}" :data-product-id="p.id" v-for="p in goods" :key="p.id" @click="open(p.id)"><thumb :p="p"></thumb>
           <div><div>{{ p.n }}</div><div class="sp">¥{{ p.p }}<template v-if="p.o!=null"> · 原价 ¥{{ p.o }}</template></div></div>
           <div><a class="rvlink" @click.stop="removeGoods(p)">取消收藏</a></div></div>
       </div>

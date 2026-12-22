@@ -74,54 +74,121 @@ const SupportDemo = (() => {
 /* 正在进行的 SSE 流：按会话保存 AbortController，离开页面时统一取消 */
 const supportStreams = new Map();
 
-/* Agent 写操作只下发“打开现有业务界面”的 action；最终提交按钮始终由用户在业务界面点击。 */
-const SUPPORT_UI_ACTION_META = {
-  cart_checkout: {
-    title: '结算当前购物车',
-    desc: '打开结算页，确认收货地址和优惠券后，由您点击“提交订单”完成下单。',
-    button: '打开结算页',
+/* Agent 写操作只下发“打开现有业务界面”的 action；卡片文案来自 Python 注册表（action.card），这里只注册前端界面适配器。
+   每个 action 的 handler 只负责打开页面/弹窗/预置展示参数，不调用任何写接口；最终提交由用户在业务界面点击。 */
+const SUPPORT_UI_ACTION_HANDLERS = {
+  async cart_checkout() {
+    await Cart.load();
+    const items = Cart.sel().map(({ id, spec, qty, n }) => ({ id, spec, qty, n }));
+    if (!items.length) {
+      toast('购物车没有选中的商品，请先在购物车勾选');
+      Store.cartOpen = true;
+      return;
+    }
+    Store.cartOpen = false;
+    Store.co = { items, fromCart: true, key: idempotencyKey(), submitting: false };
   },
-  order_cancel: {
-    title: '取消订单',
-    desc: '打开订单详情，核对订单信息后由您点击“取消订单”完成最终确认。',
-    button: '打开订单详情',
+  buy_now(p) {
+    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return; }
+    Store.uiPreset = { kind: 'buy_now', productId: p.productId, spec: p.spec || '', quantity: p.quantity || 1 };
+    go('#/item/' + encodeURIComponent(p.productId));
   },
-  order_pay: {
-    title: '支付订单',
-    desc: '打开订单详情，由您点击“确认支付”完成支付。',
-    button: '打开订单详情',
+  order_cancel(p) { openOrderDetail(p); },
+  order_pay(p) { openOrderDetail(p); },
+  order_receive(p) { openOrderDetail(p); },
+  order_review(p) {
+    if (!p.orderNo) { toast('缺少订单号，请重新咨询'); return; }
+    Store.uiPreset = {
+      kind: 'order_review', orderNo: p.orderNo,
+      productId: p.productId ?? null, spec: p.spec ?? null,
+    };
+    go('#/me/orders/' + encodeURIComponent(p.orderNo));
   },
-  order_receive: {
-    title: '确认收货',
-    desc: '打开订单详情，由您点击“确认收货”完成最终确认。',
-    button: '打开订单详情',
+  order_reorder(p) { openOrderDetail(p); },
+  after_sale_apply(p) {
+    if (!p.orderNo) { toast('缺少订单号，请重新咨询'); return; }
+    Store.uiPreset = {
+      kind: 'after_sale_apply', orderNo: p.orderNo,
+      afterSaleType: p.afterSaleType || '', items: p.items || [],
+    };
+    go('#/me/orders/' + encodeURIComponent(p.orderNo));
   },
-  order_review: {
-    title: '评价商品',
-    desc: '打开订单详情，选择商品后由您填写星级和评价内容并提交。',
-    button: '打开订单详情',
+  after_sale_cancel(p) { openAfterSale(p, 'after_sale_cancel'); },
+  after_sale_return(p) { openAfterSale(p, 'after_sale_return'); },
+  address_create() {
+    Store.uiPreset = { kind: 'address_create' };
+    go('#/me/address');
   },
-  after_sale_apply: {
-    title: '申请售后',
-    desc: '打开订单详情和售后申请弹窗，核对售后类型、商品行与数量后，由您点击“提交售后申请”。',
-    button: '打开售后申请',
+  address_edit(p) {
+    Store.uiPreset = { kind: 'address_edit', addressId: p.addressId ?? null };
+    go('#/me/address');
   },
-  after_sale_cancel: {
-    title: '取消售后申请',
-    desc: '打开“我的售后”并定位到该售后单，由您点击“取消申请”完成最终确认。',
-    button: '打开我的售后',
+  address_delete(p) {
+    if (p.addressId == null) { toast('缺少地址信息，请重新咨询'); return; }
+    Store.uiPreset = { kind: 'address_delete', addressId: p.addressId };
+    go('#/me/address');
   },
-  after_sale_return: {
-    title: '填写退货物流',
-    desc: '打开“我的售后”和对应售后单的退货物流弹窗，由您填写物流信息并提交。',
-    button: '打开我的售后',
+  address_set_default(p) {
+    if (p.addressId == null) { toast('缺少地址信息，请重新咨询'); return; }
+    Store.uiPreset = { kind: 'address_set_default', addressId: p.addressId };
+    go('#/me/address');
   },
-  address_edit: {
-    title: '修改收货地址',
-    desc: '打开收货地址管理，选择要修改的地址后由您编辑并保存。',
-    button: '打开地址管理',
+  async coupon_claim(p) {
+    await Promise.allSettled([Coupons.loadAvailable(), Coupons.loadMine()]);
+    Store.uiPreset = {
+      kind: 'coupon_claim',
+      couponTemplateId: p.couponTemplateId ?? null,
+      couponTitle: p.couponTitle || '',
+    };
+    go('#/me/coupons');
   },
+  favorite_add(p) {
+    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return; }
+    Store.uiPreset = { kind: 'favorite_add', productId: p.productId };
+    go('#/item/' + encodeURIComponent(p.productId));
+  },
+  favorite_remove(p) {
+    Store.uiPreset = { kind: 'favorite_remove', productId: p.productId ?? null };
+    go('#/favorites/goods');
+  },
+  favorite_shop_remove() { go('#/favorites/shops'); },
+  cart_add(p) {
+    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return; }
+    Store.uiPreset = {
+      kind: 'cart_add', productId: p.productId,
+      spec: p.spec || '', quantity: p.quantity || 1,
+    };
+    go('#/item/' + encodeURIComponent(p.productId));
+  },
+  async cart_manage(p) {
+    await Cart.load();
+    Store.uiPreset = {
+      kind: 'cart_manage',
+      productId: p.productId ?? null,
+      spec: p.spec ?? null,
+    };
+    Store.cartOpen = true;
+  },
+  review_useful(p) {
+    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return; }
+    Store.uiPreset = { kind: 'review_useful', productId: p.productId, reviewId: p.reviewId ?? null };
+    go('#/item/' + encodeURIComponent(p.productId));
+  },
+  seckill_join() { go('#/seckill'); },
+  help_report() { Store.help = 'report'; },
+  help_feedback() { Store.help = 'feedback'; },
 };
+
+function openOrderDetail(p) {
+  if (!p.orderNo) { toast('缺少订单号，请重新咨询'); return; }
+  go('#/me/orders/' + encodeURIComponent(p.orderNo));
+}
+
+function openAfterSale(p, kind) {
+  if (!p.ticketNo) { toast('缺少售后单号，请重新咨询'); return; }
+  Store.uiPreset = { kind, ticketNo: p.ticketNo };
+  go('#/me/aftersales');
+}
 
 Comps.SupportView = {
   data() {
@@ -343,10 +410,11 @@ Comps.SupportView = {
       await this.dispatchMessage(this.activeId, message);
     },
     uiActionMeta(action) {
-      return SUPPORT_UI_ACTION_META[(action && action.action) || ''] || {
-        title: '操作入口',
-        desc: '打开对应业务界面完成操作，最终确认由您在界面中点击。',
-        button: '打开界面',
+      const card = (action && action.card) || {};
+      return {
+        title: card.title || '操作入口',
+        desc: card.description || '打开对应业务界面完成操作，最终确认由您在界面中点击。',
+        button: card.buttonText || '打开界面',
       };
     },
     actionTitle(action) { return this.uiActionMeta(action).title; },
@@ -355,55 +423,10 @@ Comps.SupportView = {
     async openUiAction(action) {
       if (!action || !action.action) return;
       if (!Auth.require()) return;
-      const p = action.params || {};
-      const no = p.orderNo;
-      const ticketNo = p.ticketNo;
+      const handler = SUPPORT_UI_ACTION_HANDLERS[action.action];
+      if (!handler) { toast('暂不支持该操作入口'); return; }
       try {
-        if (action.action === 'cart_checkout') {
-          /* 只允许结算当前购物车：重新拉取服务端购物车并使用已勾选商品，不创建商品/不改成 buyNow */
-          await Cart.load();
-          const items = Cart.sel().map(({ id, spec, qty, n }) => ({ id, spec, qty, n }));
-          if (!items.length) {
-            toast('购物车没有选中的商品，请先在购物车勾选');
-            Store.cartOpen = true;
-            return;
-          }
-          Store.cartOpen = false;
-          Store.co = { items, fromCart: true, key: idempotencyKey(), submitting: false };
-          return;
-        }
-        if (['order_cancel', 'order_pay', 'order_receive', 'order_review'].includes(action.action)) {
-          if (!no) { toast('缺少订单号，请重新咨询'); return; }
-          if (action.action === 'order_review') {
-            Store.uiPreset = {
-              kind: 'order_review', orderNo: no,
-              productId: p.productId ?? null, spec: p.spec ?? null,
-            };
-          }
-          go('#/me/orders/' + encodeURIComponent(no));
-          return;
-        }
-        if (action.action === 'after_sale_apply') {
-          if (!no) { toast('缺少订单号，请重新咨询'); return; }
-          Store.uiPreset = {
-            kind: 'after_sale_apply', orderNo: no,
-            afterSaleType: p.afterSaleType || '', items: p.items || [],
-          };
-          go('#/me/orders/' + encodeURIComponent(no));
-          return;
-        }
-        if (action.action === 'after_sale_cancel' || action.action === 'after_sale_return') {
-          if (!ticketNo) { toast('缺少售后单号，请重新咨询'); return; }
-          Store.uiPreset = { kind: action.action, ticketNo };
-          go('#/me/aftersales');
-          return;
-        }
-        if (action.action === 'address_edit') {
-          Store.uiPreset = { kind: 'address_edit', addressId: p.addressId ?? null };
-          go('#/me/address');
-          return;
-        }
-        toast('暂不支持该操作入口');
+        await handler(action.params || {}, action);
       } catch (e) {
         toast(e.message || '打开操作界面失败，请稍后重试');
       }

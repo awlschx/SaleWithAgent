@@ -3,6 +3,7 @@ Comps.AfterSalePanel = {
   data: () => ({
     f: 'ALL', list: [], total: 0, loading: false, error: '', busy: '',
     returnDlg: null, returnCompany: '', returnTrackingNo: '', returnBusy: false,
+    focusTicketNo: '',
   }),
   computed: {
     filters() {
@@ -12,8 +13,30 @@ Comps.AfterSalePanel = {
       ];
     },
   },
-  mounted() { this.load(); },
+  async mounted() {
+    await this.load();
+    this.$nextTick(() => this.consumeUiPreset());
+  },
   methods: {
+    consumeUiPreset() {
+      const p = Store.uiPreset;
+      if (!p || !['after_sale_cancel', 'after_sale_return'].includes(p.kind)) return;
+      Store.uiPreset = null;
+      this.focusTicketNo = p.ticketNo || '';
+      const t = this.list.find(item => item.ticketNo === p.ticketNo);
+      if (!t) { toast('未找到该售后单，请刷新后重试'); return; }
+      this.$nextTick(() => {
+        const el = Array.from(document.querySelectorAll('.as-card'))
+          .find(node => node.dataset && node.dataset.ticketNo === t.ticketNo);
+        if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+      if (p.kind === 'after_sale_return') {
+        if (!this.canReturn(t)) { toast('该售后单当前不能填写退货物流'); return; }
+        this.openReturn(t);
+      } else if (!this.canCancel(t)) {
+        toast('该售后单当前不能取消');
+      }
+    },
     async load() {
       this.loading = true;
       this.error = '';
@@ -81,7 +104,7 @@ Comps.AfterSalePanel = {
     <div class="empty" v-else-if="error">售后记录加载失败：{{ error }} <a @click="load">重试</a></div>
     <div class="empty" v-else-if="!list.length">暂无售后记录</div>
     <template v-else>
-      <div class="as-card" v-for="t in list" :key="t.ticketNo">
+      <div class="as-card" :class="{focus: focusTicketNo===t.ticketNo}" :data-ticket-no="t.ticketNo" v-for="t in list" :key="t.ticketNo">
         <div class="as-hd"><span>售后单号 {{ t.ticketNo }} · 订单 {{ t.orderNo }}</span><b :class="'ast-'+t.status">{{ t.statusText }}</b></div>
         <div class="as-body">
           <div><span class="as-tag">{{ t.typeText }}</span><span class="sp"> 申请时间 {{ fmtTime(t.createdAt) }}</span></div>

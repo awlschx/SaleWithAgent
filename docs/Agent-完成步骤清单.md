@@ -1,7 +1,7 @@
 # Agent 完成步骤清单
 
 > 更新时间：2026-12-22
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）+ Java 售后规则元数据化/Java precheck 权威决策/Python 政策逐条对齐/RAG 重建回执与发布 manifest（见第二十七节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
@@ -1545,7 +1545,7 @@ sk:{a<id>}:p:<pid>:adj:<requestId> STRING 管理库存调整幂等 delta
   - 触发：`src/main/resources/application.yaml`、`AfterSaleServiceImpl.java` 变更的 push/PR，外加 daily schedule 与 `workflow_dispatch`；
   - checkout 当前 Java 仓 + 变量 `vars.AGENT_SERVICE_REPOSITORY` 指定的 Python `agent-service` 仓（可选 `AGENT_SERVICE_REF`，默认 `master`；私有仓用 `secrets.AGENT_SERVICE_TOKEN`）；
   - 安装 Python 依赖后运行 `python scripts/ci_policy_gate.py --java-root ../SalesWithAgent --eval-report ... --json-report ...`：解析 Python 政策 `policy_version` 与 Java `application.yaml`/`@Value` 默认值一致性，跑规则冲突/遮蔽分析，再以子进程调用 `scripts/eval_after_sale_policy.py` 跑 28 例政策回归，结果上传 artifact；
-  - 未配置 `AGENT_SERVICE_REPOSITORY` 时 workflow 明确报错提示配置仓库变量（避免静默跳过门禁）。
+  - 未配置 `AGENT_SERVICE_REPOSITORY` 时输出 GitHub Actions warning，并跳过 Python 仓库 checkout/依赖安装/跨仓门禁/artifact 上传；Java 仓 checkout 仍完成，整体 check 不再因缺跨仓变量直接失败。配置变量后跨仓门禁自动启用；如需强制门禁，请在仓库 Settings → Secrets and variables → Actions → Variables 配置 `AGENT_SERVICE_REPOSITORY`（及可选 `AGENT_SERVICE_REF`），并在分支保护中把 `policy-governance` 设为必需检查。私有 Python 仓需配置 `AGENT_SERVICE_TOKEN`（需具备读取该仓库权限）。本次修复针对 2026-12-22 push 时因变量缺失导致的 `policy-governance` check exit 1。
 - 本地等价验证：Python 仓 `scripts/check_policy_version_sync.py`、`scripts/analyze_policy_conflicts.py`、`scripts/eval_after_sale_policy.py`、`scripts/ci_policy_gate.py`、`scripts/policy_release.py` 均可执行；当前三处版本均为 `2026-12-21.2`，门禁 PASS；Java `application.yaml`/Service 默认版本未再漂移。
 
 ### 4. 测试与验证（2026-12-22）
@@ -1688,3 +1688,212 @@ POST /api/admin/alerts/{id}/silence   body: { "minutes": 60, "reason": "必填�
 - 经营看板没有按小时粒度或自定义日期范围，当前固定为最近 N 天（1/7/30/90）；
 - 真实浏览器点击验证、真实飞书 webhook、真实 Redis/Kafka 环境仍待联调；
 - 告警历史/业务看板接口需要重启应用并确保已执行 `docs/sql/seckill_alert_event.sql`。
+
+## 二十六、Agent 写操作 UI 交接（人工最终确认，2026-12-22）
+
+### 1. 目标与边界
+
+- 用户对 Agent 提出：**下单（仅结算当前购物车）**、取消订单、支付、确认收货、评价、申请售后、取消售后、填写退货物流、修改地址时，Agent 先用只读工具校验/追问，再在回复中给出“打开对应业务界面”的操作卡片。
+- 前端点击卡片只做**导航/打开现有页面/弹窗并预置参数**；真正的取消订单、支付、确认收货、提交评价、提交售后申请、取消售后、提交退货物流、提交订单、保存地址等写操作，仍由用户在现有业务界面点击最终确认按钮触发；Agent 不新增写工具、不直接调用任何写接口。
+- 不改现有业务写接口、Controller/Service 写逻辑；只扩展两个 Agent 接缝与消息读取展示。
+
+### 2. Java 侧改动（消息持久化 operation card）
+
+- `Agent/PythonAgentStream.java`：
+  - Python SSE `done` 帧新增可选 `ui_action` 字段（成功轮次才有）；`PythonAgentStream` 在落库助手回复时解析 `data.ui_action`，以 `extra = {"ui_action": ...}` 一并落库到 `agent_messages.extra`；
+  - 提取失败/无 action 时不影响正常回复落库；原 `done` 帧仍原样转发给前端；
+  - `persistReply` 增加 extraJson 参数（fallback 落库固定 null）。
+- `VO/MessageVO.java`：新增 `JsonNode extra`（`tools.jackson.databind.JsonNode`），历史消息接口 `/api/support/conversations/{id}/messages` 返回 `extra`，`persisted` SSE 事件的 `reply` 也带 `extra`。
+- `Repository/SupportRepository.java`：
+  - `MESSAGE_SQL` 增加 `extra` 列；行映射解析 JSON 为 `JsonNode`（旧脏数据/非 JSON 按无 extra 处理）；
+  - `insertReply(conversationId, content, role, extraJson)` 四参重载；插入 SQL 使用 `CAST(:extra AS JSON)`；原三参 `insertReply/sendMessage` 保持兼容并传 null；
+  - **复用已有的 `agent_messages.extra` JSON 扩展列，无需新增/修改 DDL**（本机 MySQL 已验证）。
+- 测试：
+  - `PythonAgentStreamTest` 5/5：原有 4 组 + 新增 `persistsUiActionExtraFromDoneFrame`（done 帧带 `ui_action` 时转发并落库 extra）；
+  - `SupportRepositoryExtraIntegrationTest` 2/2（真实 MySQL，`@Transactional` 回滚）：四参 insert 写入/读回 `extra.ui_action`、三参旧接口仍写入 null；
+  - Java 全量测试：**55 个用例，0 failure / 0 error**。
+
+### 3. 静态前端改动（`src/main/resources/static`）
+
+- `js/api.js`：`mapSupportMessage` 映射 `extra` 与 `uiAction = extra.ui_action`，历史消息/`persisted` 均可渲染操作卡片。
+- `js/components/SupportView.js`：
+  - 新增 `SUPPORT_UI_ACTION_META` 与 action 卡片模板（标题/说明/按钮）；`done`/`persisted`/历史消息均支持；
+  - `openUiAction` 仅打开业务界面：
+    - `cart_checkout`：`Cart.load()` 后以当前勾选购物车商品打开现有 `Checkout`；无选中商品提示并打开购物车；
+    - `order_cancel/order_pay/order_receive/order_review`：跳转订单详情（评价可带预设商品）；
+    - `after_sale_apply`：带 `afterSaleType/items` 跳转订单详情并自动打开售后申请弹窗；
+    - `after_sale_cancel/after_sale_return`：跳转 `#/me/aftersales` 并定位目标售后单（退货物流自动打开填写弹窗）；
+    - `address_edit`：跳转 `#/me/address`；带 `addressId` 时打开编辑表单，否则打开地址管理列表。
+  - 不调用任何下单/取消/支付/售后/物流/评价/地址写 API。
+- `js/store.js`：新增一次性 `Store.uiPreset`（登录清理时置 null）；目标页面消费后立即清空，不持久化业务数据。
+- `js/components/OrderDetail.js`：新增“确认收货”按钮与已完成订单项“评价”链接（复用现有 `Orders.receive` / `Store.rv`/`ReviewForm`）；加载后消费 `after_sale_apply`/`order_review` 预置，`AfterSaleForm` 接收 preset。
+- `js/components/AfterSaleForm.js`：支持 `preset`（售后类型、商品行/数量预选；仍由用户检查并点击提交）。
+- `js/components/AfterSalePanel.js`：加载后消费 `after_sale_cancel/after_sale_return` 预置，定位/高亮售后单（`.as-card.focus`），退货物流自动打开原填写弹窗。
+- `js/components/AddressPanel.js`：消费 `address_edit` 预置，必要时加载地址簿并打开编辑表单。
+- `css/pages.css`：新增 `.support-action-card` 与 `.as-card.focus` 样式。
+- 全部改动 JS 已通过 `node --check`。
+
+### 4. 跨仓验证与部署注意
+
+- Python 侧新增 `app/graph1/ui_actions.py`、`app/graph1/ui_action_answer_guard.py` 与 `scripts/test_ui_actions.py`；`Plan.ui_action`/`State.ui_action`/`verify_evidence` 门禁/回答硬校验/SSE `done.ui_action` 已实现；Python 全部 **17 个** `scripts/test_*.py` 通过。
+- 实测 Python 服务（真实 LLM + Java 8080）对“取消订单 / 结算购物车 / 取消售后 / 修改地址 / 申请仅退款售后”均返回对应 `ui_action`（详见 Python 仓 `.docs/Agent-完成步骤清单.md` §3.13）。
+- **重启要求**：8080 上当前运行的 Java 进程是本次改动前启动的旧字节码；需要重启 Java 应用后，新的 `extra` 持久化逻辑和更新后的静态 JS 才会生效（本次未杀该进程）。建议重启后执行一次：对话让 Agent 生成操作卡片 → 点击打开业务界面 → 用户点击最终确认 → 刷新会话确认历史消息仍显示操作卡片。
+- 未做真实浏览器全量点击验证与所有 9 类操作的逐一真实 Java→Python E2E；当前由 Java 55 项测试、Python 17 项测试、Python SSE 真实 LLM 冒烟与前端 JS 语法检查覆盖。
+
+---
+
+## 二十七、Java 售后规则元数据化 + Java precheck 权威决策 + RAG 发布门禁（2026-12-22）
+
+### 1. 目标
+
+按用户确认的三项演进要求实现：
+
+1. **Java 售后规则元数据化，让 Python 政策对齐**；
+2. **Python 风险决策尽量依赖 Java precheck，减少 Python 侧自行判断资格**；
+3. **政策版本与发布流水线绑定，Python RAG 重建后才允许发布**。
+
+跨仓改动同时落在：
+
+- Java：`C:\SalesWithAgent\SalesWIthAgent`
+- Python：`C:\agent-service`
+
+### 2. Java 规则元数据化
+
+#### 2.1 规则元数据文件
+
+新增 `src/main/resources/after-sale/after-sale-rules.json`，从 Python 现行政策 `after_sale_policy.yaml` 对齐生成（12 条规则 + defaults）：
+
+- `schema_version / policy_id / policy_version / timezone / receive_window_hours`
+- `defaults: decision / reason_code / message`
+- 每条规则：`id / title / priority / enabled / when / decision / reason_code / message / error_code`
+- 规则条件与 Python 政策完全同构（all/any/not/leaf fact+op+value），包括：
+  - AS-002 换货不支持
+  - AS-101/102 待发货/待收货退货退款不支持
+  - SK-001/002 秒杀未支付/秒杀退货退款
+  - AS-003 进行中售后
+  - AS-201/202/203/204 可申请规则
+  - AS-301/302 已完成超时/缺签收时间
+- AS-003 的 Java 错误码为 `AFTER_SALE_DUPLICATED`，其余 ineligible 为 `AFTER_SALE_NOT_ALLOWED`。
+
+#### 2.2 Java 规则引擎与接入
+
+新增 `Service/AfterSaleRuleMetadataService`：
+
+- 启动时加载 classpath 元数据；
+- 启动时校验元数据 `policy_version` 与 `app.after-sale.policy-version` 一致，不一致直接 fail fast；
+- 支持 all/any/not 与 eq/ne/in/not_in/lte/lt/gte/gt/is_null/is_not_null 三值逻辑；
+- 按 priority 降序命中首个 TRUE 规则，缺事实返回 need_info，未命中走 defaults；
+- 暴露 `evaluate(Map<String,Object> facts)`，事实键与 Python 一致（`order.status`、`order.order_type`、`order.receive_time`、`order.paid_at`、`order.after_sale_active`、`hours_since_receive`、`request.after_sale_type`）。
+
+`Service/Impl/AfterSaleServiceImpl` 接入：
+
+- `apply` 删除原手写订单级状态/类型/秒杀/进行中售后判断，改为调用元数据引擎；非 eligible 按规则 `error_code` 抛 `AFTER_SALE_DUPLICATED` 或 `AFTER_SALE_NOT_ALLOWED`，message 使用规则 message；
+- `precheck` 改为同一元数据引擎给出订单级结论；商品行/数量/金额仍复用原 `evaluateItems/calculateItems`；
+- `precheck` 返回新增：
+  - `decision`（eligible/ineligible/need_info）
+  - `reasonCode`（与 Python 政策 reason_code 对齐）
+  - `matchedRuleId / matchedRuleTitle / message`
+  - `orderRuleId`（订单级 eligible 但商品行校验失败时保留原订单规则 id，如 AS-201）
+  - `decisionSource=JAVA_RULE_METADATA`
+- 商品行失败时 Java 预检直接合并为 `decision=ineligible / reasonCode=AFTER_SALE_ITEM_INVALID / matchedRuleId=null / orderRuleId=<订单级规则>`，Python 不再自行决定商品行是否可退；
+- `precheck` 支持 `afterSaleType=EXCHANGE`（由 AS-002 返回 ineligible，不再因 Java 枚举不支持直接抛错）；
+- `InternalAfterSaleController` 新增 `GET /internal/aftersales/policy-metadata`，返回 Java 规则元数据，供 Python/CI 对齐读取。
+
+#### 2.3 Java 测试
+
+- 新增 `AfterSaleRuleMetadataServiceTest`（2 个）：版本/规则数量/启动版本不一致 fail-fast；订单级 10+ 决策矩阵（待发货、退货退款、秒杀、未支付、进行中售后、168h 边界、超时、缺签收时间、换货、默认状态）。
+- `AfterSaleServiceIntegrationTest` 原有 precheck 测试补充 `decision/reasonCode/matchedRuleId/orderRuleId/decisionSource` 断言，并新增 `precheckExchangeReturnsJavaRuleMetadataDecision`；测试数 17 → 18。
+
+### 3. Python 政策对齐与 Java precheck 权威化
+
+#### 3.1 政策治理对齐检查
+
+`agent-service/app/policy_governance.py` 新增：
+
+- `read_java_policy_metadata`：读取 Java `after-sale-rules.json`；
+- `check_rule_metadata_alignment`：逐条比较 Python 政策与 Java 元数据；
+  - 比较 `policy_id / policy_version / timezone`；
+  - 比较 defaults 的 `decision / reason_code / message`；
+  - 比较每条规则的 `id / title / priority / enabled / when / decision / reason_code / message`；
+  - 缺失/多余规则直接失败；
+- `ci_policy_gate.py` 门禁从 3 步扩展为 4 步：版本同步 → 规则元数据对齐 → 冲突/遮蔽 → 回归 CLI；
+- `check_version_sync.py` 仍只做版本同步；完整对齐在 `ci_policy_gate.py` / `run_ci_gate`；
+- 测试 `scripts/test_policy_governance.py` 扩展：真实 Java 元数据对齐、伪造篡改 AS-201 规则必失败、`_write_fake_java` 同时写元数据。
+
+#### 3.2 Python precheck 工具改为 Java 结论权威
+
+`agent-service/app/tools.py` 的 `precheck_after_sale`：
+
+- 所有售后类型（含 EXCHANGE）统一调用 Java `POST /internal/aftersales/precheck`；
+- 校验 Java 返回 `policyVersion` 与本地 Python 政策版本一致，不一致 fail closed 返回 upstream_error；
+- 当 Java 返回 `decision/reasonCode` 时：
+  - `decision / reasonCode / matchedRuleId / orderRuleId / message` 全部以 Java 为准；
+  - Python 仅按规则 id/reason_code 查本地政策，补充 `citation / guidance / matched_rule_title`；
+  - 输出 `decision_source=java_precheck`；
+- 仅当旧版 Java 响应缺少 `decision/reasonCode` 时回退 Python `evaluate_policy`，输出 `decision_source=python_policy_fallback` 并记 warning；
+- 保留 Java `itemsValid=false` 时 eligible→ineligible 的防御覆盖（兼容旧 Java）；
+- 测试 `scripts/test_after_sale_policy.py` 更新：
+  - Java 结论与本地政策不一致时 Java 优先；
+  - EXCHANGE 走 Java precheck 并命中 AS-002；
+  - Java 缺结论字段时显式 fallback；
+  - 版本不一致 fail closed；
+  - 原 28 例政策回归、RAG、Graph 工具测试保持通过。
+
+### 4. RAG 索引重建回执与发布流水线绑定
+
+#### 4.1 索引完整性校验
+
+`app/policy_rag.py` 新增 `verify_policy_index(policy, client=None)`：
+
+- 检查 `policies` 集合存在、当前 `policy_version` 行集合完整；
+- 按 `clause_documents(policy)` 期望的 rule_id（启用规则 + DEFAULT）核对实际 rule_id 集合、缺失/重复项与行数；
+- 返回 `ok / expected_rows / actual_rows / missing_rule_ids / duplicate_rule_ids / reason`。
+
+`app/create_policy_milvus.py`：
+
+- 重建成功后通过 `write_index_receipt` 写 `data/policy_index_receipt.json`；
+- 回执绑定 `policy_id / policy_version / policy_sha256 / rows / rule_ids / collection / built_at`；
+- 重建失败不会更新回执；发布时回执与政策哈希不一致即拒绝。
+
+#### 4.2 发布流水线门禁
+
+`app/policy_governance.py` 新增：
+
+- `release_policy(...)`：门禁 →（可选 `--build-index`）→ 校验 RAG 索引（回执 + 在线集合）→ 归档 → 写入发布 manifest；
+- `verify_index_receipt`：回执与当前政策 SHA-256/版本/规则集合完全绑定；
+- `verify_release_index`：回执 + `verify_policy_index` 在线校验双重通过才 ok；
+- `write_release_manifest`：写 `data/policy_release_manifest.json`，包含政策版本、SHA-256、规则集合、门禁结果、索引回执/在线校验摘要、归档路径；
+- 任一门禁/索引校验失败：不归档、不写 manifest、返回非 0；
+- `scripts/policy_release.py` 改为调用 `release_policy`，新增 `--manifest`、`--eval-report`；保留 `--dry-run/--build-index/--no-archive`；`--dry-run` 不重建/不归档/不写 manifest。
+
+#### 4.3 Python 测试
+
+- `scripts/test_policy_governance.py` 新增：
+  - Java 元数据规则对齐/篡改失败用例；
+  - RAG 重建回执生成、校验、篡改 rows 失败；
+  - 发布：索引校验失败时拒绝归档/不写 manifest；索引校验通过时归档并写 manifest（绑定 policy_version/hash/规则/门禁/索引）；
+  - dry-run 保持只输出计划与灰度/回滚指引；
+- `scripts/test_after_sale_policy.py` 新增：
+  - Milvus Lite 重建后 `verify_policy_index` 通过，旧版本校验失败；
+  - Java precheck 权威优先/fallback/版本不一致用例。
+
+### 5. CI/文档
+
+- Java `.github/workflows/policy-governance.yml` 触发路径新增 `src/main/resources/after-sale/after-sale-rules.json`；
+- Python `.github/workflows/policy-governance.yml` 改为缺 `JAVA_REPO_REPOSITORY` 时 warning 跳过跨仓步骤（与 Java 仓策略一致），门禁步骤说明加入规则元数据对齐；
+- Python `ops/policy/README.md` 更新：元数据事实源、Precheck 权威化、RAG 回执/manifest 发布流程与命令。
+
+### 6. 验证结果（2026-12-22）
+
+- Java：新增 `AfterSaleRuleMetadataServiceTest` 2、`AfterSaleServiceIntegrationTest` 新增 1（共 18）；全量 Java 测试 **58/58 通过**（含管理员/秒杀/告警/经营看板/Agent UI 等既有测试）。
+- Python（venv）：
+  - `scripts/test_policy_governance.py`：全部通过（版本同步 + 元数据对齐 + 冲突 + 回归 + 归档/发布回执/manifest 测试）；
+  - `scripts/test_after_sale_policy.py`：全部通过（规则矩阵/回归/RAG 建库+verify/工具权威决策/Graph 流程）；
+- 说明：Python 测试需使用 `C:\agent-service\.venv\Scripts\python.exe`，Windows 控制台下 CLI 帮助中文比较需设置 `PYTHONUTF8=1` / `PYTHONIOENCODING=utf-8`。
+
+### 7. 未做/注意
+
+- Python 侧本地政策规则仍保留用于回归/RAG/旧版兼容；新版本路径下最终资格由 Java precheck 决定；
+- 真实发布（`--build-index`）需停止占用 `data/milvus.db` 的服务并配置 embedding API；本轮未执行真实发布，仅用本地测试验证回执/拦截/manifest 生成逻辑；
+- 未执行真实 Java→Python→RAG 的端到端联调（需要同时运行 Java、Python、Milvus/embedding 环境）；
+- Python 仓 `.github/workflows/policy-governance.yml` 仍为跨仓 checkout 模式，需要在 Python 仓配置 `JAVA_REPO_REPOSITORY` 后才会运行完整门禁。

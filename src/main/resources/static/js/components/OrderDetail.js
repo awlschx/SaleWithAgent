@@ -4,7 +4,7 @@ Comps.OrderDetail = {
   data: () => ({
     d: null, loading: false, error: '', busy: false,
     now: Date.now(), lastPoll: 0, pollAttempts: 0, refreshing: false, seq: 0,
-    afterSales: [], applyOpen: false,
+    afterSales: [], applyOpen: false, applyPreset: null,
   }),
   computed: {
     pending() { return !!this.d && this.d.st === '待支付'; },
@@ -28,6 +28,12 @@ Comps.OrderDetail = {
       if (d.st === '已完成') return !!(d.receiveT && this.now <= d.receiveT + 7 * 24 * 3600 * 1000);
       return false;
     },
+    canReceive() {
+      return !!this.d && this.d.st === '待收货' && !this.hasActiveAfterSale;
+    },
+    canReorder() {
+      return !!this.d && (this.d.st === '已完成' || this.d.st === '已取消');
+    },
   },
   watch: {
     orderNo: {
@@ -38,6 +44,7 @@ Comps.OrderDetail = {
         this.pollAttempts = 0;
         this.lastPoll = 0;
         this.applyOpen = false;
+        this.applyPreset = null;
         this.afterSales = [];
         this.load(no, true);
       },
@@ -63,6 +70,7 @@ Comps.OrderDetail = {
         this.d = res;
         this.syncStore(res);
         this.loadAfterSales(no);
+        this.consumeUiPreset();
         if (resetPoll || res.st !== '待支付' || !(res.exp > 0) || res.exp > Date.now()) {
           this.pollAttempts = 0;
         }
@@ -121,6 +129,62 @@ Comps.OrderDetail = {
         this.busy = false;
       }
     },
+    consumeUiPreset() {
+      const p = Store.uiPreset;
+      if (!p || !this.d || p.orderNo !== this.d.no) return;
+      if (p.kind === 'after_sale_apply') {
+        Store.uiPreset = null;
+        this.applyPreset = {
+          afterSaleType: p.afterSaleType || '',
+          items: Array.isArray(p.items) ? p.items : [],
+        };
+        this.applyOpen = true;
+        return;
+      }
+      if (p.kind === 'order_review') {
+        Store.uiPreset = null;
+        const rows = (this.d.items || []).filter(i => !i.reviewed
+          && (p.productId == null || String(i.id) === String(p.productId))
+          && (!p.spec || String(i.spec || '') === String(p.spec)));
+        if (rows.length === 1) this.openReview(rows[0]);
+      }
+    },
+    openReview(i) {
+      if (!this.d || this.busy || !i || i.reviewed || !Auth.require()) return;
+      Store.rv = {
+        orderNo: this.d.no, productId: i.id, spec: i.spec,
+        name: i.n || byId(i.id)?.n || ('商品 ' + i.id),
+      };
+    },
+    async receive() {
+      if (!this.d || this.busy) return;
+      this.busy = true;
+      try {
+        await Orders.receive(this.d);
+        toast('已确认收货');
+        await this.load(this.orderNo, true);
+      } catch (e) {
+        errorMessage('确认收货', e);
+      } finally {
+        this.busy = false;
+      }
+    },
+    async again() {
+      if (!this.d || this.busy) return;
+      this.busy = true;
+      try {
+        await Orders.reorder(this.d);
+        Store.cartOpen = true;
+      } catch (e) {
+        errorMessage('再次购买', e);
+      } finally {
+        this.busy = false;
+      }
+    },
+    closeApply() {
+      this.applyOpen = false;
+      this.applyPreset = null;
+    },
     async loadAfterSales(no = this.orderNo) {
       if (!no) { this.afterSales = []; return; }
       try {
@@ -133,6 +197,7 @@ Comps.OrderDetail = {
     },
     async afterApplied() {
       this.applyOpen = false;
+      this.applyPreset = null;
       await this.load(this.orderNo, false);
     },
     back() { go('#/me/orders'); },
@@ -158,6 +223,8 @@ Comps.OrderDetail = {
         <div class="od-actions">
           <button v-if="d.st==='待支付'" class="pri" :disabled="busy" @click="pay">确认支付</button>
           <button v-if="canCancel" class="pri" :disabled="busy || hasActiveAfterSale" :title="hasActiveAfterSale ? '存在进行中的售后，暂不能取消订单' : ''" @click="cancel">{{ busy ? '处理中…' : '取消订单' }}</button>
+          <button v-if="canReceive" class="pri" :disabled="busy" @click="receive">{{ busy ? '处理中…' : '确认收货' }}</button>
+          <button v-if="canReorder" class="pri" :disabled="busy" @click="again">再次购买</button>
           <button v-if="canApplyAfterSale" class="pri" :disabled="busy || applyOpen" @click="applyOpen=true">申请售后</button>
         </div>
       </div>
@@ -166,7 +233,7 @@ Comps.OrderDetail = {
         <h4>商品清单</h4>
         <div class="oi" v-for="i in d.items" :key="i.orderItemId || (i.id+i.spec)">
           <thumb :p="byId(i.id)||{h:0,c:'商品'}"></thumb>
-          <div><div>{{ i.n || byId(i.id)?.n || '商品 '+i.id }}</div><div class="sp">{{ i.spec }}</div></div>
+          <div><div>{{ i.n || byId(i.id)?.n || '商品 '+i.id }}</div><div class="sp">{{ i.spec }}<a v-if="d.st==='已完成' && !i.reviewed" class="rvlink" style="margin-left:8px" @click.stop="openReview(i)">评价</a></div></div>
           <div>¥{{ i.price }}<br><span class="sp">× {{ i.qty }}</span></div>
         </div>
       </div>
@@ -200,7 +267,7 @@ Comps.OrderDetail = {
         <span v-if="d.shipT">发货 {{ fmtTime(d.shipT) }}</span>
         <span v-if="d.receiveT">收货 {{ fmtTime(d.receiveT) }}</span>
       </div>
-      <after-sale-form v-if="applyOpen" :order="d" @close="applyOpen=false" @done="afterApplied"></after-sale-form>
+      <after-sale-form v-if="applyOpen" :order="d" :preset="applyPreset" @close="closeApply" @done="afterApplied"></after-sale-form>
     </template>
   </div>`,
 };

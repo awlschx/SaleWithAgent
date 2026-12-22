@@ -4,6 +4,7 @@ import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.DTO.AfterSalePrecheckDTO;
 import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Result.Result;
+import com.chx.saleswithagent.Service.AfterSaleRuleMetadataService;
 import com.chx.saleswithagent.Service.AfterSaleService;
 import com.chx.saleswithagent.VO.AfterSalePrecheckVO;
 import com.chx.saleswithagent.VO.AfterSaleTicketVO;
@@ -15,10 +16,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 给 Python Agent 用的售后只读接口（X-Internal-Token + X-User-Id，由 PythonAgentInterceptor 统一校验）。
- * 当前只提供查询：Agent 负责资格预检、政策解释与引导，不代用户提交售后单。
+ * 当前只提供查询：Agent 负责政策解释与引导，不代用户提交售后单；
+ * 资格结论以 /precheck 返回的 Java 规则元数据引擎结论为准。
  */
 @RestController
 @RequestMapping("/internal/aftersales")
@@ -26,6 +29,15 @@ public class InternalAfterSaleController {
 
     @Resource
     private AfterSaleService afterSaleService;
+
+    @Resource
+    private AfterSaleRuleMetadataService ruleMetadataService;
+
+    /** Java 售后规则元数据（policy_version + 规则条件/决策/原因码），供 Python/CI 对齐检查 */
+    @GetMapping("/policy-metadata")
+    public Result<JsonNode> policyMetadata() {
+        return Result.ok(ruleMetadataService.metadata());
+    }
 
     @GetMapping
     public Result<PageResult<AfterSaleTicketVO>> list(

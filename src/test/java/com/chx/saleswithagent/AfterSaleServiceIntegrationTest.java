@@ -387,6 +387,10 @@ class AfterSaleServiceIntegrationTest {
 
         AfterSalePrecheckVO vo = afterSaleService.precheck(USER_ID, dto);
         assertEquals("待发货", vo.getStatus());
+        assertEquals("eligible", vo.getDecision());
+        assertEquals("PENDING_SHIP_REFUND_ELIGIBLE", vo.getReasonCode());
+        assertEquals("AS-201", vo.getMatchedRuleId());
+        assertEquals("JAVA_RULE_METADATA", vo.getDecisionSource());
         assertEquals(0, vo.getOrderType());
         assertEquals(false, vo.getAfterSaleActive());
         assertEquals(true, vo.getFullOrderRequired());
@@ -419,6 +423,10 @@ class AfterSaleServiceIntegrationTest {
         dto.setItems(List.of(requested));
 
         AfterSalePrecheckVO vo = afterSaleService.precheck(USER_ID, dto);
+        assertEquals("ineligible", vo.getDecision());
+        assertEquals("AFTER_SALE_ITEM_INVALID", vo.getReasonCode());
+        assertNull(vo.getMatchedRuleId());
+        assertEquals("AS-201", vo.getOrderRuleId());
         assertEquals(true, vo.getFullOrderRequired());
         assertEquals(true, vo.getItemsProvided());
         assertEquals(false, vo.getItemsValid());
@@ -440,6 +448,9 @@ class AfterSaleServiceIntegrationTest {
         dto.setOrderNo(fixture.orderNo());
         dto.setAfterSaleType(AfterSaleType.RETURN_REFUND.name());
         AfterSalePrecheckVO noItems = afterSaleService.precheck(USER_ID, dto);
+        assertEquals("eligible", noItems.getDecision());
+        assertEquals("COMPLETED_RETURN_REFUND_ELIGIBLE", noItems.getReasonCode());
+        assertEquals("AS-203", noItems.getMatchedRuleId());
         assertEquals(false, noItems.getFullOrderRequired());
         assertEquals(false, noItems.getItemsProvided());
         assertEquals(false, noItems.getFullOrderAutoSelected());
@@ -490,10 +501,29 @@ class AfterSaleServiceIntegrationTest {
         reqTwo.setQuantity(2);
         twoItems.setItems(List.of(reqTwo));
         AfterSalePrecheckVO over = afterSaleService.precheck(USER_ID, twoItems);
+        assertEquals("ineligible", over.getDecision());
+        assertEquals("AFTER_SALE_ITEM_INVALID", over.getReasonCode());
+        assertEquals("AS-203", over.getOrderRuleId());
         assertEquals(false, over.getItemsValid());
         assertEquals(ErrorCode.AFTER_SALE_ITEM_INVALID.getCode(), over.getItemErrorCode());
         assertTrue(over.getItemErrorMessage().contains("超过可申请数量"));
         assertNull(over.getApplyAmount());
+    }
+
+    @Test
+    void precheckExchangeReturnsJavaRuleMetadataDecision() {
+        OrderFixture fixture = createOrder("已完成", LocalDateTime.now().minusHours(1),
+                new BigDecimal("60.00"), 1, BigDecimal.ZERO);
+        AfterSalePrecheckDTO dto = new AfterSalePrecheckDTO();
+        dto.setOrderNo(fixture.orderNo());
+        dto.setAfterSaleType("EXCHANGE");
+
+        AfterSalePrecheckVO vo = afterSaleService.precheck(USER_ID, dto);
+        assertEquals("ineligible", vo.getDecision());
+        assertEquals("TYPE_EXCHANGE_UNSUPPORTED", vo.getReasonCode());
+        assertEquals("AS-002", vo.getMatchedRuleId());
+        assertEquals("JAVA_RULE_METADATA", vo.getDecisionSource());
+        assertEquals("EXCHANGE", vo.getAfterSaleType());
     }
 
     @Test
