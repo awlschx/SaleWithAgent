@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS user_profile_entry (
     id               BIGINT NOT NULL AUTO_INCREMENT,
     user_id          BIGINT NOT NULL,
     entry_type       VARCHAR(16) NOT NULL COMMENT 'explicit=用户显式偏好 / inferred=行为推断标签',
-    attribute        VARCHAR(64) NOT NULL COMMENT '白名单属性，如 category/brand/budget_max/avoid',
+    attribute        VARCHAR(64) NOT NULL COMMENT '开放属性 key（由 Agent 抽取并规范化，如 pet/allergy/favorite_color）',
+    attribute_label  VARCHAR(100) NULL COMMENT '中文展示标签（动态属性由属性注册表提供）',
     value            VARCHAR(255) NOT NULL,
     confidence       DECIMAL(5,4) NOT NULL DEFAULT 1.0000,
     evidence_count   INT NOT NULL DEFAULT 1,
@@ -30,6 +31,41 @@ CREATE TABLE IF NOT EXISTS user_profile_entry (
     UNIQUE KEY uk_profile_entry (user_id, entry_type, attribute, value),
     KEY idx_profile_user_type (user_id, entry_type, expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户画像条目';
+
+-- 2.1) 开放属性注册表：由 Agent 动态归纳属性，普通属性自动生效（无 pending/人工审核）；
+--      服务端只做证据、敏感信息、结构与基数校验；标签唯一键用于自动合并同义标签。
+CREATE TABLE IF NOT EXISTS user_profile_attribute (
+    attribute_key   VARCHAR(64) NOT NULL COMMENT '规范化属性 key（snake_case/attr_<hash>）',
+    attribute_label VARCHAR(100) NOT NULL COMMENT '中文展示标签，例如 宠物/过敏源/喜欢的颜色',
+    value_type      VARCHAR(16) NOT NULL DEFAULT 'string' COMMENT 'string/number/boolean/list',
+    cardinality     VARCHAR(16) NOT NULL DEFAULT 'multi' COMMENT 'single=新值覆盖 / multi=多值累积',
+    sensitivity     VARCHAR(16) NOT NULL DEFAULT 'normal' COMMENT 'normal/restricted/forbidden',
+    source          VARCHAR(16) NOT NULL DEFAULT 'llm' COMMENT 'seed/llm/behavior',
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (attribute_key),
+    UNIQUE KEY uk_profile_attribute_label (attribute_label)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户画像开放属性注册表（自动生效，无 pending 审核）';
+
+INSERT IGNORE INTO user_profile_attribute
+    (attribute_key, attribute_label, value_type, cardinality, sensitivity, source)
+VALUES
+    ('category', '偏好品类', 'string', 'multi', 'normal', 'seed'),
+    ('brand', '偏好品牌', 'string', 'multi', 'normal', 'seed'),
+    ('flavor', '口味/风味', 'string', 'multi', 'normal', 'seed'),
+    ('size', '尺码', 'string', 'single', 'normal', 'seed'),
+    ('scene', '常用场景', 'string', 'single', 'normal', 'seed'),
+    ('recipient', '常用对象', 'string', 'single', 'normal', 'seed'),
+    ('budget_max', '最高预算', 'string', 'single', 'normal', 'seed'),
+    ('budget_min', '最低预算', 'string', 'single', 'normal', 'seed'),
+    ('avoid', '避开/忌口', 'string', 'multi', 'normal', 'seed'),
+    ('style', '风格', 'string', 'multi', 'normal', 'seed'),
+    ('other', '其他偏好', 'string', 'multi', 'normal', 'seed'),
+    ('name', '称呼/姓名', 'string', 'single', 'normal', 'seed'),
+    ('hobby', '兴趣爱好', 'string', 'multi', 'normal', 'seed'),
+    ('interest', '兴趣', 'string', 'multi', 'normal', 'seed'),
+    ('pet', '宠物', 'string', 'multi', 'normal', 'seed'),
+    ('category_interest', '行为偏好品类', 'string', 'multi', 'normal', 'seed');
 
 -- 3) 显式偏好证据：同来源幂等，便于解释“为什么记得”
 CREATE TABLE IF NOT EXISTS user_profile_evidence (

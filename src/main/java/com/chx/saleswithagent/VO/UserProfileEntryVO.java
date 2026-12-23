@@ -13,6 +13,8 @@ public class UserProfileEntryVO {
     /** explicit / inferred */
     private String entryType;
     private String attribute;
+    /** 中文展示标签（来自画像条目或属性注册表），Python 无需维护静态属性字典。 */
+    private String attributeLabel;
     private String value;
     private Double confidence;
     private Integer evidenceCount;

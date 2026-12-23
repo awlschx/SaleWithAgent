@@ -97,6 +97,34 @@ a { color: inherit; }
 .admin-badge.sev-WARNING { background: var(--warn-soft); color: var(--warn); }
 .biz-bar { height: 8px; min-width: 90px; border-radius: 999px; background: var(--bg); overflow: hidden; }
 .biz-bar > i { display: block; height: 100%; border-radius: 999px; background: var(--primary); }
+.biz-chart-panel-head { align-items: flex-start; }
+.biz-chart-panel-head > div:first-child { display: grid; gap: 3px; min-width: 0; }
+.biz-chart-legend { display: inline-flex; align-items: center; gap: 7px; padding-top: 2px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.biz-chart-legend i { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.biz-chart-summary { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 2px 0 10px; color: var(--muted); font-size: 12px; }
+.biz-chart-summary b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.biz-chart-wrap { position: relative; overflow-x: auto; overflow-y: visible; border-radius: 10px; -webkit-overflow-scrolling: touch; }
+.biz-chart-inner { position: relative; min-width: 640px; padding: 4px 2px 0; }
+.biz-chart-svg { display: block; width: 100%; height: auto; border-radius: 10px; background: linear-gradient(180deg, #fff 0%, #fcfcfd 100%); outline: none; cursor: crosshair; }
+.biz-chart-svg:focus-visible { outline: 2px solid rgba(217,83,47,.45); outline-offset: 3px; }
+.biz-chart-svg text { font-family: inherit; font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.biz-chart-grid-line { stroke: #e9edf2; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.biz-chart-base { stroke: #d8dee7; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.biz-chart-yaxis text, .biz-chart-xaxis text { fill: var(--muted); }
+.biz-chart-area { fill: url(#bizGmvArea); pointer-events: none; }
+.biz-chart-line { fill: none; stroke: var(--primary); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+.biz-chart-point { fill: #fff; stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.biz-chart-guide { stroke: rgba(217,83,47,.4); stroke-width: 1; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.biz-chart-active-ring { fill: rgba(217,83,47,.12); pointer-events: none; }
+.biz-chart-active-point { fill: var(--primary); stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.biz-chart-empty { position: absolute; inset: 20px 24px 44px 76px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; pointer-events: none; }
+.biz-chart-tip { position: absolute; top: 8px; z-index: 2; min-width: 178px; padding: 10px 12px; border: 1px solid rgba(31,35,41,.08); border-radius: 10px; background: rgba(27,32,44,.96); color: #fff; box-shadow: 0 12px 30px rgba(15,20,30,.22); transform: translateX(-50%); pointer-events: none; font-size: 12px; line-height: 1.55; }
+.biz-chart-tip strong { display: block; margin-bottom: 4px; color: #fff; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
+.biz-tip-row { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; color: #cbd2de; }
+.biz-tip-row b { color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) {
+  .biz-chart-panel-head { align-items: flex-start; }
+}
 .admin-alert-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .admin-gate h1 { margin: 0 0 8px; font-size: 22px; }

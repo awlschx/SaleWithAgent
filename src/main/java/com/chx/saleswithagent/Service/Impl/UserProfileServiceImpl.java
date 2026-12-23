@@ -7,20 +7,25 @@ import com.chx.saleswithagent.Outbox.OutboxEvent;
 import com.chx.saleswithagent.Outbox.OutboxEventTypes;
 import com.chx.saleswithagent.Repository.UserProfileRepository;
 import com.chx.saleswithagent.Service.UserProfileService;
+import com.chx.saleswithagent.VO.UserProfileEntryVO;
 import com.chx.saleswithagent.VO.UserProfileVO;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * 用户画像服务：Java/MySQL 是画像主数据权威，Python 只通过内部接口提交显式偏好候选。
@@ -32,20 +37,30 @@ import java.util.Set;
 @Slf4j
 public class UserProfileServiceImpl implements UserProfileService {
 
-    /** 显式偏好属性白名单；禁止自由写敏感字段。 */
-    static final Set<String> ALLOWED_ATTRIBUTES = Set.of(
-            "category", "brand", "flavor", "size", "scene", "recipient",
-            "budget_max", "budget_min", "avoid", "style", "other");
-
-    /** 单值属性：新值覆盖旧值；其余属性可多值累积。 */
-    static final Set<String> SINGLE_VALUED_ATTRIBUTES = Set.of(
-            "budget_max", "budget_min", "size", "scene", "recipient");
+    /**
+     * 开放属性：不再维护属性 allowlist。
+     * Agent 根据用户输入判断是否记、记成什么属性；服务端用敏感信息黑名单、证据与结构校验兜底，
+     * 普通属性直接生效（无 pending/人工审核），由属性注册表自动规范化。
+     */
+    private static final Pattern ATTRIBUTE_KEY = Pattern.compile("^[a-z][a-z0-9_]{0,63}$");
+    private static final Pattern FORBIDDEN_ATTRIBUTE_KEY = Pattern.compile(
+            "(password|passwd|pwd|token|secret|otp|verification|captcha|phone|mobile|telephone|email|mail|"
+                    + "id_?card|identity|passport|bank|card_?no|credit|debit|ssn)");
+    private static final Pattern FORBIDDEN_ATTRIBUTE_LABEL = Pattern.compile(
+            "(密码|口令|验证码|银行卡|信用卡|借记卡|身份证|护照|手机号|电话号码|联系电话|邮箱|电子邮件|微信号|详细住址|家庭住址|门牌号)");
+    private static final Pattern SENSITIVE_VALUE = Pattern.compile(
+            "(?:1[3-9]\\d{9}|[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}|(?<!\\d)\\d{17}[\\dXx](?!\\d))");
 
     private static final int MAX_PREFERENCES_PER_REQUEST = 20;
-    private static final int MAX_VALUE_LENGTH = 100;
+    private static final int MAX_VALUE_LENGTH = 200;
     private static final int MAX_EVIDENCE_LENGTH = 500;
+    private static final int MAX_ATTRIBUTE_LABEL_LENGTH = 100;
     private static final int BEHAVIOR_WINDOW_DAYS = 90;
     private static final int INFERRED_TAG_LIMIT = 5;
+
+    /** 每用户画像条目上限（显式+推断合计）；用户确认 60 条，可通过配置覆盖。 */
+    @Value("${app.profile.max-entries:60}")
+    private int maxEntries = 60;
 
     @Resource
     private UserProfileRepository profileRepository;
@@ -76,20 +91,34 @@ public class UserProfileServiceImpl implements UserProfileService {
             throw new BizException(ErrorCode.COMMON_ERROR, "单次画像偏好数量过多");
         }
 
-        // 先整体校验，避免部分写入；非法候选 fail closed 由 Python 记录
+        // 先整体校验，避免部分写入；属性开放，但敏感信息/结构/证据 fail closed
         List<NormalizedPreference> normalized = new ArrayList<>();
         for (UserProfilePreferenceRequest.PreferenceItem item : items) {
             if (item == null) {
                 continue;
             }
-            String attribute = trim(item.getAttribute()).toLowerCase();
+            String attribute = trim(item.getAttribute()).toLowerCase(Locale.ROOT);
+            String attributeLabel = cleanLabel(item.getAttributeLabel());
+            if (attributeLabel.isEmpty()) {
+                attributeLabel = attribute;
+            }
             String value = trim(item.getValue());
             String evidence = trim(item.getEvidence());
-            if (!ALLOWED_ATTRIBUTES.contains(attribute)) {
-                throw new BizException(ErrorCode.COMMON_ERROR, "不支持的画像属性: " + attribute);
+            if (!ATTRIBUTE_KEY.matcher(attribute).matches()) {
+                throw new BizException(ErrorCode.COMMON_ERROR, "画像属性 key 不合法: " + attribute);
+            }
+            if (attributeLabel.length() > MAX_ATTRIBUTE_LABEL_LENGTH) {
+                throw new BizException(ErrorCode.COMMON_ERROR, "画像属性标签过长: " + attribute);
+            }
+            if (FORBIDDEN_ATTRIBUTE_KEY.matcher(attribute).find()
+                    || FORBIDDEN_ATTRIBUTE_LABEL.matcher(attributeLabel).find()) {
+                throw new BizException(ErrorCode.COMMON_ERROR, "禁止将敏感属性写入画像: " + attribute);
             }
             if (value.isEmpty() || value.length() > MAX_VALUE_LENGTH) {
                 throw new BizException(ErrorCode.COMMON_ERROR, "画像值不能为空或过长: " + attribute);
+            }
+            if (SENSITIVE_VALUE.matcher(value).find()) {
+                throw new BizException(ErrorCode.COMMON_ERROR, "画像值包含敏感个人信息，拒绝写入: " + attribute);
             }
             if (evidence.isEmpty() || evidence.length() > MAX_EVIDENCE_LENGTH) {
                 throw new BizException(ErrorCode.COMMON_ERROR, "画像证据不能为空或过长: " + attribute);
@@ -98,7 +127,15 @@ public class UserProfileServiceImpl implements UserProfileService {
             if (Double.isNaN(confidence) || confidence < 0 || confidence > 1) {
                 throw new BizException(ErrorCode.COMMON_ERROR, "画像置信度必须在 0~1 之间");
             }
-            normalized.add(new NormalizedPreference(attribute, value, evidence, confidence));
+            String cardinality = trim(item.getCardinality()).toLowerCase(Locale.ROOT);
+            if (cardinality.isEmpty()) {
+                cardinality = "multi";
+            }
+            if (!"single".equals(cardinality) && !"multi".equals(cardinality)) {
+                throw new BizException(ErrorCode.COMMON_ERROR, "画像属性基数 must be single/multi: " + attribute);
+            }
+            normalized.add(new NormalizedPreference(attribute, attributeLabel, cardinality,
+                    value, evidence, confidence));
         }
         if (normalized.isEmpty()) {
             return profileRepository.loadProfile(userId);
@@ -106,23 +143,102 @@ public class UserProfileServiceImpl implements UserProfileService {
 
         boolean changed = false;
         for (NormalizedPreference p : normalized) {
+            // 自动登记开放属性；精确 key 命中优先，否则按中文 label 自动归并同义属性
+            UserProfileRepository.AttributeMeta meta = profileRepository.ensureAttribute(
+                    p.attribute(), p.attributeLabel(), p.cardinality(), "llm");
+            String canonicalAttribute = meta.key();
+            String canonicalLabel = meta.label();
             boolean inserted = profileRepository.insertEvidenceIfAbsent(
-                    userId, p.attribute(), p.value(), sourceId, p.evidence(), p.confidence());
+                    userId, canonicalAttribute, p.value(), sourceId, p.evidence(), p.confidence());
             if (!inserted) {
                 // 同来源重试幂等：证据已存在，不再累加条目
                 continue;
             }
-            if (SINGLE_VALUED_ATTRIBUTES.contains(p.attribute())) {
-                profileRepository.deleteOtherExplicitValues(userId, p.attribute(), p.value());
+            if ("single".equalsIgnoreCase(meta.cardinality())) {
+                profileRepository.deleteOtherExplicitValues(userId, canonicalAttribute, p.value());
             }
-            profileRepository.upsertExplicitEntry(userId, p.attribute(), p.value(), p.confidence());
+            profileRepository.upsertExplicitEntry(
+                    userId, canonicalAttribute, canonicalLabel, p.value(), p.confidence());
             changed = true;
         }
+        int evicted = enforceEntryLimit(userId);
         if (changed) {
-            profileRepository.touchProfile(userId);
             meterRegistry.counter("profile.preferences.updated", "source", "agent").increment();
         }
+        if (changed || evicted > 0) {
+            profileRepository.touchProfile(userId);
+        }
         return profileRepository.loadProfile(userId);
+    }
+
+    /**
+     * 每用户画像容量治理：显式+推断合计超过 maxEntries（默认 60）时，
+     * 按贡献度从低到高淘汰上限的 1/3（60→20 条），保留约 2/3 容量，避免每写一条就抖动。
+     * 贡献度（从低到高淘汰）：
+     *   显式偏好 +100，推断标签 +0；
+     *   + confidence*30；
+     *   + min(evidence_count,20)*3；
+     *   最近证据 ≤30 天 +20，≤90 天 +10；
+     *   同分淘汰最旧条目。
+     */
+    private int enforceEntryLimit(long userId) {
+        int limit = Math.max(3, maxEntries);
+        profileRepository.deleteExpiredEntries(userId);
+        int count = profileRepository.countEntries(userId);
+        if (count <= limit) {
+            return 0;
+        }
+        int batch = Math.max(1, limit / 3);
+        int totalEvicted = 0;
+        while (count > limit) {
+            List<UserProfileEntryVO> entries = profileRepository.listEntriesForEviction(userId);
+            if (entries.size() <= limit) {
+                break;
+            }
+            entries.sort(Comparator
+                    .comparingDouble(this::contributionScore)
+                    .thenComparing(e -> e.getUpdatedAt() == null ? LocalDateTime.MIN : e.getUpdatedAt())
+                    .thenComparing(e -> e.getId() == null ? Long.MIN_VALUE : e.getId()));
+            List<Long> victimIds = entries.stream()
+                    .limit(batch)
+                    .map(UserProfileEntryVO::getId)
+                    .toList();
+            int deleted = profileRepository.deleteEntriesByIds(userId, victimIds);
+            if (deleted <= 0) {
+                break;
+            }
+            totalEvicted += deleted;
+            count = profileRepository.countEntries(userId);
+        }
+        if (totalEvicted > 0) {
+            meterRegistry.counter("profile.entries.evicted").increment(totalEvicted);
+            log.info("profile entry cap enforced userId={} limit={} evicted={} remaining={}",
+                    userId, limit, totalEvicted, count);
+        }
+        return totalEvicted;
+    }
+
+    private double contributionScore(UserProfileEntryVO e) {
+        double score = "explicit".equalsIgnoreCase(e.getEntryType()) ? 100.0 : 0.0;
+        double confidence = e.getConfidence() == null ? 0.0 : e.getConfidence();
+        score += Math.max(0.0, Math.min(1.0, confidence)) * 30.0;
+        int evidenceCount = e.getEvidenceCount() == null ? 0 : Math.max(0, e.getEvidenceCount());
+        score += Math.min(20, evidenceCount) * 3.0;
+        LocalDateTime reference = e.getLastEvidenceAt() != null ? e.getLastEvidenceAt() : e.getUpdatedAt();
+        if (reference != null) {
+            long days = Duration.between(reference, LocalDateTime.now()).toDays();
+            if (days <= 30) {
+                score += 20.0;
+            } else if (days <= 90) {
+                score += 10.0;
+            }
+        }
+        return score;
+    }
+
+    private String cleanLabel(String value) {
+        if (value == null) return "";
+        return value.replaceAll("\\s+", " ").trim();
     }
 
     @Override
@@ -155,9 +271,14 @@ public class UserProfileServiceImpl implements UserProfileService {
         List<UserProfileRepository.CategoryScore> scores = profileRepository.selectCategoryScores(
                 signal.userId(), BEHAVIOR_WINDOW_DAYS, INFERRED_TAG_LIMIT);
         profileRepository.replaceInferredCategoryTags(signal.userId(), scores);
+        int evicted = enforceEntryLimit(signal.userId());
         profileRepository.touchProfile(signal.userId());
         meterRegistry.counter("profile.behavior.events", "event", eventType).increment();
         meterRegistry.counter("profile.tags.recomputed").increment();
+        if (evicted > 0) {
+            log.info("profile behavior tag update triggered cap eviction userId={} evicted={}",
+                    signal.userId(), evicted);
+        }
     }
 
     private BehaviorSignal parseBehaviorSignal(String eventType, String payloadJson) {
@@ -284,7 +405,8 @@ public class UserProfileServiceImpl implements UserProfileService {
         return value == null ? "" : value.trim();
     }
 
-    private record NormalizedPreference(String attribute, String value, String evidence, double confidence) {
+    private record NormalizedPreference(String attribute, String attributeLabel, String cardinality,
+                                        String value, String evidence, double confidence) {
     }
 
     private record BehaviorSignal(long userId, LocalDate statDate, String metric, List<BehaviorItem> items) {

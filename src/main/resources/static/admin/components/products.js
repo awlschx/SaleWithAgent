@@ -5,7 +5,7 @@
   components.AdminProducts = {
     data: () => ({
       list: [], total: 0, page: 1, size: 10, keyword: '', category: '',
-      loading: false, error: '',
+      loading: false, error: '', reindexing: false,
       editOpen: false, editingId: null, saving: false, form: null,
       deleteDlg: null, deleting: false,
     }),
@@ -39,13 +39,14 @@
         this.loadList();
       },
       emptyForm() {
-        return { name: '', spec: '默认', category: '', price: '', originalPrice: '', stock: 0, hue: 0, avatar: '' };
+        return { name: '', spec: '默认', category: '', description: '', detail: '', price: '', originalPrice: '', stock: 0, hue: 0, avatar: '' };
       },
       openCreate() { this.editingId = null; this.form = this.emptyForm(); this.editOpen = true; },
       openEdit(p) {
         this.editingId = p.id;
         this.form = {
           name: p.name || '', spec: p.spec || '默认', category: p.category || '',
+          description: p.description || '', detail: p.detail || '',
           price: p.price, originalPrice: p.originalPrice, stock: p.stock,
           hue: p.hue == null ? 0 : p.hue, avatar: p.avatar || '',
         };
@@ -67,7 +68,10 @@
         if (!Number.isInteger(stock) || stock < 0) return this.$root.toast('库存必须是非负整数');
         if (hue == null || !Number.isInteger(hue) || hue < 0 || hue > 360) return this.$root.toast('色相必须是 0~360 的整数');
         const payload = {
-          name, spec: (f.spec || '默认').trim() || '默认', category, price,
+          name, spec: (f.spec || '默认').trim() || '默认', category,
+          description: (f.description || '').trim() || null,
+          detail: (f.detail || '').trim() || null,
+          price,
           originalPrice: originalPrice == null || originalPrice === '' ? null : originalPrice,
           stock, hue, avatar: (f.avatar || '').trim() || null,
         };
@@ -84,6 +88,18 @@
       askDelete(p) {
         this.deleteDlg = { product: p, title: '删除商品', message: '删除后不可恢复；如果商品已被订单、购物车、秒杀活动、评价或收藏引用，服务端会拒绝删除。确认删除「' + p.name + '」？' };
       },
+      async reindexSearch() {
+        if (this.reindexing) return;
+        this.reindexing = true;
+        try {
+          const count = await AdminAPI.reindexProducts();
+          this.$root.toast('搜索索引重建完成，共 ' + Number(count || 0) + ' 个商品');
+        } catch (e) {
+          this.$root.toast(e.message || '搜索索引重建失败');
+        } finally {
+          this.reindexing = false;
+        }
+      },
       async submitDelete() {
         if (this.deleting || !this.deleteDlg) return;
         this.deleting = true;
@@ -97,8 +113,11 @@
       },
     },
     template: `<div class="admin-page">
-      <div class="admin-page-head"><div><h1>商品管理</h1><p>维护商品名称、规格、分类、价格、库存和图片；已有订单保存的是下单时价格快照。</p></div>
-        <button v-if="canManage()" class="admin-btn primary" @click="openCreate">新增商品</button></div>
+      <div class="admin-page-head"><div><h1>商品管理</h1><p>维护商品名称、规格、分类、描述/详情、价格、库存和图片；描述与详情同时进入搜索索引。已有订单保存的是下单时价格快照。</p></div>
+        <div class="admin-alert-actions" v-if="canManage()">
+          <button class="admin-btn" :disabled="reindexing" @click="reindexSearch">{{ reindexing ? '重建中…' : '重建搜索索引' }}</button>
+          <button class="admin-btn primary" @click="openCreate">新增商品</button>
+        </div></div>
       <div class="admin-filter">
         <input v-model.trim="keyword" placeholder="搜索商品名/规格/分类" @keyup.enter="search">
         <input v-model.trim="category" placeholder="分类筛选" @keyup.enter="search">
@@ -133,6 +152,8 @@
           <label class="admin-field"><span>库存</span><input v-model="form.stock" type="number" min="0" step="1" :disabled="saving"></label>
           <label class="admin-field"><span>占位色相（0~360）</span><input v-model="form.hue" type="number" min="0" max="360" step="1" :disabled="saving"></label>
           <label class="admin-field wide"><span>图片地址</span><input v-model.trim="form.avatar" maxlength="255" placeholder="可选，https://..." :disabled="saving"></label>
+          <label class="admin-field wide"><span>商品描述 / 卖点（搜索可检索，最多 1000 字）</span><textarea v-model="form.description" maxlength="1000" rows="3" placeholder="面向顾客的简短描述，例如核心卖点、适用场景" :disabled="saving"></textarea></label>
+          <label class="admin-field wide"><span>商品详情（详情页展示并参与搜索，最多 10000 字）</span><textarea v-model="form.detail" maxlength="10000" rows="5" placeholder="商品详情、参数或使用说明" :disabled="saving"></textarea></label>
         </div>
         <div class="admin-note">直接修改库存会影响后续下单；历史订单价格、商品名和规格使用订单明细快照。秒杀活动商品库存与活动划出库存是分开的。</div>
         <div class="admin-modal-actions"><button class="admin-btn" :disabled="saving" @click="closeEdit">取消</button><button class="admin-btn primary" :disabled="saving" @click="submitEdit">{{ saving ? '保存中…' : '保存' }}</button></div>

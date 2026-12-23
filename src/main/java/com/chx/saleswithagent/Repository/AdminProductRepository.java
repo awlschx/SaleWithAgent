@@ -38,7 +38,7 @@ public class AdminProductRepository {
         args.add(Math.max(1, limit));
         args.add(Math.max(0, offset));
         return jdbc.query(
-                "SELECT id, name, spec, category, price, original_price, sales, stock, hue, avatar, " +
+                "SELECT id, name, spec, category, description, detail, price, original_price, sales, stock, hue, avatar, " +
                         "created_at, updated_at FROM products" + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
                 (rs, i) -> map(rs), args.toArray());
     }
@@ -61,28 +61,30 @@ public class AdminProductRepository {
 
     public AdminProductVO findById(long id) {
         List<AdminProductVO> list = jdbc.query(
-                "SELECT id, name, spec, category, price, original_price, sales, stock, hue, avatar, " +
+                "SELECT id, name, spec, category, description, detail, price, original_price, sales, stock, hue, avatar, " +
                         "created_at, updated_at FROM products WHERE id = ?",
                 (rs, i) -> map(rs), id);
         return list.isEmpty() ? null : list.get(0);
     }
 
-    public long insert(String name, String spec, String category, BigDecimal price,
-                       BigDecimal originalPrice, int stock, int hue, String avatar) {
+    public long insert(String name, String spec, String category, String description, String detail,
+                       BigDecimal price, BigDecimal originalPrice, int stock, int hue, String avatar) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement ps = connection.prepareStatement(
-                    "INSERT INTO products (name, spec, category, price, original_price, sales, stock, hue, avatar) " +
-                            "VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                    "INSERT INTO products (name, spec, category, description, detail, price, original_price, sales, stock, hue, avatar) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, name);
             ps.setString(2, spec);
             ps.setString(3, category);
-            ps.setBigDecimal(4, price);
-            ps.setBigDecimal(5, originalPrice);
-            ps.setInt(6, stock);
-            ps.setInt(7, hue);
-            ps.setString(8, avatar);
+            ps.setString(4, description);
+            ps.setString(5, detail);
+            ps.setBigDecimal(6, price);
+            ps.setBigDecimal(7, originalPrice);
+            ps.setInt(8, stock);
+            ps.setInt(9, hue);
+            ps.setString(10, avatar);
             return ps;
         }, keyHolder);
         Number key = keyHolder.getKey();
@@ -92,12 +94,12 @@ public class AdminProductRepository {
         return key.longValue();
     }
 
-    public int update(long id, String name, String spec, String category,
+    public int update(long id, String name, String spec, String category, String description, String detail,
                       BigDecimal price, BigDecimal originalPrice, int stock, int hue, String avatar) {
         return jdbc.update(
-                "UPDATE products SET name = ?, spec = ?, category = ?, price = ?, original_price = ?, " +
+                "UPDATE products SET name = ?, spec = ?, category = ?, description = ?, detail = ?, price = ?, original_price = ?, " +
                         "stock = ?, hue = ?, avatar = ? WHERE id = ?",
-                name, spec, category, price, originalPrice, stock, hue, avatar, id);
+                name, spec, category, description, detail, price, originalPrice, stock, hue, avatar, id);
     }
 
     public int countReferences(long productId) {
@@ -122,10 +124,11 @@ public class AdminProductRepository {
      */
     public void upsertSearchDoc(long id) {
         jdbc.update(
-                "INSERT INTO product_search_doc (product_id, name, category, price, sales, stock, updated_at) " +
-                        "SELECT id, name, category, price, sales, stock, NOW() FROM products WHERE id = ? " +
-                        "ON DUPLICATE KEY UPDATE name = VALUES(name), category = VALUES(category), " +
-                        "price = VALUES(price), sales = VALUES(sales), stock = VALUES(stock), updated_at = NOW()",
+                "INSERT INTO product_search_doc (product_id, name, category, spec, description, detail, price, sales, stock, updated_at) " +
+                        "SELECT id, name, category, spec, description, detail, price, sales, stock, NOW() FROM products WHERE id = ? " +
+                        "ON DUPLICATE KEY UPDATE name = VALUES(name), category = VALUES(category), spec = VALUES(spec), " +
+                        "description = VALUES(description), detail = VALUES(detail), price = VALUES(price), " +
+                        "sales = VALUES(sales), stock = VALUES(stock), updated_at = NOW()",
                 id);
     }
 
@@ -139,6 +142,8 @@ public class AdminProductRepository {
         vo.setName(rs.getString("name"));
         vo.setSpec(rs.getString("spec"));
         vo.setCategory(rs.getString("category"));
+        vo.setDescription(rs.getString("description"));
+        vo.setDetail(rs.getString("detail"));
         vo.setPrice(rs.getBigDecimal("price"));
         vo.setOriginalPrice(rs.getBigDecimal("original_price"));
         vo.setStock(rs.getInt("stock"));

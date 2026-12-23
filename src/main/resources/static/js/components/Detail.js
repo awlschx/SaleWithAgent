@@ -259,6 +259,14 @@ Comps.Detail = {
         <div v-if="p.stock!=null"><dt>库存</dt><dd>{{ p.stock }} 件</dd></div>
         <div v-if="opts.length"><dt>可选规格</dt><dd>{{ opts.join(' / ') }}</dd></div>
       </dl>
+      <template v-if="p.desc">
+        <h3 class="pdp-h">商品描述</h3>
+        <p class="pdp-desc">{{ p.desc }}</p>
+      </template>
+      <template v-if="p.detail">
+        <h3 class="pdp-h">商品详情</h3>
+        <p class="pdp-detail">{{ p.detail }}</p>
+      </template>
       <h3 class="pdp-h">商品展示</h3>
       <div class="pdp-views" :class="{single:hasImg}">
         <figure v-for="i in (hasImg ? 1 : 4)" :key="i"><thumb :p="p" :v="i-1"></thumb><figcaption v-if="!hasImg">示意图 {{ i }} · 非实物照片</figcaption></figure>

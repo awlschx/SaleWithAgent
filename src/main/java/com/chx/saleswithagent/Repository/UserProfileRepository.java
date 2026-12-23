@@ -22,6 +22,10 @@ public class UserProfileRepository {
     public record CategoryScore(String category, long score, long evidenceCount) {
     }
 
+    /** 开放属性注册表元数据。 */
+    public record AttributeMeta(String key, String label, String cardinality) {
+    }
+
     private final JdbcTemplate jdbc;
 
     public UserProfileRepository(JdbcTemplate jdbc) {
@@ -48,15 +52,20 @@ public class UserProfileRepository {
         vo.setVersion(headers.getFirst().getVersion());
         vo.setUpdatedAt(headers.getFirst().getUpdatedAt());
         List<UserProfileEntryVO> entries = jdbc.query(
-                "SELECT id, entry_type, attribute, value, confidence, evidence_count, source, " +
-                        "last_evidence_at, expires_at, updated_at FROM user_profile_entry " +
-                        "WHERE user_id = ? AND (expires_at IS NULL OR expires_at > NOW()) " +
-                        "ORDER BY entry_type, confidence DESC, updated_at DESC, id DESC",
+                "SELECT e.id, e.entry_type, e.attribute, " +
+                        "COALESCE(e.attribute_label, a.attribute_label, e.attribute) AS attribute_label, " +
+                        "e.value, e.confidence, e.evidence_count, e.source, " +
+                        "e.last_evidence_at, e.expires_at, e.updated_at " +
+                        "FROM user_profile_entry e " +
+                        "LEFT JOIN user_profile_attribute a ON a.attribute_key = e.attribute " +
+                        "WHERE e.user_id = ? AND (e.expires_at IS NULL OR e.expires_at > NOW()) " +
+                        "ORDER BY e.entry_type, e.confidence DESC, e.updated_at DESC, e.id DESC",
                 (rs, i) -> {
                     UserProfileEntryVO e = new UserProfileEntryVO();
                     e.setId(rs.getLong("id"));
                     e.setEntryType(rs.getString("entry_type"));
                     e.setAttribute(rs.getString("attribute"));
+                    e.setAttributeLabel(rs.getString("attribute_label"));
                     e.setValue(rs.getString("value"));
                     e.setConfidence(rs.getBigDecimal("confidence") == null ? null : rs.getBigDecimal("confidence").doubleValue());
                     e.setEvidenceCount(rs.getInt("evidence_count"));
@@ -105,20 +114,54 @@ public class UserProfileRepository {
                 userId, attribute, keepValue);
     }
 
-    /** 显式偏好条目 upsert（同属性同值累计证据数）。 */
-    public void upsertExplicitEntry(long userId, String attribute, String value, double confidence) {
+    /**
+     * 自动登记开放属性：无 pending/人工审核，普通属性直接生效。
+     * 精确 key 命中优先；否则按中文 label 唯一键自动合并到已有 canonical key（同义属性自动归并）。
+     */
+    public AttributeMeta ensureAttribute(String key, String label, String cardinality, String source) {
+        String safeKey = truncate(key, 64);
+        String safeLabel = truncate(label == null || label.isBlank() ? safeKey : label, 100);
+        String safeCardinality = "single".equalsIgnoreCase(cardinality) ? "single" : "multi";
+        jdbc.update(
+                "INSERT IGNORE INTO user_profile_attribute " +
+                        "(attribute_key, attribute_label, value_type, cardinality, sensitivity, source) " +
+                        "VALUES (?, ?, 'string', ?, 'normal', ?)",
+                safeKey, safeLabel, safeCardinality, source == null ? "llm" : source);
+        List<AttributeMeta> rows = jdbc.query(
+                "SELECT attribute_key, attribute_label, cardinality FROM user_profile_attribute WHERE attribute_key = ?",
+                (rs, i) -> new AttributeMeta(rs.getString("attribute_key"),
+                        rs.getString("attribute_label"), rs.getString("cardinality")),
+                safeKey);
+        if (rows.isEmpty()) {
+            rows = jdbc.query(
+                    "SELECT attribute_key, attribute_label, cardinality FROM user_profile_attribute WHERE attribute_label = ?",
+                    (rs, i) -> new AttributeMeta(rs.getString("attribute_key"),
+                            rs.getString("attribute_label"), rs.getString("cardinality")),
+                    safeLabel);
+        }
+        if (rows.isEmpty()) {
+            throw new IllegalStateException("画像属性注册失败: " + safeKey);
+        }
+        return rows.getFirst();
+    }
+
+    /** 显式偏好条目 upsert（同属性同值累计证据数），并同步中文展示标签。 */
+    public void upsertExplicitEntry(long userId, String attribute, String attributeLabel,
+                                    String value, double confidence) {
         jdbc.update(
                 "INSERT INTO user_profile_entry " +
-                        "(user_id, entry_type, attribute, value, confidence, evidence_count, source, last_evidence_at, expires_at) " +
-                        "VALUES (?, 'explicit', ?, ?, ?, 1, 'conversation', NOW(), NULL) " +
-                        "ON DUPLICATE KEY UPDATE confidence = GREATEST(confidence, VALUES(confidence)), " +
+                        "(user_id, entry_type, attribute, attribute_label, value, confidence, evidence_count, source, last_evidence_at, expires_at) " +
+                        "VALUES (?, 'explicit', ?, ?, ?, ?, 1, 'conversation', NOW(), NULL) " +
+                        "ON DUPLICATE KEY UPDATE attribute_label = VALUES(attribute_label), " +
+                        "confidence = GREATEST(confidence, VALUES(confidence)), " +
                         "evidence_count = evidence_count + 1, source = VALUES(source), " +
                         "last_evidence_at = NOW(), expires_at = NULL, updated_at = NOW()",
-                userId, attribute, value, confidence);
+                userId, attribute, attributeLabel, value, confidence);
     }
 
     /** 行为推断：删除旧的推断类目标签后重建当前窗口 Top-N。 */
     public void replaceInferredCategoryTags(long userId, List<CategoryScore> scores) {
+        ensureAttribute("category_interest", "行为偏好品类", "multi", "seed");
         jdbc.update(
                 "DELETE FROM user_profile_entry WHERE user_id = ? AND entry_type = 'inferred' " +
                         "AND attribute = 'category_interest'",
@@ -127,12 +170,65 @@ public class UserProfileRepository {
             double confidence = Math.min(0.95, 0.50 + 0.05 * s.score());
             jdbc.update(
                     "INSERT INTO user_profile_entry " +
-                            "(user_id, entry_type, attribute, value, confidence, evidence_count, source, last_evidence_at, expires_at) " +
-                            "VALUES (?, 'inferred', 'category_interest', ?, ?, ?, 'behavior', NOW(), DATE_ADD(NOW(), INTERVAL 90 DAY)) " +
-                            "ON DUPLICATE KEY UPDATE confidence = VALUES(confidence), evidence_count = VALUES(evidence_count), " +
+                            "(user_id, entry_type, attribute, attribute_label, value, confidence, evidence_count, source, last_evidence_at, expires_at) " +
+                            "VALUES (?, 'inferred', 'category_interest', '行为偏好品类', ?, ?, ?, 'behavior', NOW(), DATE_ADD(NOW(), INTERVAL 90 DAY)) " +
+                            "ON DUPLICATE KEY UPDATE attribute_label = VALUES(attribute_label), confidence = VALUES(confidence), " +
+                            "evidence_count = VALUES(evidence_count), " +
                             "source = VALUES(source), last_evidence_at = NOW(), expires_at = VALUES(expires_at), updated_at = NOW()",
                     userId, s.category(), confidence, Math.toIntExact(Math.min(Integer.MAX_VALUE, s.evidenceCount())));
         }
+    }
+
+    /** 清理已过期推断标签，避免过期条目占用每用户容量。 */
+    public int deleteExpiredEntries(long userId) {
+        return jdbc.update(
+                "DELETE FROM user_profile_entry WHERE user_id = ? AND expires_at IS NOT NULL AND expires_at <= NOW()",
+                userId);
+    }
+
+    public int countEntries(long userId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_profile_entry WHERE user_id = ?", Integer.class, userId);
+        return count == null ? 0 : count;
+    }
+
+    /** 容量淘汰候选：按贡献度在 Java 计算，SQL 只负责取数（避免过期条目参与排序）。 */
+    public List<UserProfileEntryVO> listEntriesForEviction(long userId) {
+        return jdbc.query(
+                "SELECT id, entry_type, attribute, attribute_label, value, confidence, evidence_count, " +
+                        "source, last_evidence_at, expires_at, updated_at FROM user_profile_entry " +
+                        "WHERE user_id = ? AND (expires_at IS NULL OR expires_at > NOW())",
+                (rs, i) -> {
+                    UserProfileEntryVO e = new UserProfileEntryVO();
+                    e.setId(rs.getLong("id"));
+                    e.setEntryType(rs.getString("entry_type"));
+                    e.setAttribute(rs.getString("attribute"));
+                    e.setAttributeLabel(rs.getString("attribute_label"));
+                    e.setValue(rs.getString("value"));
+                    e.setConfidence(rs.getBigDecimal("confidence") == null ? null : rs.getBigDecimal("confidence").doubleValue());
+                    e.setEvidenceCount(rs.getInt("evidence_count"));
+                    e.setSource(rs.getString("source"));
+                    var last = rs.getTimestamp("last_evidence_at");
+                    e.setLastEvidenceAt(last == null ? null : last.toLocalDateTime());
+                    var exp = rs.getTimestamp("expires_at");
+                    e.setExpiresAt(exp == null ? null : exp.toLocalDateTime());
+                    var up = rs.getTimestamp("updated_at");
+                    e.setUpdatedAt(up == null ? null : up.toLocalDateTime());
+                    return e;
+                }, userId);
+    }
+
+    public int deleteEntriesByIds(long userId, List<Long> ids) {
+        if (ids == null || ids.isEmpty()) return 0;
+        List<Long> clean = ids.stream().filter(id -> id != null && id > 0).distinct().toList();
+        if (clean.isEmpty()) return 0;
+        String placeholders = String.join(",", java.util.Collections.nCopies(clean.size(), "?"));
+        Object[] args = new Object[clean.size() + 1];
+        args[0] = userId;
+        for (int i = 0; i < clean.size(); i++) args[i + 1] = clean.get(i);
+        return jdbc.update(
+                "DELETE FROM user_profile_entry WHERE user_id = ? AND id IN (" + placeholders + ")",
+                args);
     }
 
     /** 行为日统计 upsert：Outbox 消费者按事件增量写。 */

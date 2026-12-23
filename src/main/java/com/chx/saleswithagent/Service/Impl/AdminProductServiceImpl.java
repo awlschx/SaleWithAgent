@@ -5,6 +5,7 @@ import com.chx.saleswithagent.Constant.ErrorCode;
 import com.chx.saleswithagent.DTO.AdminProductDTO;
 import com.chx.saleswithagent.Repository.AdminProductRepository;
 import com.chx.saleswithagent.Result.PageResult;
+import com.chx.saleswithagent.Search.ProductSearchIndexService;
 import com.chx.saleswithagent.Service.AdminProductService;
 import com.chx.saleswithagent.VO.AdminProductVO;
 import jakarta.annotation.Resource;
@@ -24,6 +25,8 @@ public class AdminProductServiceImpl implements AdminProductService {
 
     @Resource
     private AdminProductRepository adminProductRepository;
+    @Resource
+    private ProductSearchIndexService productSearchIndexService;
 
     @Override
     public PageResult<AdminProductVO> list(int page, int size, String keyword, String category) {
@@ -59,8 +62,10 @@ public class AdminProductServiceImpl implements AdminProductService {
     public AdminProductVO create(AdminProductDTO dto, Long operatorId) {
         AdminProductDTO safe = validate(dto);
         long id = adminProductRepository.insert(safe.getName(), safe.getSpec(), safe.getCategory(),
+                safe.getDescription(), safe.getDetail(),
                 safe.getPrice(), safe.getOriginalPrice(), safe.getStock(), safe.getHue(), safe.getAvatar());
         adminProductRepository.upsertSearchDoc(id);
+        productSearchIndexService.syncAfterCommit(List.of(id));
         log.info("后台创建商品 productId={} name={} operatorId={}", id, safe.getName(), operatorId);
         return get(id);
     }
@@ -71,11 +76,13 @@ public class AdminProductServiceImpl implements AdminProductService {
         get(id);
         AdminProductDTO safe = validate(dto);
         int rows = adminProductRepository.update(id, safe.getName(), safe.getSpec(), safe.getCategory(),
+                safe.getDescription(), safe.getDetail(),
                 safe.getPrice(), safe.getOriginalPrice(), safe.getStock(), safe.getHue(), safe.getAvatar());
         if (rows != 1) {
             throw new BizException(ErrorCode.COMMON_ERROR, "商品更新失败，商品可能已不存在");
         }
         adminProductRepository.upsertSearchDoc(id);
+        productSearchIndexService.syncAfterCommit(List.of(id));
         log.info("后台更新商品 productId={} name={} operatorId={}", id, safe.getName(), operatorId);
         return get(id);
     }
@@ -89,6 +96,7 @@ public class AdminProductServiceImpl implements AdminProductService {
         }
         adminProductRepository.delete(id);
         adminProductRepository.deleteSearchDoc(id);
+        productSearchIndexService.deleteAfterCommit(id);
         log.info("后台删除商品 productId={} operatorId={}", id, operatorId);
     }
 
@@ -129,16 +137,31 @@ public class AdminProductServiceImpl implements AdminProductService {
         if (avatar != null && avatar.length() > 255) {
             throw new BizException(ErrorCode.COMMON_ERROR, "商品图片地址不能超过 255 字");
         }
+        String description = optionalText(dto.getDescription(), "商品描述", 1000);
+        String detail = optionalText(dto.getDetail(), "商品详情", 10000);
         AdminProductDTO safe = new AdminProductDTO();
         safe.setName(name);
         safe.setSpec(spec);
         safe.setCategory(category);
+        safe.setDescription(description);
+        safe.setDetail(detail);
         safe.setPrice(price);
         safe.setOriginalPrice(originalPrice);
         safe.setStock(stock);
         safe.setHue(hue);
         safe.setAvatar(avatar);
         return safe;
+    }
+
+    private String optionalText(String value, String fieldName, int maxLength) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() > maxLength) {
+            throw new BizException(ErrorCode.COMMON_ERROR, fieldName + "长度不能超过 " + maxLength);
+        }
+        return trimmed;
     }
 
     private String requireText(String value, String fieldName, int maxLength) {

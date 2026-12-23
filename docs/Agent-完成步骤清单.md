@@ -1,7 +1,7 @@
 # Agent 完成步骤清单
 
 > 更新时间：2026-12-23
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）+ Java 售后规则元数据化/Java precheck 权威决策/Python 政策逐条对齐/RAG 重建回执与发布 manifest（见第二十七节）+ 举报中心/意见反馈数据落库（reports/feedbacks + POST /api/reports、POST /api/feedback，见第三十一节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）+ Java 售后规则元数据化/Java precheck 权威决策/Python 政策逐条对齐/RAG 重建回执与发布 manifest（见第二十七节）+ 举报中心/意见反馈数据落库（reports/feedbacks + POST /api/reports、POST /api/feedback，见第三十一节）+ 经营看板 GMV 趋势图（前端 SVG 折线/面积图，见第三十二节）+ Elasticsearch 商品搜索升级（商品描述/详情字段 + ES 索引/MySQL 降级/重建接口，见第三十五节）+ ES 拼音检索（analysis-pinyin 插件/索引 v2/拼音与首字母查询，见第三十六节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
@@ -2092,11 +2092,13 @@ POST /api/admin/alerts/{id}/silence   body: { "minutes": 60, "reason": "必填�
 
 ### 1. 数据库（本机已执行）
 
-- `docs/sql/user_profile.sql`：
+- `docs/sql/user_profile.sql`（最新全量结构）：
   - `user_profile`：用户画像版本与时间，version 每次有效变更 +1；
-  - `user_profile_entry`：`entry_type=explicit|inferred`、attribute/value/confidence/evidence_count/source/expires_at；显式偏好与推断标签分开；
+  - `user_profile_entry`：`entry_type=explicit|inferred`、attribute/attribute_label/value/confidence/evidence_count/source/expires_at；显式偏好与推断标签分开；
+  - `user_profile_attribute`：开放属性注册表（`attribute_key/attribute_label/value_type/cardinality/sensitivity/source`；唯一键 label 自动合并同义中文标签；无 pending/人工审核）；
   - `user_profile_evidence`：显式偏好证据，唯一键 `(user_id, source_type, source_id, attribute, value)` 保证同来源重试幂等；
   - `user_behavior_daily`：按 `user_id + stat_date + metric + dimension` 增量统计行为，供 90 天窗口推断标签使用。
+- `docs/sql/user_profile_open_attributes.sql`（本机已执行）：为既有库迁移 `attribute_label`、创建 `user_profile_attribute` 并写入 seed 属性、回填旧条目标签。
 - `docs/sql/user_memory.sql`：`user_memory`（memory_type/content/content_hash/source_id/source_conversation_id/source_turn_id/status；唯一键 `(user_id, source_id)` 幂等），MySQL 为语义记忆权威元数据；Milvus `user_memories` 只是向量索引。
 
 ### 2. Java 服务与接口
@@ -2106,8 +2108,10 @@ POST /api/admin/alerts/{id}/silence   body: { "minutes": 60, "reason": "必填�
 - 新增 `Controller/ProfileController`（JWT 用户鉴权）：`GET /api/profile` 查看画像、`DELETE /api/profile` 清除画像（清除画像主数据、证据、行为日统计、`user_memory` 元数据，并 best-effort 通知 Python 删除 Milvus 向量；不删订单/评价等源数据；前端按用户确认不做画像页面/入口）。
 - 新增 `UserMemoryService/Impl`、`UserMemoryRepository`、`VO/UserMemoryVO`、`DTO/UserMemorySaveRequest/UserMemoryResolveRequest`：memory_type 白名单、内容长度、敏感信息（手机号/邮箱/证件号）拒绝、`(user_id, source_id)` 幂等保存、仅返回当前用户 ACTIVE 记忆。
 - 新增 `Agent/AgentService/SemanticMemoryClient`：Java 清除画像时调用 Python `POST /internal/profile/memory/clear`（X-Internal-Token + X-User-Id）删除 Milvus 用户向量，失败只告警，检索时由 resolve 回表过滤兜底。
-- 显式偏好合并规则：属性白名单 `category/brand/flavor/size/scene/recipient/budget_max/budget_min/avoid/style/other`；单值属性 `budget_max/budget_min/size/scene/recipient` 新值覆盖旧值；非法属性/空证据/置信度越界整体拒绝；同来源证据已存在时幂等跳过。
-- 方案 B 实现：不校验单独同意标记，默认允许写入；用户可查看/清除；属性与证据做白名单/长度/来源校验，敏感字段禁止直接入库（避免自由画像）。
+- 开放属性与合并规则（用户确认，替代固定属性白名单）：不再限制属性枚举；Agent 动态给出 `attribute/attributeLabel/cardinality`，Java 自动登记 `user_profile_attribute` 并直接生效，无 pending/人工审核；属性 key 规范化正则 `^[a-z][a-z0-9_]{0,63}$`，中文 label 最长 100；同中文 label 自动归并 canonical key；由 cardinality/注册表决定单值覆盖或多值累积；空证据/置信度越界/结构非法/敏感属性整体拒绝；同来源证据已存在时幂等跳过。
+- 敏感信息服务端兜底：属性 key 黑名单（password/token/secret/otp/phone/mobile/email/id_card/bank 等）、中文 label 黑名单（密码/验证码/银行卡/身份证/手机号/邮箱/详细住址等）、值正则（手机号/邮箱/证件号）拒绝写入；这替代原“属性 allowlist 防自由画像”的做法，普通开放属性自动生效。
+- 每用户画像容量（用户确认 60 条）：`@Value("${app.profile.max-entries:60}")`，`application.yaml` 新增 `app.profile.max-entries`（`PROFILE_MAX_ENTRIES`）；显式+推断合计超过上限时，先清理过期推断标签，再按贡献度升序淘汰上限的 1/3（60→20 条，批量淘汰后约剩 40 条，不每次写入抖动）；贡献度=显式 100 + confidence×30 + min(evidence_count,20)×3 + 最近证据 ≤30 天 +20 / ≤90 天 +10，同分淘汰最旧；name 等无永久保护；写入与行为推断重建标签后都会执行容量治理；新增 Micrometer `profile.entries.evicted`。
+- 方案 B 实现：不校验单独同意标记，默认允许写入；用户可查看/清除；开放属性 + 敏感黑名单/长度/证据校验，敏感字段禁止直接入库。
 
 ### 3. 行为推断与 Outbox/Kafka
 
@@ -2129,11 +2133,322 @@ POST /api/admin/alerts/{id}/silence   body: { "minutes": 60, "reason": "必填�
 
 ### 4. 验证
 
-- Java 全量测试 **78/78** 通过（19 个测试类）：
-  - `UserProfileIntegrationTest` 5 例：显式偏好幂等/校验/单值覆盖/清除、行为消费幂等与推断标签、语义记忆元数据幂等/敏感信息校验/清除、售后/领券/地址/购物车改数量事件统计、清除画像不影响源数据；
+- Java 全量测试 **81/81** 通过（19 个测试类）：
+  - `UserProfileIntegrationTest` 8 例：显式偏好幂等/校验/单值覆盖/清除、姓名/爱好/动态属性自动注册与同 label 归并、开放属性无 pending 与敏感属性拒绝、60 条上限超限按贡献度淘汰 20 条、行为消费幂等与推断标签、语义记忆元数据幂等/敏感信息校验/清除、售后/领券/地址/购物车改数量事件统计、清除画像不影响源数据；
   - 新增 `Outbox/KafkaOutboxPublisherTest`：USER 聚合路由到 `user-behavior-events`，ORDER 仍路由 `order-events`；
   - 既有测试全部回归通过。
-- Python 侧 **21/21** `scripts/test_*.py` 通过（新增 `test_profile_memory.py`、`test_semantic_memory.py`；后者用临时 Milvus Lite 实测 `user_memories` 集合创建/upsert/用户过滤/删除，并验证摘要/回表/写入/敏感信息拦截）；parser 升 `parser_v6`。
+- Python 侧 **21/21** `scripts/test_*.py` 通过（新增 `test_profile_memory.py`、`test_semantic_memory.py`；后者用临时 Milvus Lite 实测 `user_memories` 集合创建/upsert/用户过滤/删除，并验证摘要/回表/写入/敏感信息拦截）；parser 升 `parser_v8`（开放属性/中文 label/cardinality、敏感黑名单、姓名/宠物确定性兜底；画像直接渲染 Java 返回的 attributeLabel）。
 - 未执行：真实 Kafka broker / `OUTBOX_MODE=kafka` 端到端、真实 LLM 提取显式偏好/语义摘要、Java→Python 清理内网联调；当前 8080 为 IntelliJ 运行配置启动的进程，需要重启加载本轮 Java 字节码。
 - **前端范围（用户确认）**：画像定位为 Agent 根据聊天与业务行为在后台维护的长期记忆，**不做“我的画像”前端页面/入口/清除按钮**；`GET/DELETE /api/profile` 仅作为画像治理 API 保留（后台/账号/运维按需接入），不接前端 UI。
-- 当前限制：售后退款/领券/地址行为已进入 `user_behavior_daily`，但仅类目偏好生成 `category_interest` 推断标签，其他行为暂只统计；语义记忆后台写入失败只记日志、无重试队列/重放机制；方案 B 暂不强制单独同意；Milvus 语义记忆已落地 user_memories 集合与回表校验，但真实全链路（LLM 摘要+embedding+Kafka）待联调。
+- 当前限制：售后退款/领券/地址行为已进入 `user_behavior_daily`，但仅类目偏好生成 `category_interest` 推断标签，其他行为暂只统计；语义记忆后台写入失败只记日志、无重试队列/重放机制；方案 B 暂不强制单独同意；Milvus 语义记忆已落地 user_memories 集合与回表校验，但真实全链路（LLM 摘要+embedding+Kafka）待联调；开放属性目前按 key/中文 label 精确归并，尚无 embedding 离线同义合并任务；`user_profile_evidence` 审计证据表未设上限，后续可按时间/用户归档。
+
+---
+
+## 三十二、经营看板 GMV 趋势图前端增强（2026-12-23）
+
+### 1. 背景与范围
+
+- 经营看板原有 `GET /api/admin/business/overview?days=` 后端已经返回 `daily[]`（`date / totalOrders / paidOrders / gmv / refundAmount`），页面只有统计卡片与“每日趋势”表格 + 条形条，没有真正的趋势图。
+- 本轮仅改前端静态资源，不改 Java Controller / Service / Repository、不改 API 契约与数据库：
+  - `src/main/resources/static/admin/components/business.js`
+  - `src/main/resources/static/admin/admin.css`
+- 页面顶部已有的“今天 / 近 7 天 / 近 30 天 / 近 90 天”选择器继续复用现有 `AdminAPI.businessOverview(days)`，无新增接口。
+
+### 2. GMV 趋势图实现
+
+- 新增“GMV 趋势”面板，位置在经营统计卡片之后、订单结构之前。
+- 数据与口径：
+  - 每个点取自 `overview.daily[i].gmv`（按订单创建日、已支付订单 `pay_amount` 合计，**未扣退款**，与原有卡片/说明一致）；
+  - 悬停/聚焦信息同时展示当日 GMV、净收入（当日 `GMV - refundAmount`）、退款、支付订单、下单总数；
+  - 展示期间 GMV、日均 GMV、峰值日期与峰值 GMV，均由现有 `daily` 在前端计算，不引入新口径。
+- 图表能力：
+  - 原生 SVG 折线 + 面积渐变，不引入外部图表依赖/CDN；
+  - 自适应 Y 轴：4 段 nice scale，金额按量级压缩为 `¥1.2万 / ¥1.2亿`，保证不截断折线，0 值有兜底刻度；
+  - 自适应 X 轴：1/7/30/90 天按标签密度抽样，首尾日期始终保留；单日数据点居中显示，不出现除零/坐标错位；
+  - 数据点：≤31 天显示每日圆点，90 天隐藏常规点但保留悬停/键盘高亮点，避免视觉噪音；
+  - 交互：鼠标移动、点击、触屏滑动（touchstart/touchmove）、键盘聚焦进入；
+  - 键盘：`←/→` 移动当日高亮，`Home/End` 跳首尾，`Esc` 清除；SVG 带 `tabindex` 与动态 `aria-label`；
+  - 高亮态：虚线竖向参考线、高亮外环/圆点、HTML 浮层（按位置左右夹紧避免溢出）；
+  - 空态：所选区间全部 GMV 为 0 时显示“所选区间暂无已支付 GMV”，不展示误导性高亮/浮层；无 daily 数据时显示“暂无趋势数据”；
+  - 宽度较窄时 `.biz-chart-inner` 最小宽度 640px，由外层横向滚动，保证坐标文字可读。
+- 原有“每日趋势”明细表、统计卡片、订单结构、Top 5、售后分布、运营快照全部保留，便于无障碍读取精确数值与下钻核对。
+- `admin.css` 新增 `.biz-chart-*` 样式（网格线、面积、折线、点位、高亮、浮层、空态、focus-visible 轮廓）；沿用经营看板现有暖色主色与卡片视觉体系。
+
+### 3. 验证
+
+- `node --check src/main/resources/static/admin/components/business.js` 通过。
+- 使用仓库 `vendor/vue.global.prod.js` 在 Node 沙箱中编译新 `AdminBusiness` 模板：`TEMPLATE_COMPILE_OK`（无模板语法错误）。
+- 对 `chartData/chartSummary` 做数据 smoke test：1、7、30、90 天以及全 0、空数组均无 `NaN/Infinity`；单日点居中、7 天 4 个 X 标签、30/90 天上限 7 个 X 标签、Y 轴刻度递增。
+- 未执行真实浏览器点击/悬停视觉验收与移动端真机验收；当前 8080 前后端无需重启 Java，刷新后台页面即可加载新静态文件（浏览器需清缓存）。
+
+### 4. 未做 / 边界
+
+- 仍只支持 1/7/30/90 天固定区间，没有小时粒度与自定义日期范围（需后端新增聚合接口，本轮按前端任务边界未改后端）；
+- 没有新增 GMV 口径筛选（如扣除退款/仅秒杀/仅普通订单）；当前按现有口径展示，浮层补充净收入、退款、订单数；
+- 真实 8080 浏览器验收待做；若页面未更新，确认重启或刷新静态资源缓存。
+
+---
+
+## 三十三、Python Agent 三层意图路由（阶段一，2026-12-23）
+
+### 1. 范围与决策
+
+- 用户确认：Agent 清单 = 导购 / 订单 / 售后 / 优惠券 / 账户(购物车/收藏/地址) / 闲聊其他；订单取消、确认收货等订单写操作归订单 Agent；地址/购物车/收藏归账户 Agent；
+- **没有 embedding 召回就直接 clarify**；
+- 阶段一：先加三层 router，每个 Agent 独立 prompt/tool 配置，执行图/写审批/UI 交接/安全门禁复用 graph1；
+- 阶段二（未做）：拆独立子图/独立上下文、按 Agent 做更细槽位抽取与工具裁剪。
+
+### 2. Python 实现（仅 Agent 服务改动，Java 无改动）
+
+- `C:\agent-service\app\graph1\agents.py`：6 个 Agent 注册表（goals / allowed_tools / allowed_actions / examples / parser/planner/responder prompt 片段），覆盖全部 15 个 parser goal；
+- `C:\agent-service\app\intent_rules.yaml`：L1 高精度确定性规则（售后 > 试算 > 优惠券 > 账户/地址 > 订单 > 导购 > 闲聊），优先级排序，命中短路；
+- `C:\agent-service\app\graph1\router.py`：
+  - L2 Milvus 新集合 `intent_examples`（1024 维/AUTOINDEX COSINE/VARCHAR id/agent/example/version）；Agent 示例首次启动自动 seed（`main.py` 预热，失败只告警）；用户 query 召回默认 topK=8 个示例 → 按 Agent 去重最多 3 个候选；
+  - L2 无召回/embedding 或 Milvus 异常 → 直接 clarify，不调用 L3；
+  - L3 LLM 仅能在 L2 候选中分类，结构化 `AgentRouteResult{agent,confidence,reason}`；agent 越界/异常/`confidence <= 0.80` → clarify；`> 0.80` 才路由；
+  - clarify 生成确定性候选业务问题，经合成 Intent 进入既有 `clarify` 节点（`final_status=CLARIFIED`），不进入 parser/planner/工具；
+- `app/graph1/graph.py` / `state.py` / `node.py`：
+  - `build_graph(router=None)` 可选插入 router 节点，`router=None` 保持旧单图路径兼容；
+  - 路由结果写入 State（agent/route_layer/route_confidence/route_candidates/route_clarify_question）；
+  - parser/planner/responder 追加 Agent 独立 prompt；planner prompt 按 Agent 裁剪工具清单与 UI 卡片目录；planner 校验层强制 allowed_tools/allowed_actions（越权 planner_invalid reason=`agent_permission_denied`）；parser goal 越界 fail closed 到澄清；
+  - 执行器、Tier A/B/C 写审批、UI 交接、证据门禁、画像/语义记忆注入均复用原 graph1；
+- `runtime.py` 构造 IntentRouter（classifier_llm=llm.with_structured_output(AgentRouteResult)）并注入 graph；`main.py` 启动预热示例索引；
+- `metrics.py` / `observability.py`：新增 `agent_intent_route_decisions_total{layer,agent,outcome}`、`agent_intent_route_duration_seconds{layer}`、`agent_intent_route_confidence`。
+
+### 3. 验证与边界
+
+- Python **22/22** 测试脚本通过；新增 `scripts/test_intent_router.py`：Agent 注册表/全 goal 覆盖/规则优先级、L1 短路、L2 无召回直接 clarify（不调 LLM）、L2 异常降级、topK 候选限制、L3 >0.80 路由与 0.80 边界 clarify、LLM 越界/异常 clarify、临时 Milvus Lite 索引 seed/召回/幂等、图集成 clarify 不进 parser/planner、Agent prompt/工具/卡片裁剪、planner 越权拒绝与 fallback；
+- Java 测试仍为 **81/81**（本轮无 Java 改动）；
+- 未执行：真实 LLM 路由/真实 embedding 端到端、真实完整 Milvus 索引重建脚本、规则/阈值离线评测集与校准、跨会话历史上下文路由；旧同步 `/agent/chat` 未接 router；
+- 当前 Python 8000 需重启加载新 router/agents/rules；Java 8080 无需重启（本轮未改 Java）。
+
+---
+
+## 三十四、Agent 三层意图路由第二阶段（独立子图/独立上下文/槽位/工具参数裁剪，2026-12-23）
+
+### 1. 用户确认口径
+
+- 每个 Agent 使用**独立 checkpoint thread**（`conversation:{cid}:agent:{agent_id}`）；
+- 公共 profile_extract 继续负责显式偏好/会话约束，Agent slots 只负责业务执行字段；
+- 工具/参数违规硬拒绝，走既有 planner fallback/clarify，不静默忽略或自动补齐。
+
+### 2. Python 实现（本轮无 Java 改动）
+
+- `C:\agent-service\app\graph1\agent_slots.py`：6 个 Agent 专属槽位 schema（Shopping/Order/AfterSale/Coupon/Account/General）；动态 parser 模型 = Intent 公共字段 + slots；公共 explicit_preferences 抽取保留。
+- `C:\agent-service\app\graph1\agents.py`：`tool_args`（工具名→允许参数集合）按 Agent 裁剪；`filter_focus_for_agent` 提供独立上下文焦点视图（优惠券仅约束、闲聊无业务焦点、其他保留所需商品焦点）。
+- `C:\agent-service\app\graph1\graph.py`：`build_graph(fixed_agent=...)` 独立编译 Agent 子图；新增无 checkpointer 的 clarify 轻量图 `build_clarify_graph`。
+- `C:\agent-service\app\graph1\node.py`：固定 Agent prepare、槽位 prompt、planner `allowed_args` 硬校验（`agent_arg_forbidden`）、clarify 节点、finalize 使用 `conversation_focus` 落盘完整会话焦点。
+- `C:\agent-service\app\graph1\dispatcher.py`：`AgentDispatcher` 按 Agent 独立 thread；每轮先扫描挂起 HITL interrupt → 直接 resume 对应 Agent；无挂起才三层路由；clarify 走轻量图；新 Agent thread 用 DB 最近历史初始化，已有 thread 只追加当前消息；透传过滤后的 focus + 完整 conversation_focus + 公共 profile/memories。
+- `C:\agent-service\app\graph1\runtime.py`：6 个 Agent 子图（独立 parser schema）+ clarify 图 + dispatcher；保留第一阶段统一图给 `get_graph()` 兼容，生产流式走 `get_dispatcher()`。
+- `C:\agent-service\app\routes\stream.py`：`sse_events` 识别 dispatcher `resolve_run`，合并独立上下文；旧 FakeAgent/旧单图继续走 `prepare_run`。
+- 测试：新增 `scripts/test_agent_subgraphs.py`；Python 全量 **23/23** 通过（阶段一 `test_intent_router.py` 同步增加 `tool_args` 覆盖与越权参数硬拒绝断言）；Java 仍为 **81/81**。
+
+### 3. 当前边界 / 后续
+
+- 独立 Agent thread 的跨 Agent 交接目前仅靠新 thread 用 DB 最近历史初始化 + Redis focus/Java 画像/语义记忆；已有 Agent thread 不会实时同步其他 Agent 的对话消息，后续需显式 handoff summary/事件机制；
+- 子图仍复用 graph1 通用节点集合并按 fixed_agent/权限裁剪，不是完全不同的节点图；
+- 真实 LLM 槽位抽取、真实 Postgres 多 thread HITL 端到端未执行（fake LLM + InMemorySaver 测试）；
+- 当前 Python 8000 需重启加载 dispatcher/agent_slots；Java 8080 本轮无需重启。
+
+### 4. 根因修复：L3 business / no_business 路由轴（2026-12-23）
+
+- 现象：“我家养有一条拉布拉多犬”被 clarify 给出账户/导购/订单三类业务候选；
+- 根因：L3 没有“非业务”输出轴，个人陈述被强制塞进 topK 业务候选；候选不匹配 → 低置信 clarify；clarify 又跳过 Agent parser，画像信息丢失；继续补 general 示例无法穷举个人信息表达。
+- 修复（Python `router.py`/`dispatcher.py`/`state.py`/`router node`）：
+  - `AgentRouteResult` 新增必需 `route: Literal["business","no_business"]`；L3 先判断是否有明确业务请求：
+    - `no_business` → 直接 `general_agent`（不受 topK 业务候选限制、不应用 0.80 阈值；`confidence` 只记录判断置信度）；general_agent 公共 parser 仍负责 explicit_preferences，画像信息可正常落库；
+    - `business` → 只能从 L2 topK 业务候选中选，`confidence > 0.80` 才路由，否则 clarify；候选都不匹配/agent 越界 → clarify；
+  - L2 业务候选聚合排除 `general_agent`；无召回或召回异常仍按既有策略直接 clarify，不调用 L3；
+  - `RouteDecision.route`、State/context `route_kind`、dispatcher no_business → general_agent 独立 thread。
+- 测试：Python `test_intent_router.py` 新增 no_business（confidence=0.30 也直接 general、候选仅业务 Agent）、`test_agent_subgraphs.py` 新增 dispatcher no_business → general_agent 独立 thread/focus 为空/route_kind 断言；Python 全量 **23/23** 通过；Java 仍 **81/81**。
+- 边界：clarify 业务路径仍跳过 Agent parser，画像抽取完全前移为独立公共 `profile_extract` 节点留待后续。
+
+---
+
+## 三十五、Elasticsearch 商品搜索升级（商品描述/详情字段 + ES 索引 + MySQL 降级 + 重建）（2026-12-24）
+
+### 1. 用户确认的决策
+
+用户确认三项决策后实施：
+
+1. **允许改 Java 后端**（此前前端任务的“不改 Java 后端”约束在本轮由用户明确放开）；
+2. **目标架构使用 Elasticsearch**；
+3. **补商品描述/详情数据**。
+
+### 2. 数据库迁移与商品内容
+
+新增 [`docs/sql/product_search_es.sql`](C:/SalesWithAgent/SalesWIthAgent/docs/sql/product_search_es.sql)（幂等，本地 MySQL 已执行）：
+
+- `products` 新增：
+  - `description VARCHAR(1000) NULL`：商品描述/卖点；
+  - `detail TEXT NULL`：商品详情；
+- `product_search_doc` 投影扩展 `spec / description / detail`，与主数据同源；
+- 存量商品回填：
+  - `description`：`名称｜分类｜规格：规格` 的结构化基础描述（只填空值，不覆盖已维护内容；不含营销承诺）；
+  - `detail`：商品名称/分类/规格/中性说明（“价格、库存与活动信息以页面展示为准”）；
+- 将回填结果同步 upsert 到 `product_search_doc`，供旧 DB 投影/后续重建使用。
+
+Java 商品主数据与接口扩展：
+
+- `AdminProductDTO` / `AdminProductVO` / `ProductsVO` 新增 `description`、`detail`；
+- `AdminProductRepository` 的选择/列表/新增/更新/映射/搜索投影 SQL 全部包含描述/详情；
+- `AdminProductServiceImpl`：
+  - 新增 `optionalText` 校验：去空白、空值落 `null`、描述上限 1000 字、详情上限 10000 字；
+  - 后台商品创建/更新/删除保持原有搜索投影 upsert 逻辑，并在事务提交后注册 ES 索引同步；
+- `ProductsRepository`：
+  - `toProductsVO` 映射描述/详情；
+  - MySQL 搜索降级 SQL 的 `q` 条件从 `name/category` 扩展为 `name/category/spec/description/detail`，仍使用参数化 LIKE 并转义 `%/_`；
+  - 新增 `findByIds`（按 ES 命中顺序批量回表）、`findSearchDocumentsByIds`、`findAllSearchDocuments`（供 ES 文档构建/重建）。
+
+前端适配：
+
+- 后台商品管理 [`admin/components/products.js`](C:/SalesWithAgent/SalesWIthAgent/src/main/resources/static/admin/components/products.js)：
+  - 新增/编辑表单增加“商品描述/卖点”“商品详情”多行输入，提交 payload 带上 `description/detail`；
+  - 头部增加“重建搜索索引”按钮（仅 `products.manage` 权限可见），调用 `POST /api/admin/products/search/reindex`；
+- `admin/api.js` 新增 `reindexProducts`；
+- 商城 `api.js::mapProduct` 增加 `desc/detail` 映射；[`Detail.js`](C:/SalesWithAgent/SalesWIthAgent/src/main/resources/static/js/components/Detail.js) 在商品详情 tab 展示“商品描述”“商品详情”；
+- `pages.css` 新增 `.pdp-desc/.pdp-detail` 样式（保留换行、无硬编码主题色外溢）。
+
+### 3. Elasticsearch 搜索架构
+
+新增 `Search` 包：
+
+- `ProductSearchProperties`：绑定 `app.search.elasticsearch.*`，支持环境变量覆盖：
+  - `enabled / url / index / username / password / connect-timeout-ms / request-timeout-ms / cooldown-seconds / shards / replicas / sync-on-startup`；
+  - `application.yaml` 默认开启（`ELASTICSEARCH_ENABLED=true`）、地址 `http://127.0.0.1:9200`、索引 `products_search_v2`（v2 映射含 analysis-pinyin 字段，见第三十六节）；ES 未启动时搜索自动降级 MySQL，不阻断首页/详情。
+- `ElasticsearchProductIndexClient`（JDK `HttpClient` + ES REST API，不新增 ES Java SDK 依赖）：
+  - 自动 `HEAD` 检查/`PUT` 创建索引；
+  - 索引 mapping：`name/spec/description/detail` 使用 ES 内置 `cjk` 分析器，`name` 附 `keyword` 子字段，`category` 为 keyword，`price/sales/stock/id` 数值字段，`dynamic=false`；
+  - 查询 DSL：
+    - `q`：`multi_match`，字段权重 `name^4 / category^2 / spec^2 / description^1.5 / detail^1`；
+    - `operator=or` + `minimum_should_match=60%`（适配中文 cjk bigram，避免长词组被 AND 误杀）；
+    - `fuzziness=AUTO`（拼写容错）；
+    - `cat`：`term category` 精确过滤；
+    - `sort`：白名单 `price/sales/id` + `order`，非 id 排序追加 id 作为稳定 tie-breaker；
+    - `from/size` 分页，`track_total_hits=true`，`_source=false` 只取命中 id；
+  - `upsert`/`delete`：单文档写入/删除（`refresh=wait_for`）；
+  - `rebuildAll`：分块 `_bulk` 写入 + `_refresh` + `delete_by_query` 清理旧文档；
+  - 失败/超时/非 2xx：抛出 `ProductSearchUnavailableException` 并进入冷却窗口（默认 30s），避免 ES 宕机时每个请求都等待连接超时；`resetCircuit()` 供人工重建跳过冷却；
+  - 支持 Basic Auth（可选）。
+- `CatalogProductSearchService`（搜索编排；命名避免与 Agent 包既有 `ProductSearchService` bean 冲突）：
+  - 仅当 `q` 非空时走 ES；无关键词浏览仍走原 MySQL 分页，降低迁移期间首页风险；
+  - ES 命中只返回 id + total，按顺序调用 `ProductsRepository.findByIds` 回表补齐最新商品 VO；
+  - ES 未启用/冷却中/请求失败/命中 id 全部回表为空 → 自动降级 MySQL LIKE；
+  - **ES 零命中时再校验一次 MySQL**：若 MySQL 有结果则返回降级结果并记 `mysql_fallback`（防止新部署索引未重建时搜索框误显示“没有商品”）；MySQL 也无结果才返回空；
+  - 记录 Micrometer 指标：`product.search.requests{mode=es|mysql_fallback,outcome=success|error}`、`product.search.latency`。
+- `ProductSearchIndexService`：
+  - `syncAfterCommit(productIds)` / `deleteAfterCommit(id)`：事务提交后再写/删 ES，事务回滚不会污染索引；
+  - 同步失败只记 `product.index.operations{sync|delete|rebuild,outcome=error}` 与日志，不阻断商品主数据事务 / Outbox 消费；
+  - `rebuildAll()`：全量读取商品投影文档，调用 ES bulk 重建；失败抛 `BizException` 给管理接口提示；
+- `ProductSearchStartupSync`：`sync-on-startup=true` 时启动后全量重建，默认关闭；
+- `Outbox/SearchIndexConsumer`：
+  - 搜索投影 SQL 增加 spec/description/detail 字段；
+  - 订单事件更新销量/库存后通过 `syncAfterCommit` 同步 ES；
+- `AdminProductController` 新增 `POST /api/admin/products/search/reindex`（`PRODUCT_MANAGE` 权限，全部管理员/运营可用），返回重建商品数量，供首次建索引/ES 恢复/映射升级使用；
+- `ProductsServiceImpl.pageProduct` 改为委托 `CatalogProductSearchService.search`。
+
+本地 Elasticsearch 编排：
+
+- 新增 [`docs/docker-compose.elasticsearch.yml`](C:/SalesWithAgent/SalesWIthAgent/docs/docker-compose.elasticsearch.yml) 与 [`docs/elasticsearch/Dockerfile`](C:/SalesWithAgent/SalesWIthAgent/docs/elasticsearch/Dockerfile)：Elasticsearch 8.17.0 单节点并通过 Dockerfile 安装 analysis-pinyin 8.17.0 插件（本地开发 `xpack.security.enabled=false`，512m 堆）；生产应启用认证/TLS 并覆盖 `ELASTICSEARCH_USERNAME/PASSWORD`。
+
+### 4. 测试与验证
+
+- 新增 `ElasticsearchProductIndexClientTest`（1 例，JDK HttpServer 模拟 ES）：
+  - 索引 mapping 创建、description/detail/cjk 字段、查询 DSL（多字段权重/模糊/分类过滤/排序/分页）、文档 upsert/delete、不重复创建索引；
+- 新增 `ProductSearchServiceTest`（7 例）：
+  - ES 成功按检索顺序回表、ES 零命中/未就绪时 MySQL 保护、ES 异常降级、冷却期不再调 ES、无关键词走 MySQL、ES 命中 id 全部失效时降级、以及零命中但 MySQL 有结果的降级；
+- 新增 `ProductSearchIntegrationTest`（2 例，真实 MySQL，`app.search.elasticsearch.enabled=false`）：
+  - 商品 description/detail 创建/更新/详情回读与长度校验；
+  - MySQL 降级搜索可分别命中 name 之外 category/spec/description/detail；
+- 新增 `ProductSearchElasticsearchIntegrationTest`（1 例，真实 ES；ES 未启动自动 `Assumptions` 跳过，使用独立索引 `products_search_it` 并清理）：
+  - 实际 ES 8.17 mapping 创建、全量重建（本次 2200 商品）、按 detail 字段“商品说明”召回、`q=手机 + cat=手机 + price desc` 过滤排序回表验证；
+- 更新 `AdminMallServiceIntegrationTest`：商品 CRUD 覆盖 description/detail 创建/更新回读；
+- 前端 `node --check`（products.js/api.js/Detail.js/admin api.js）与 Vue 模板编译（business.js、admin/products.js、Detail.js）全部通过；
+- **Java 全量测试 92/92 通过（23 个测试类，0 failure / 0 error，0 skipped；运行本机临时 ES 8.17.0 容器）**；
+- 临时 ES 容器 `saleswithagent-es-test` 验证后已删除；本地当前默认索引 `products_search_v2` 尚未建立，需启动带 analysis-pinyin 的 ES 后调用重建接口或开启 `ELASTICSEARCH_SYNC_ON_STARTUP=true`；未执行真实浏览器/8080 页面联调。
+
+### 5. 实施边界 / 后续
+
+- 当前 ES 索引已实现中文 cjk 分词、多字段权重、分类过滤、排序、模糊容错与描述/详情检索；拼音已按用户确认的 analysis-pinyin 插件方案落地（见第三十六节）；同义词词典仍未配置（ES 自带 synonym filter，缺词典来源/update 机制与索引重建流程）；
+- 用户已确认搜索架构边界：**商城搜索框走 ES；商品浏览、秒杀列表继续 MySQL**；Python Agent 语义检索仍走既有 Milvus + `/internal/products/search` 链路，不纳入本轮统一；
+- ES 索引映射/字段变更后必须执行重建接口，否则旧 index mapping 不会自动迁移；ES 不可用/索引未就绪时已保证自动降级 MySQL 与零命中回查 MySQL；
+- 搜索效果评测集、NDCG/Recall 离线评估、索引延迟看板尚未建设；当前已提供请求/延迟/索引操作指标。
+
+---
+
+## 三十六、ES 拼音检索落地（analysis-pinyin 插件 + 索引 v2）（2026-12-24）
+
+### 1. 用户确认的边界
+
+用户确认：
+
+1. **商城搜索框走 ES**；
+2. **商品浏览、秒杀列表继续 MySQL**（不把秒杀列表/首页浏览迁入 ES）；
+3. **拼音方案使用 ES 插件 analysis-pinyin**。
+
+### 2. ES 插件与本地编排
+
+- 新增 [`docs/elasticsearch/Dockerfile`](C:/SalesWithAgent/SalesWIthAgent/docs/elasticsearch/Dockerfile)：
+  - 基于 `docker.elastic.co/elasticsearch/elasticsearch:8.17.0`；
+  - 安装 `analysis-pinyin` 8.17.0（`bin/elasticsearch-plugin install --batch https://get.infini.cloud/elasticsearch/analysis-pinyin/8.17.0`）；
+- [`docs/docker-compose.elasticsearch.yml`](C:/SalesWithAgent/SalesWIthAgent/docs/docker-compose.elasticsearch.yml) 改为 build 自定义镜像 `saleswithagent/elasticsearch:8.17.0-pinyin`，本地仍单节点、`xpack.security.enabled=false`、512m 堆；
+- 生产环境：自定义镜像构建时可替换插件下载地址/版本，开启 ES 认证/TLS 并覆盖 `ELASTICSEARCH_USERNAME/PASSWORD`；插件版本必须与 ES 版本严格一致。
+
+### 3. 索引 mapping 与查询改造
+
+`ElasticsearchProductIndexClient`：
+
+- 索引 mapping 版本默认升级为 `products_search_v2`（v1 无拼音分析链，旧索引不会被自动迁移；需重建/切换环境变量）。
+- `settings.analysis` 新增：
+  - `pinyin_tokenizer`（type=pinyin）：保留首字母、全拼、joined 全拼、首字母（非分离）；`keep_original=false`；`lowercase=true`；
+  - `pinyin_edge_ngram`（edge_ngram 1..40）用于索引侧前缀，支持 `jiangzao` 命中索引中的 `jiangzaoerji` 前缀集合；
+  - 索引 analyzer `product_pinyin_index`（pinyin tokenizer + lowercase + edge_ngram）；
+  - 查询 analyzer `product_pinyin_search`（pinyin tokenizer + lowercase，不做 edge_ngram，避免查询侧前缀爆炸）。
+- `name / spec / description / detail / category`：
+  - 主字段仍用内置 `cjk` 分析器；
+  - 均增加 `.pinyin` 子字段（`product_pinyin_index` / `product_pinyin_search`）；
+  - `name`、`category` 保留 `.keyword` 精确子字段；分类过滤从 `term category` 改为 `term category.keyword`（与 text+keyword 映射匹配）。
+- 查询 `multi_match` 字段权重扩展为：
+  ```text
+  name^4, name.pinyin^3.5,
+  category^2, category.pinyin^2,
+  spec^2, spec.pinyin^1.5,
+  description^1.5, description.pinyin^1,
+  detail^1, detail.pinyin^0.5
+  ```
+- 现有 `fuzziness=AUTO`、`minimum_should_match=60%`、分类精确过滤、价格/销量/id 排序、分页保持；拼音字段共享同一查询体。
+- `ProductSearchProperties` / `application.yaml` 默认索引改为 `products_search_v2`。
+
+分析器实测（在带插件的 ES 8.17.0 上通过 `_analyze` 验证）：
+
+```text
+product_pinyin_index [降噪耳机]
+  => 前缀 j/ji/jia/jian/jiang、全拼 zao/er/ji、joined jiangzaoerji、首字母 jzej 等
+product_pinyin_search [jiangzao] => jiang, jiangzao, zao
+product_pinyin_search [jzej]     => j, jzej, ze
+product_pinyin_search [jiangzaoerji] => jiang, jiangzaoerji, zao, er, ji
+```
+
+因此搜索框输入全拼 `shouji`、首字母 `sj`、拼音片段 `jiangzao` 可命中中文商品名/分类/规格/描述/详情中的对应字段。
+
+### 4. 测试与验证
+
+- `ElasticsearchProductIndexClientTest` 更新：
+  - mapping 断言包含 `pinyin_tokenizer / product_pinyin_index / product_pinyin_search / edge_ngram`；
+  - 查询字段断言包含 `name.pinyin^3.5 / description.pinyin^1 / detail.pinyin^0.5`；
+  - 分类过滤断言改为 `category.keyword`。
+- `ProductSearchElasticsearchIntegrationTest` 更新（真实 ES + analysis-pinyin 插件）：
+  - 建索引并全量重建 2200 商品；
+  - 校验中文详情检索；
+  - 校验 `q=手机 + cat=手机 + price desc`；
+  - 新增拼音直接 ES 断言：`q=shouji`（全拼）与 `q=sj`（首字母）均有命中，且经过搜索服务回表可返回结果；
+  - 临时 ES 使用自定义 build 镜像验证，结束后已删除容器。
+- 未运行完整测试套件（本轮只运行 ES 相关定向测试）：`ElasticsearchProductIndexClientTest` 1/1、`ProductSearchServiceTest` 7/7、`ProductSearchElasticsearchIntegrationTest` 1/1 通过；
+- 用户确认的其他边界不变：无关键词浏览/秒杀列表继续 MySQL；商城搜索框 q 走 ES + MySQL 降级；Agent 语义检索仍是既有 Milvus 路径。
+
+### 5. 后续未做
+
+- 同义词词典（analysis synonym filter + 词典来源/更新机制 + 索引重建）尚未配置；
+- 搜索效果离线评测集（拼音/同义词/错字/分类查询的 NDCG/Recall）尚未建设；
+- 真实浏览器/8080 页面联调未执行；本地需使用带 analysis-pinyin 的 ES 镜像启动后重建 `products_search_v2`；
+- 若线上已有旧 `products_search` 索引，新版本默认不会复用旧 mapping；需重建到 `products_search_v2` 或由运维删除旧索引后重建。

@@ -54,6 +54,8 @@ class AdminMallServiceIntegrationTest {
         dto.setName(name);
         dto.setSpec("测试规格");
         dto.setCategory("测试分类");
+        dto.setDescription("测试商品描述：核心卖点");
+        dto.setDetail("测试商品详情：规格参数与使用说明");
         dto.setPrice(new BigDecimal("19.90"));
         dto.setOriginalPrice(new BigDecimal("29.90"));
         dto.setStock(10);
@@ -63,12 +65,16 @@ class AdminMallServiceIntegrationTest {
         AdminProductVO created = adminProductService.create(dto, 1L);
         assertNotNull(created.getId());
         assertEquals(name, created.getName());
+        assertEquals("测试商品描述：核心卖点", created.getDescription());
+        assertEquals("测试商品详情：规格参数与使用说明", created.getDetail());
         assertEquals(0, created.getSales());
 
         dto.setStock(7);
         dto.setPrice(new BigDecimal("18.80"));
+        dto.setDescription("更新后的商品描述");
         AdminProductVO updated = adminProductService.update(created.getId(), dto, 1L);
         assertEquals(7, updated.getStock());
+        assertEquals("更新后的商品描述", updated.getDescription());
         assertEquals(0, new BigDecimal("18.80").compareTo(updated.getPrice()));
 
         adminProductService.delete(created.getId(), 1L);

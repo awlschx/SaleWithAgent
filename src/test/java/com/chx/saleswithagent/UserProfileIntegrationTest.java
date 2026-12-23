@@ -74,11 +74,86 @@ class UserProfileIntegrationTest {
         return item;
     }
 
+    private UserProfilePreferenceRequest.PreferenceItem item(String attribute, String label, String cardinality,
+                                                             String value, double confidence, String evidence) {
+        UserProfilePreferenceRequest.PreferenceItem item = item(attribute, value, confidence, evidence);
+        item.setAttributeLabel(label);
+        item.setCardinality(cardinality);
+        return item;
+    }
+
     private UserProfilePreferenceRequest request(String sourceId, UserProfilePreferenceRequest.PreferenceItem... items) {
         UserProfilePreferenceRequest request = new UserProfilePreferenceRequest();
         request.setSourceId(sourceId);
         request.setPreferences(List.of(items));
         return request;
+    }
+
+    @Test
+    void openAttributesAutoRegisterAndMergeByLabelWithoutPending() {
+        profileService.clearProfile(USER);
+        UserProfileVO first = profileService.recordExplicitPreferences(USER, request(
+                "conversation:5:turn:1",
+                item("favorite_color", "喜欢的颜色", "single", "蓝色", 0.9, "我喜欢蓝色"),
+                item("allergy", "过敏源", "multi", "海鲜", 0.9, "我对海鲜过敏")));
+        UserProfileEntryVO color = first.getExplicitPreferences().stream()
+                .filter(e -> e.getAttribute().equals("favorite_color")).findFirst().orElseThrow();
+        assertEquals("喜欢的颜色", color.getAttributeLabel());
+        assertTrue(first.getExplicitPreferences().stream().anyMatch(e ->
+                e.getAttribute().equals("allergy") && e.getAttributeLabel().equals("过敏源")));
+        // 属性自动注册且直接 active（无 pending 状态/人工审核）
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_profile_attribute WHERE attribute_key = 'favorite_color' AND attribute_label = '喜欢的颜色'",
+                Integer.class));
+        // 单值属性：新值覆盖旧值
+        UserProfileVO changed = profileService.recordExplicitPreferences(USER, request(
+                "conversation:5:turn:2",
+                item("favorite_color", "喜欢的颜色", "single", "红色", 0.9, "我喜欢红色")));
+        assertTrue(changed.getExplicitPreferences().stream().noneMatch(e ->
+                e.getAttribute().equals("favorite_color") && e.getValue().equals("蓝色")));
+        assertTrue(changed.getExplicitPreferences().stream().anyMatch(e ->
+                e.getAttribute().equals("favorite_color") && e.getValue().equals("红色")));
+        // 不同 key 但同中文 label：按 label 唯一键自动归并到已有 canonical key，不产生重复属性
+        UserProfileVO merged = profileService.recordExplicitPreferences(USER, request(
+                "conversation:5:turn:3",
+                item("fav_color_alias", "喜欢的颜色", "single", "绿色", 0.9, "我喜欢绿色")));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_profile_attribute WHERE attribute_label = '喜欢的颜色'", Integer.class));
+        assertTrue(merged.getExplicitPreferences().stream().anyMatch(e ->
+                e.getAttribute().equals("favorite_color") && e.getValue().equals("绿色")));
+        assertTrue(merged.getExplicitPreferences().stream().noneMatch(e ->
+                e.getAttribute().equals("favorite_color") && e.getValue().equals("红色")));
+        // 敏感属性 label 由服务端黑名单拒绝（不是属性 allowlist）
+        assertThrows(BizException.class, () -> profileService.recordExplicitPreferences(USER, request(
+                "conversation:5:turn:4",
+                item("custom_attr", "银行卡号", "multi", "6222020200112233445", 0.9, "我的银行卡号"))));
+    }
+
+    @Test
+    void capEvictsLowestContributionThirdWhenExceeded() {
+        profileService.clearProfile(USER);
+        int created = 0;
+        for (int batch = 0; batch < 4; batch++) {
+            int size = batch == 3 ? 1 : 20;
+            UserProfilePreferenceRequest.PreferenceItem[] items =
+                    new UserProfilePreferenceRequest.PreferenceItem[size];
+            for (int j = 0; j < size; j++) {
+                int idx = created++;
+                items[j] = item("auto_attr_" + idx, "动态属性" + idx, "multi",
+                        "值" + idx, 0.9, "用户提到第" + idx + "个偏好");
+            }
+            profileService.recordExplicitPreferences(USER,
+                    request("conversation:6:turn:" + batch, items));
+        }
+        // 写满 60 后再写第 61 条触发淘汰：移除 60/3=20 条，保留 41 条
+        assertEquals(41, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_profile_entry WHERE user_id = ?", Integer.class, USER));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_profile_entry WHERE user_id = ? AND value = '值0'",
+                Integer.class, USER), "低贡献/最旧条目应被淘汰");
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_profile_entry WHERE user_id = ? AND value = '值60'",
+                Integer.class, USER), "新写入条目必须保留");
     }
 
     @Test
@@ -125,6 +200,27 @@ class UserProfileIntegrationTest {
                 "conversation:1:turn:5", item("category", "咖啡豆", 0.9, ""))));
         assertThrows(BizException.class, () -> profileService.recordExplicitPreferences(USER, request(
                 "conversation:1:turn:6", item("category", "咖啡豆", 2.0, "我喜欢咖啡豆"))));
+    }
+
+    @Test
+    void nameAndHobbyPreferencesAreAllowedAndNameIsSingleValued() {
+        profileService.clearProfile(USER);
+        UserProfileVO saved = profileService.recordExplicitPreferences(USER, request(
+                "conversation:3:turn:489",
+                item("name", "张三", 0.95, "记住，我叫张三"),
+                item("hobby", "养宠物", 0.9, "我喜欢养宠物")));
+        assertTrue(saved.getExplicitPreferences().stream().anyMatch(e ->
+                e.getAttribute().equals("name") && e.getValue().equals("张三")));
+        assertTrue(saved.getExplicitPreferences().stream().anyMatch(e ->
+                e.getAttribute().equals("hobby") && e.getValue().equals("养宠物")));
+        // name 单值：改名后旧姓名不再出现在当前画像
+        UserProfileVO renamed = profileService.recordExplicitPreferences(USER, request(
+                "conversation:3:turn:490",
+                item("name", "张三丰", 0.95, "记住，我叫张三丰")));
+        assertTrue(renamed.getExplicitPreferences().stream().noneMatch(e ->
+                e.getAttribute().equals("name") && e.getValue().equals("张三")));
+        assertTrue(renamed.getExplicitPreferences().stream().anyMatch(e ->
+                e.getAttribute().equals("name") && e.getValue().equals("张三丰")));
     }
 
     @Test

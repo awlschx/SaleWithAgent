@@ -90,6 +90,8 @@ const API = (() => {
     id: p.id,
     n: p.name ?? '',
     c: p.category ?? '',
+    desc: p.description ?? '',
+    detail: p.detail ?? '',
     p: num(p.price),
     o: optionalNum(p.originalPrice),
     s: num(p.sales),

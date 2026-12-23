@@ -4,6 +4,7 @@ import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.DTO.AdminProductDTO;
 import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Result.Result;
+import com.chx.saleswithagent.Search.ProductSearchIndexService;
 import com.chx.saleswithagent.Security.AdminPermission;
 import com.chx.saleswithagent.Security.RequireAdminPermission;
 import com.chx.saleswithagent.Service.AdminProductService;
@@ -26,6 +27,8 @@ public class AdminProductController {
 
     @Resource
     private AdminProductService adminProductService;
+    @Resource
+    private ProductSearchIndexService productSearchIndexService;
 
     @GetMapping
     @RequireAdminPermission(AdminPermission.PRODUCT_VIEW)
@@ -60,5 +63,15 @@ public class AdminProductController {
     public Result<Void> delete(@PathVariable long id) {
         adminProductService.delete(id, UserContext.requireUserId());
         return Result.ok(null);
+    }
+
+    /**
+     * 全量重建 Elasticsearch 商品索引：用于首次建索引、ES 恢复后补偿或映射升级后的重建。
+     * 幂等；需要商品管理权限。
+     */
+    @PostMapping("/search/reindex")
+    @RequireAdminPermission(AdminPermission.PRODUCT_MANAGE)
+    public Result<Integer> reindexSearch() {
+        return Result.ok(productSearchIndexService.rebuildAll());
     }
 }

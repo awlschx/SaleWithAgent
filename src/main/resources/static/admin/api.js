@@ -169,6 +169,7 @@
     updateMallProduct: (id, payload) => request(
       '/admin/products/' + encodeURIComponent(id), { method: 'PUT', body: payload }),
     deleteMallProduct: id => request('/admin/products/' + encodeURIComponent(id), { method: 'DELETE' }),
+    reindexProducts: () => request('/admin/products/search/reindex', { method: 'POST' }),
 
     /* 商城后台：订单 */
     orders: params => request('/admin/orders' + qs(params)),

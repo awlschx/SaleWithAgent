@@ -4,6 +4,7 @@ import com.chx.saleswithagent.DTO.ProductQueryDTO;
 import com.chx.saleswithagent.Entity.CartItemEntity;
 import com.chx.saleswithagent.Entity.ProductsEntity;
 import com.chx.saleswithagent.Result.PageResult;
+import com.chx.saleswithagent.Search.ProductSearchDocument;
 import com.chx.saleswithagent.VO.CartItemVO;
 import com.chx.saleswithagent.VO.ProductsVO;
 import lombok.extern.slf4j.Slf4j;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Repository;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -67,6 +69,8 @@ public class ProductsRepository {
         v.setName(rs.getString("name"));
         v.setPrice(rs.getBigDecimal("price"));
         v.setCategory(rs.getString("category"));
+        v.setDescription(rs.getString("description"));
+        v.setDetail(rs.getString("detail"));
         v.setOriginalPrice(rs.getBigDecimal("original_price"));
         v.setSales(rs.getInt("sales"));
         v.setStock(rs.getInt("stock"));
@@ -77,6 +81,63 @@ public class ProductsRepository {
         v.setCreateTime(ts1 == null ? null : ts1.toLocalDateTime());
         v.setUpdateTime(ts2 == null ? null : ts2.toLocalDateTime());
         return v;
+    }
+
+    /**
+     * 按 Elasticsearch 返回的商品 id 批量回表，并严格保持检索排序。
+     * 返回结果缺失的 id 会被跳过（索引中已删除/下架的旧文档不影响列表）。
+     */
+    public List<ProductsVO> findByIds(List<Integer> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        params.addValue("ids", ids);
+        List<ProductsVO> rows = namedJdbc.query(
+                "select * from products where id in (:ids)", params, (rs, i) -> toProductsVO(rs));
+        Map<Integer, ProductsVO> byId = new LinkedHashMap<>();
+        for (ProductsVO row : rows) {
+            byId.put(row.getId(), row);
+        }
+        return ids.stream()
+                .filter(Objects::nonNull)
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    /**
+     * 搜索索引文档读取：Elasticsearch 文档和 MySQL 降级投影共用同一主数据口径。
+     */
+    public List<ProductSearchDocument> findSearchDocumentsByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        params.addValue("ids", ids);
+        return namedJdbc.query(
+                "select id, name, spec, category, description, detail, price, sales, stock "
+                        + "from products where id in (:ids)",
+                params, (rs, i) -> toSearchDocument(rs));
+    }
+
+    public List<ProductSearchDocument> findAllSearchDocuments() {
+        return jdbc.query(
+                "select id, name, spec, category, description, detail, price, sales, stock from products order by id",
+                (rs, i) -> toSearchDocument(rs));
+    }
+
+    private static ProductSearchDocument toSearchDocument(ResultSet rs) throws SQLException {
+        return new ProductSearchDocument(
+                rs.getLong("id"),
+                rs.getString("name"),
+                rs.getString("spec"),
+                rs.getString("category"),
+                rs.getString("description"),
+                rs.getString("detail"),
+                rs.getBigDecimal("price"),
+                rs.getInt("sales"),
+                rs.getInt("stock"));
     }
 
     /*
@@ -104,10 +165,11 @@ public class ProductsRepository {
             commonSql.append(" and category =:cat ");
             p.addValue("cat",productQueryDTO.getCat().trim());
         }
-        //判断q是不是非空，是不是在搜索栏搜索了
+        //判断q是不是非空，是不是在搜索栏搜索了（MySQL 降级路径：与 ES 保持相同的可检索字段口径）
         if (productQueryDTO.getQ() != null && !productQueryDTO.getQ().isBlank()) {
-            commonSql.append(" and (name like :kw or category like :kw )");
-            p.addValue("kw","%"+escapeLike(productQueryDTO.getQ())+"%");
+            commonSql.append(" and (name like :kw or category like :kw or spec like :kw "
+                    + "or description like :kw or detail like :kw)");
+            p.addValue("kw", "%" + escapeLike(productQueryDTO.getQ().trim()) + "%");
         }
         countSql.append(commonSql);
         String col = resolveColumn(productQueryDTO.getSort());

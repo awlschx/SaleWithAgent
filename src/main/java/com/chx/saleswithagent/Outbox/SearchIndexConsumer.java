@@ -1,5 +1,6 @@
 package com.chx.saleswithagent.Outbox;
 
+import com.chx.saleswithagent.Search.ProductSearchIndexService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -27,11 +28,14 @@ public class SearchIndexConsumer implements OutboxConsumer {
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
     private final ConsumeLog consumeLog;
+    private final ProductSearchIndexService productSearchIndexService;
 
-    public SearchIndexConsumer(JdbcTemplate jdbc, ObjectMapper objectMapper, ConsumeLog consumeLog) {
+    public SearchIndexConsumer(JdbcTemplate jdbc, ObjectMapper objectMapper, ConsumeLog consumeLog,
+                               ProductSearchIndexService productSearchIndexService) {
         this.jdbc = jdbc;
         this.objectMapper = objectMapper;
         this.consumeLog = consumeLog;
+        this.productSearchIndexService = productSearchIndexService;
     }
 
     @Override
@@ -66,9 +70,10 @@ public class SearchIndexConsumer implements OutboxConsumer {
         int updated = 0;
         for (Long productId : productIds) {
             List<ProductDoc> docs = jdbc.query(
-                    "SELECT id, name, category, price, sales, stock FROM products WHERE id = ?",
+                    "SELECT id, name, category, spec, description, detail, price, sales, stock FROM products WHERE id = ?",
                     (rs, i) -> new ProductDoc(
                             rs.getLong("id"), rs.getString("name"), rs.getString("category"),
+                            rs.getString("spec"), rs.getString("description"), rs.getString("detail"),
                             rs.getBigDecimal("price"), rs.getInt("sales"), rs.getInt("stock")),
                     productId);
             if (docs.isEmpty()) {
@@ -76,17 +81,23 @@ public class SearchIndexConsumer implements OutboxConsumer {
             }
             ProductDoc doc = docs.get(0);
             jdbc.update(
-                    "INSERT INTO product_search_doc (product_id, name, category, price, sales, stock, updated_at) " +
-                            "VALUES (?, ?, ?, ?, ?, ?, NOW()) " +
-                            "ON DUPLICATE KEY UPDATE name = VALUES(name), category = VALUES(category), " +
-                            "price = VALUES(price), sales = VALUES(sales), stock = VALUES(stock), updated_at = NOW()",
-                    doc.id(), doc.name(), doc.category(), doc.price(), doc.sales(), doc.stock());
+                    "INSERT INTO product_search_doc (product_id, name, category, spec, description, detail, price, sales, stock, updated_at) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW()) " +
+                            "ON DUPLICATE KEY UPDATE name = VALUES(name), category = VALUES(category), spec = VALUES(spec), " +
+                            "description = VALUES(description), detail = VALUES(detail), price = VALUES(price), " +
+                            "sales = VALUES(sales), stock = VALUES(stock), updated_at = NOW()",
+                    doc.id(), doc.name(), doc.category(), doc.spec(), doc.description(), doc.detail(),
+                    doc.price(), doc.sales(), doc.stock());
             updated++;
         }
+        // 销量/库存变化会影响 ES 排序与过滤；事务提交后再同步，失败不影响 Outbox 消费（搜索自动降级 MySQL）
+        productSearchIndexService.syncAfterCommit(productIds);
         log.info("search projection updated orderNo={} products={}",
                 payload.path("orderNo").asText(), updated);
     }
 
-    private record ProductDoc(long id, String name, String category, BigDecimal price, int sales, int stock) {
+    private record ProductDoc(long id, String name, String category, String spec,
+                              String description, String detail,
+                              BigDecimal price, int sales, int stock) {
     }
 }

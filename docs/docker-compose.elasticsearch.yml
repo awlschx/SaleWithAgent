@@ -1,0 +1,18 @@
+services:
+  elasticsearch:
+    build:
+      context: .
+      dockerfile: elasticsearch/Dockerfile
+    image: saleswithagent/elasticsearch:8.17.0-pinyin
+    container_name: saleswithagent-elasticsearch
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+
+volumes:
+  esdata:

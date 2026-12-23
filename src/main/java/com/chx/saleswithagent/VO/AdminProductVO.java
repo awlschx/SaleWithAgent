@@ -12,6 +12,8 @@ public class AdminProductVO {
     private String name;
     private String spec;
     private String category;
+    private String description;
+    private String detail;
     private BigDecimal price;
     private BigDecimal originalPrice;
     private Integer stock;

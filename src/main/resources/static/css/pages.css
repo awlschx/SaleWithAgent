@@ -886,6 +886,8 @@
 .pdp-views figure { margin: 0; }
 .pdp-views .th { border: 1px solid var(--n-line); border-radius: 12px; }
 .pdp-views figcaption { margin-top: 6px; color: var(--n-mut); font-size: 12px; text-align: center; }
+.pdp-desc { margin: 0 0 14px; color: var(--n-sub); font-size: 14px; line-height: 1.8; white-space: pre-line; }
+.pdp-detail { margin: 0; color: var(--n-sub); font-size: 13px; line-height: 1.8; white-space: pre-line; }
 .pdp-note { margin-top: 24px; padding: 16px 18px; border: 1px solid var(--n-line); border-left: 3px solid var(--n-blue); border-radius: 8px; background: var(--n-alt); }
 .pdp-note b { font-size: 13px; font-weight: 600; }
 .pdp-note p { margin-top: 4px; color: var(--n-sub); font-size: 13px; line-height: 1.7; }

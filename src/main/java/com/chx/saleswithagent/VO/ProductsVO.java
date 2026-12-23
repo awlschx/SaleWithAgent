@@ -13,6 +13,10 @@ public class ProductsVO {
     private String name;
     private List<String> specs;
     private String category;
+    /** 商品描述/卖点，供详情页展示与搜索检索。 */
+    private String description;
+    /** 商品详情文本，供详情页展示与搜索检索。 */
+    private String detail;
     private BigDecimal price;
     private BigDecimal originalPrice;
     private Integer sales;
