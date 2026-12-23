@@ -1,11 +1,14 @@
 package com.chx.saleswithagent;
 
 import com.chx.saleswithagent.Common.BizException;
+import com.chx.saleswithagent.DTO.UserMemorySaveRequest;
 import com.chx.saleswithagent.DTO.UserProfilePreferenceRequest;
 import com.chx.saleswithagent.Outbox.OutboxEvent;
 import com.chx.saleswithagent.Outbox.OutboxEventTypes;
 import com.chx.saleswithagent.Outbox.ProfileBehaviorConsumer;
+import com.chx.saleswithagent.Service.UserMemoryService;
 import com.chx.saleswithagent.Service.UserProfileService;
+import com.chx.saleswithagent.VO.UserMemoryVO;
 import com.chx.saleswithagent.VO.UserProfileEntryVO;
 import com.chx.saleswithagent.VO.UserProfileVO;
 import jakarta.annotation.Resource;
@@ -39,6 +42,8 @@ class UserProfileIntegrationTest {
 
     @Resource
     private UserProfileService profileService;
+    @Resource
+    private UserMemoryService memoryService;
     @Resource
     private ProfileBehaviorConsumer behaviorConsumer;
     @Resource
@@ -160,6 +165,80 @@ class UserProfileIntegrationTest {
                 "SELECT delta FROM user_behavior_daily WHERE user_id = ? AND metric = 'favorite' AND dimension = '咖啡豆'",
                 Long.class, USER);
         assertEquals(1L, favoriteDelta);
+    }
+
+    @Test
+    void userMemoryMetadataIsIdempotentValidatedAndRemovedByProfileClear() {
+        profileService.clearProfile(USER);
+        UserMemorySaveRequest req = new UserMemorySaveRequest();
+        req.setMemoryType("conversation_summary");
+        req.setContent("用户偏好中度烘焙咖啡豆，常用于给父亲挑礼物。");
+        req.setSourceId("conversation:9:turn:1");
+        req.setSourceConversationId(9L);
+        req.setSourceTurnId(1L);
+        UserMemoryVO first = memoryService.saveMemory(USER, req);
+        assertNotNull(first.getId());
+        UserMemoryVO replay = memoryService.saveMemory(USER, req);
+        assertEquals(first.getId(), replay.getId(), "同 sourceId 重放应幂等");
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_memory WHERE user_id = ?", Integer.class, USER));
+
+        var resolved = memoryService.resolveMemories(USER, List.of(first.getId()));
+        assertEquals(1, resolved.size());
+        assertEquals("用户偏好中度烘焙咖啡豆，常用于给父亲挑礼物。", resolved.getFirst().getContent());
+        assertEquals(0, memoryService.resolveMemories(USER + 1, List.of(first.getId())).size(),
+                "不能读取他人语义记忆");
+
+        UserMemorySaveRequest sensitive = new UserMemorySaveRequest();
+        sensitive.setContent("用户手机号 13800000000，喜欢咖啡豆");
+        sensitive.setSourceId("conversation:9:turn:2");
+        assertThrows(BizException.class, () -> memoryService.saveMemory(USER, sensitive));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_memory WHERE user_id = ? AND source_id = 'conversation:9:turn:2'",
+                Integer.class, USER));
+
+        profileService.clearProfile(USER);
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_memory WHERE user_id = ?", Integer.class, USER),
+                "清除画像应同时删除语义记忆元数据");
+    }
+
+    @Test
+    void behaviorConsumerTracksAfterSaleCouponAddressAndCartQuantityEvents() {
+        profileService.clearProfile(USER);
+        long productId = insertProduct("咖啡豆", 10);
+        String[] eventTypes = {
+                OutboxEventTypes.USER_AFTER_SALE_APPLIED,
+                OutboxEventTypes.USER_COUPON_CLAIMED,
+                OutboxEventTypes.USER_ADDRESS_CREATED,
+                OutboxEventTypes.USER_CART_ITEM_UPDATED,
+        };
+        String[] payloads = {
+                "{\"userId\":" + USER + ",\"afterSaleType\":\"RETURN_REFUND\",\"occurredAt\":\"" + LocalDateTime.now() + "\"}",
+                "{\"userId\":" + USER + ",\"templateId\":3,\"occurredAt\":\"" + LocalDateTime.now() + "\"}",
+                "{\"userId\":" + USER + ",\"action\":\"created\",\"occurredAt\":\"" + LocalDateTime.now() + "\"}",
+                "{\"userId\":" + USER + ",\"productId\":" + productId + ",\"deltaQuantity\":2,\"occurredAt\":\"" + LocalDateTime.now() + "\"}",
+        };
+        for (int i = 0; i < eventTypes.length; i++) {
+            OutboxEvent event = new OutboxEvent();
+            event.setEventId(UUID.randomUUID().toString());
+            event.setEventType(eventTypes[i]);
+            event.setAggregateType(OutboxEventTypes.AGGREGATE_USER);
+            event.setPayload(payloads[i]);
+            assertDoesNotThrow(() -> behaviorConsumer.consume(event));
+        }
+        assertEquals(1L, jdbc.queryForObject(
+                "SELECT delta FROM user_behavior_daily WHERE user_id = ? AND metric = 'after_sale' AND dimension = 'RETURN_REFUND'",
+                Long.class, USER));
+        assertEquals(1L, jdbc.queryForObject(
+                "SELECT delta FROM user_behavior_daily WHERE user_id = ? AND metric = 'coupon_claim' AND dimension = 'coupon'",
+                Long.class, USER));
+        assertEquals(1L, jdbc.queryForObject(
+                "SELECT delta FROM user_behavior_daily WHERE user_id = ? AND metric = 'address_change' AND dimension = 'created'",
+                Long.class, USER));
+        assertEquals(2L, jdbc.queryForObject(
+                "SELECT delta FROM user_behavior_daily WHERE user_id = ? AND metric = 'cart_add' AND dimension = '咖啡豆'",
+                Long.class, USER));
     }
 
     @Test

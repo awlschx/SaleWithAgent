@@ -2090,29 +2090,36 @@ POST /api/admin/alerts/{id}/silence   body: { "minutes": 60, "reason": "必填�
 
 > 用户拍板：画像主数据放 Java/MySQL，Python 只走内部接口；显式偏好 + 当前会话约束 + 行为推断同时做；直接引入 Outbox + Kafka；治理采用方案 B——按现有服务协议默认可生成长期画像，暂不强制单独同意，但提供查看/清除接口。本范围内覆盖此前“不改 Java 后端”的约定。
 
-### 1. 数据库（`docs/sql/user_profile.sql`，本机已执行）
+### 1. 数据库（本机已执行）
 
-- `user_profile`：用户画像版本与时间，version 每次有效变更 +1；
-- `user_profile_entry`：`entry_type=explicit|inferred`、attribute/value/confidence/evidence_count/source/expires_at；显式偏好与推断标签分开；
-- `user_profile_evidence`：显式偏好证据，唯一键 `(user_id, source_type, source_id, attribute, value)` 保证同来源重试幂等；
-- `user_behavior_daily`：按 `user_id + stat_date + metric + dimension` 增量统计行为（订单/收藏/加购/评价），供 90 天窗口推断标签使用。
+- `docs/sql/user_profile.sql`：
+  - `user_profile`：用户画像版本与时间，version 每次有效变更 +1；
+  - `user_profile_entry`：`entry_type=explicit|inferred`、attribute/value/confidence/evidence_count/source/expires_at；显式偏好与推断标签分开；
+  - `user_profile_evidence`：显式偏好证据，唯一键 `(user_id, source_type, source_id, attribute, value)` 保证同来源重试幂等；
+  - `user_behavior_daily`：按 `user_id + stat_date + metric + dimension` 增量统计行为，供 90 天窗口推断标签使用。
+- `docs/sql/user_memory.sql`：`user_memory`（memory_type/content/content_hash/source_id/source_conversation_id/source_turn_id/status；唯一键 `(user_id, source_id)` 幂等），MySQL 为语义记忆权威元数据；Milvus `user_memories` 只是向量索引。
 
 ### 2. Java 服务与接口
 
 - 新增 `UserProfileRepository`、`Service/UserProfileService` + `Impl/UserProfileServiceImpl`、`VO/UserProfileVO` + `UserProfileEntryVO`、`DTO/UserProfilePreferenceRequest`。
-- 新增 `Agent/AgentController/InternalProfileController`（内部鉴权）：`GET /internal/profile` 读取快照、`POST /internal/profile/preferences` 写入显式偏好候选、`POST /internal/profile/clear` 清除。
-- 新增 `Controller/ProfileController`（JWT 用户鉴权）：`GET /api/profile` 查看画像、`DELETE /api/profile` 清除画像（清除只删画像主数据、证据、行为日统计，不删订单/评价等源数据）。
+- 新增 `Agent/AgentController/InternalProfileController`（内部鉴权）：`GET /internal/profile` 读取快照、`POST /internal/profile/preferences` 写入显式偏好候选、`POST /internal/profile/clear` 清除、`POST /internal/profile/memories` 保存语义记忆元数据、`POST /internal/profile/memories/resolve` 回表校验 Milvus 召回 id。
+- 新增 `Controller/ProfileController`（JWT 用户鉴权）：`GET /api/profile` 查看画像、`DELETE /api/profile` 清除画像（清除画像主数据、证据、行为日统计、`user_memory` 元数据，并 best-effort 通知 Python 删除 Milvus 向量；不删订单/评价等源数据；前端按用户确认不做画像页面/入口）。
+- 新增 `UserMemoryService/Impl`、`UserMemoryRepository`、`VO/UserMemoryVO`、`DTO/UserMemorySaveRequest/UserMemoryResolveRequest`：memory_type 白名单、内容长度、敏感信息（手机号/邮箱/证件号）拒绝、`(user_id, source_id)` 幂等保存、仅返回当前用户 ACTIVE 记忆。
+- 新增 `Agent/AgentService/SemanticMemoryClient`：Java 清除画像时调用 Python `POST /internal/profile/memory/clear`（X-Internal-Token + X-User-Id）删除 Milvus 用户向量，失败只告警，检索时由 resolve 回表过滤兜底。
 - 显式偏好合并规则：属性白名单 `category/brand/flavor/size/scene/recipient/budget_max/budget_min/avoid/style/other`；单值属性 `budget_max/budget_min/size/scene/recipient` 新值覆盖旧值；非法属性/空证据/置信度越界整体拒绝；同来源证据已存在时幂等跳过。
 - 方案 B 实现：不校验单独同意标记，默认允许写入；用户可查看/清除；属性与证据做白名单/长度/来源校验，敏感字段禁止直接入库（避免自由画像）。
 
 ### 3. 行为推断与 Outbox/Kafka
 
-- 新增 `Outbox/ProfileEventPublisher`：在 `FavoriteServiceImpl`、`CartServiceImpl`、`ReviewsServiceImpl` 的 `@Transactional` 业务事务内追加事件（`@Transactional(propagation=MANDATORY)`，事件写失败业务回滚）。新增事件类型：
-  - `user.favorite.added/removed`
-  - `user.cart.item_added/removed`
-  - `user.review.created`
+- 新增 `Outbox/ProfileEventPublisher`：在业务 `@Transactional` 事务内追加事件（`@Transactional(propagation=MANDATORY)`，事件写失败业务回滚）。完整事件类型：
+  - `user.favorite.added/removed`（FavoriteServiceImpl）；
+  - `user.cart.item_added/removed/updated`（CartServiceImpl；改数量记录 deltaQuantity，deleteSelected 逐项记录删除）；
+  - `user.review.created`（ReviewsServiceImpl）；
+  - `user.after_sale.applied/canceled/return_submitted`（AfterSaleServiceImpl）；
+  - `user.coupon.claimed`（CouponsServiceImpl）；
+  - `user.address.created/updated/deleted/set_default`（AddressServiceImpl + Agent 直删地址写桥接）；
   - 订单 `order.created/order.paid` 复用既有 Outbox 事件。
-- 新增 `Outbox/ProfileBehaviorConsumer`（`profile-behavior-v1`）：`consume_log` 幂等 + 事务内累计 `user_behavior_daily`，按近 90 天加权（order×3、favorite×2、cart_add×1、review×2；score>=3）计算 `category_interest` 推断标签（Top5、置信度 0.50+0.05×score 上限 0.95、90 天过期），更新 `user_profile.version`。
+- 新增 `Outbox/ProfileBehaviorConsumer`（`profile-behavior-v1`）：`consume_log` 幂等 + 事务内累计 `user_behavior_daily`（metrics：order/favorite/cart_add/review/after_sale/coupon_claim/address_change），按近 90 天加权（order×3、favorite×2、cart_add×1、review×2；score>=3）计算 `category_interest` 推断标签（Top5、置信度 0.50+0.05×score 上限 0.95、90 天过期），更新 `user_profile.version`；售后/领券/地址暂只统计，可供后续标签扩展。
 - Kafka 路由：
   - `KafkaOutboxPublisher` 按 `aggregate_type=USER` 路由到独立 topic `user-behavior-events`，订单仍走 `order-events`；
   - `KafkaOutboxConfig` 新增画像 topic/DLT topic 与独立监听容器工厂（独立 DLT `user-behavior-events.DLT`）；
@@ -2122,10 +2129,11 @@ POST /api/admin/alerts/{id}/silence   body: { "minutes": 60, "reason": "必填�
 
 ### 4. 验证
 
-- Java 全量测试 **76/76** 通过（19 个测试类）：
-  - 新增 `UserProfileIntegrationTest`（3 例）：显式偏好幂等/校验/单值覆盖/清除、行为消费 `consume_log` 幂等与推断标签、清除画像不影响源数据；
+- Java 全量测试 **78/78** 通过（19 个测试类）：
+  - `UserProfileIntegrationTest` 5 例：显式偏好幂等/校验/单值覆盖/清除、行为消费幂等与推断标签、语义记忆元数据幂等/敏感信息校验/清除、售后/领券/地址/购物车改数量事件统计、清除画像不影响源数据；
   - 新增 `Outbox/KafkaOutboxPublisherTest`：USER 聚合路由到 `user-behavior-events`，ORDER 仍路由 `order-events`；
   - 既有测试全部回归通过。
-- Python 侧 **20/20** `scripts/test_*.py` 通过（新增 `test_profile_memory.py` 覆盖 focus 会话约束、显式偏好证据校验、finalize 调 Java 内部接口、画像/约束 prompt 渲染、画像客户端失败降级）；parser 升 `parser_v6`。
-- 未执行：真实 Kafka broker / `OUTBOX_MODE=kafka` 端到端、真实 LLM 提取显式偏好、浏览器画像查看/清除 UI（当前清除/查看为 REST API）；当前 8080 为 IntelliJ 运行配置启动的进程，需要重启加载本轮 Java 字节码。
-- 当前范围限制：行为推断事件暂覆盖订单、收藏、加购/删购、评价；售后/领券/地址/购物车改数量等暂未接入行为事件；Milvus 语义记忆层仍留后续阶段；方案 B 暂不强制单独同意。
+- Python 侧 **21/21** `scripts/test_*.py` 通过（新增 `test_profile_memory.py`、`test_semantic_memory.py`；后者用临时 Milvus Lite 实测 `user_memories` 集合创建/upsert/用户过滤/删除，并验证摘要/回表/写入/敏感信息拦截）；parser 升 `parser_v6`。
+- 未执行：真实 Kafka broker / `OUTBOX_MODE=kafka` 端到端、真实 LLM 提取显式偏好/语义摘要、Java→Python 清理内网联调；当前 8080 为 IntelliJ 运行配置启动的进程，需要重启加载本轮 Java 字节码。
+- **前端范围（用户确认）**：画像定位为 Agent 根据聊天与业务行为在后台维护的长期记忆，**不做“我的画像”前端页面/入口/清除按钮**；`GET/DELETE /api/profile` 仅作为画像治理 API 保留（后台/账号/运维按需接入），不接前端 UI。
+- 当前限制：售后退款/领券/地址行为已进入 `user_behavior_daily`，但仅类目偏好生成 `category_interest` 推断标签，其他行为暂只统计；语义记忆后台写入失败只记日志、无重试队列/重放机制；方案 B 暂不强制单独同意；Milvus 语义记忆已落地 user_memories 集合与回表校验，但真实全链路（LLM 摘要+embedding+Kafka）待联调。

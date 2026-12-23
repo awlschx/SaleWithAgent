@@ -172,6 +172,8 @@ public class UserProfileRepository {
         jdbc.update("DELETE FROM user_profile_evidence WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM user_profile_entry WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM user_behavior_daily WHERE user_id = ?", userId);
+        // 语义记忆元数据也是画像一部分；Milvus 向量索引由 Controller 侧调用 Python 清理
+        jdbc.update("DELETE FROM user_memory WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM user_profile WHERE user_id = ?", userId);
     }
 

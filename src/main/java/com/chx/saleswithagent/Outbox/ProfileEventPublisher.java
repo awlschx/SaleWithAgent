@@ -46,6 +46,66 @@ public class ProfileEventPublisher {
                 productPayload(userId, productId, 1, reviewId));
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void cartItemUpdated(long userId, long productId, int deltaQuantity) {
+        Map<String, Object> payload = productPayload(userId, productId, 1, null);
+        payload.remove("quantity");
+        payload.put("deltaQuantity", deltaQuantity);
+        publish(OutboxEventTypes.USER_CART_ITEM_UPDATED, userId, payload);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void afterSaleApplied(long userId, String afterSaleType) {
+        publish(OutboxEventTypes.USER_AFTER_SALE_APPLIED, userId, afterSalePayload(userId, afterSaleType));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void afterSaleCanceled(long userId, String afterSaleType) {
+        publish(OutboxEventTypes.USER_AFTER_SALE_CANCELED, userId, afterSalePayload(userId, afterSaleType));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void afterSaleReturnSubmitted(long userId, String afterSaleType) {
+        publish(OutboxEventTypes.USER_AFTER_SALE_RETURN_SUBMITTED, userId,
+                afterSalePayload(userId, afterSaleType));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void couponClaimed(long userId, long templateId) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("userId", userId);
+        payload.put("templateId", templateId);
+        payload.put("occurredAt", LocalDateTime.now().toString());
+        publish(OutboxEventTypes.USER_COUPON_CLAIMED, userId, payload);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void addressChanged(long userId, String action) {
+        if (action == null || action.isBlank()) return;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("userId", userId);
+        payload.put("action", action);
+        payload.put("occurredAt", LocalDateTime.now().toString());
+        String eventType = switch (action) {
+            case "created" -> OutboxEventTypes.USER_ADDRESS_CREATED;
+            case "updated" -> OutboxEventTypes.USER_ADDRESS_UPDATED;
+            case "deleted" -> OutboxEventTypes.USER_ADDRESS_DELETED;
+            case "set_default" -> OutboxEventTypes.USER_ADDRESS_SET_DEFAULT;
+            default -> null;
+        };
+        if (eventType != null) {
+            publish(eventType, userId, payload);
+        }
+    }
+
+    private Map<String, Object> afterSalePayload(long userId, String afterSaleType) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("userId", userId);
+        payload.put("afterSaleType", afterSaleType == null ? "UNKNOWN" : afterSaleType);
+        payload.put("occurredAt", LocalDateTime.now().toString());
+        return payload;
+    }
+
     private Map<String, Object> productPayload(long userId, long productId, int quantity, Long reviewId) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("userId", userId);

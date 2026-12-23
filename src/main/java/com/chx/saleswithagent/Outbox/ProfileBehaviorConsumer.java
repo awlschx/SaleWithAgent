@@ -39,7 +39,16 @@ public class ProfileBehaviorConsumer implements OutboxConsumer {
                 OutboxEventTypes.USER_FAVORITE_REMOVED,
                 OutboxEventTypes.USER_CART_ITEM_ADDED,
                 OutboxEventTypes.USER_CART_ITEM_REMOVED,
-                OutboxEventTypes.USER_REVIEW_CREATED
+                OutboxEventTypes.USER_CART_ITEM_UPDATED,
+                OutboxEventTypes.USER_REVIEW_CREATED,
+                OutboxEventTypes.USER_AFTER_SALE_APPLIED,
+                OutboxEventTypes.USER_AFTER_SALE_CANCELED,
+                OutboxEventTypes.USER_AFTER_SALE_RETURN_SUBMITTED,
+                OutboxEventTypes.USER_COUPON_CLAIMED,
+                OutboxEventTypes.USER_ADDRESS_CREATED,
+                OutboxEventTypes.USER_ADDRESS_UPDATED,
+                OutboxEventTypes.USER_ADDRESS_DELETED,
+                OutboxEventTypes.USER_ADDRESS_SET_DEFAULT
         );
     }
 

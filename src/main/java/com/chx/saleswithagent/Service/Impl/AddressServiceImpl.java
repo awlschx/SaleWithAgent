@@ -3,6 +3,7 @@ package com.chx.saleswithagent.Service.Impl;
 import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.DTO.AddressDTO;
 import com.chx.saleswithagent.Entity.AddressEntity;
+import com.chx.saleswithagent.Outbox.ProfileEventPublisher;
 import com.chx.saleswithagent.Repository.AddressRepository;
 import com.chx.saleswithagent.Service.AddressService;
 import com.chx.saleswithagent.VO.AddressVO;
@@ -17,6 +18,9 @@ import java.util.List;
 @Service
 public class AddressServiceImpl implements AddressService {
     private final AddressRepository addressRepository;
+    @jakarta.annotation.Resource
+    private ProfileEventPublisher profileEventPublisher;
+
     public AddressServiceImpl(AddressRepository addressRepository) {
         this.addressRepository = addressRepository;
     }
@@ -34,6 +38,10 @@ public class AddressServiceImpl implements AddressService {
                 vo1.setPhone(e.getPhone());
                 vo1.setIsDefault(e.getIsDefault());
                 vo1.setRegion(e.getRegion());
+                Long userId = addressDTO.getUserId() != null ? addressDTO.getUserId() : UserContext.getUserId();
+                if (userId != null) {
+                    profileEventPublisher.addressChanged(userId, "created");
+                }
                 return vo1;
             }
         return null;
@@ -69,19 +77,40 @@ public class AddressServiceImpl implements AddressService {
         v.setPhone(e.getPhone());
         v.setIsDefault(e.getIsDefault());
         v.setRegion(e.getRegion());
+        Long userId = UserContext.getUserId();
+        if (userId == null && addressDTO != null) {
+            userId = addressDTO.getUserId();
+        }
+        if (userId != null) {
+            profileEventPublisher.addressChanged(userId, "updated");
+        }
         return v;
     }
 
     @Override
     @Transactional
     public Boolean deleteAddressById(Long id) {
-        return addressRepository.deleteAddressById(id) > 0;
+        AddressEntity before = addressRepository.getAddressById(id);
+        boolean deleted = addressRepository.deleteAddressById(id) > 0;
+        if (deleted) {
+            Long userId = UserContext.getUserId();
+            if (userId == null && before != null) {
+                userId = before.getUserId();
+            }
+            if (userId != null) {
+                profileEventPublisher.addressChanged(userId, "deleted");
+            }
+        }
+        return deleted;
     }
 
     @Override
     @Transactional
     public List<AddressVO> setDefault(Long id, Long userId) {
         addressRepository.setDefault(id,userId);
+        if (userId != null) {
+            profileEventPublisher.addressChanged(userId, "set_default");
+        }
         /*前端拿到列表直接覆盖本地状态，省一次查询*/
         return getAddress(userId);
     }

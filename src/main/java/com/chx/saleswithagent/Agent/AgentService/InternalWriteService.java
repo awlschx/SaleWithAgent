@@ -7,6 +7,7 @@ import com.chx.saleswithagent.DTO.CartItemUpdateDTO;
 import com.chx.saleswithagent.Entity.CartItemEntity;
 import com.chx.saleswithagent.Repository.AddressRepository;
 import com.chx.saleswithagent.Repository.AgentWriteRepository;
+import com.chx.saleswithagent.Outbox.ProfileEventPublisher;
 import com.chx.saleswithagent.Repository.CartRepository;
 import com.chx.saleswithagent.Service.AddressService;
 import com.chx.saleswithagent.Service.AfterSaleService;
@@ -77,6 +78,8 @@ public class InternalWriteService {
     private AddressRepository addressRepository;
     @Resource
     private ProductsService productsService;
+    @Resource
+    private ProfileEventPublisher profileEventPublisher;
 
     @Transactional
     public Map<String, Object> execute(long userId, String action, Map<String, Object> params,
@@ -326,6 +329,7 @@ public class InternalWriteService {
         if (rows != 1) {
             throw new BizException(ErrorCode.COMMON_ERROR, "收货地址已变化，请刷新后重试");
         }
+        profileEventPublisher.addressChanged(userId, "deleted");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("addressId", addressId);
         result.put("deleted", true);

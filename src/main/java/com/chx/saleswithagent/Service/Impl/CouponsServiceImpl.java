@@ -1,6 +1,7 @@
 package com.chx.saleswithagent.Service.Impl;
 
 import com.chx.saleswithagent.Entity.CouponsTemplateEntity;
+import com.chx.saleswithagent.Outbox.ProfileEventPublisher;
 import com.chx.saleswithagent.Repository.CouponsRepository;
 import com.chx.saleswithagent.Service.CouponsService;
 import com.chx.saleswithagent.VO.CouponsTemplateVO;
@@ -17,6 +18,8 @@ import java.util.List;
 public class CouponsServiceImpl implements CouponsService {
     @Resource
     private CouponsRepository couponsRepository;
+    @Resource
+    private ProfileEventPublisher profileEventPublisher;
     @Override
     @Transactional
     public List<CouponsTemplateVO> listCoupons() {
@@ -44,7 +47,11 @@ public class CouponsServiceImpl implements CouponsService {
     @Override
     @Transactional
     public UserCouponsVO clickCoupons(Long userId, Long templateId) {
-        return couponsRepository.clickCoupons(userId,templateId);
+        UserCouponsVO coupon = couponsRepository.clickCoupons(userId, templateId);
+        if (userId != null && templateId != null) {
+            profileEventPublisher.couponClaimed(userId, templateId);
+        }
+        return coupon;
     }
 
     @Override

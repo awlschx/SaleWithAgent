@@ -16,6 +16,7 @@ import com.chx.saleswithagent.Entity.AfterSaleLogEntity;
 import com.chx.saleswithagent.Entity.AfterSaleTicketEntity;
 import com.chx.saleswithagent.Entity.OrdersEntity;
 import com.chx.saleswithagent.Entity.OrdersItemsEntity;
+import com.chx.saleswithagent.Outbox.ProfileEventPublisher;
 import com.chx.saleswithagent.Repository.AfterSaleRepository;
 import com.chx.saleswithagent.Repository.OrdersRepository;
 import com.chx.saleswithagent.Result.PageResult;
@@ -78,6 +79,8 @@ public class AfterSaleServiceImpl implements AfterSaleService {
     private AfterSaleRuleMetadataService ruleMetadataService;
     @Resource
     private ObjectMapper objectMapper;
+    @Resource
+    private ProfileEventPublisher profileEventPublisher;
 
     @Value("${app.after-sale.policy-version:2026-12-21.2}")
     private String policyVersion;
@@ -180,7 +183,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         afterSaleRepository.insertItems(ticketId, itemEntities);
         writeLog(ticketId, "CREATE", null, AfterSaleStatus.PENDING_REVIEW.name(),
                 "USER", String.valueOf(userId), null);
-        return toVO(reload(ticket.getTicketNo()));
+        AfterSaleTicketVO created = toVO(reload(ticket.getTicketNo()));
+        profileEventPublisher.afterSaleApplied(userId, created.getAfterSaleType());
+        return created;
     }
 
     /**
@@ -428,7 +433,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         }
         writeLog(ticket.getId(), "CANCEL", ticket.getStatus(), AfterSaleStatus.CANCELLED.name(),
                 "USER", String.valueOf(userId), null);
-        return toVO(reload(ticketNo));
+        AfterSaleTicketVO canceled = toVO(reload(ticketNo));
+        profileEventPublisher.afterSaleCanceled(userId, canceled.getAfterSaleType());
+        return canceled;
     }
 
     @Override
@@ -458,7 +465,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         writeLog(ticket.getId(), "SUBMIT_RETURN", AfterSaleStatus.APPROVED.name(),
                 AfterSaleStatus.RETURNING.name(), "USER", String.valueOf(userId),
                 company + " " + trackingNo);
-        return toVO(reload(ticketNo));
+        AfterSaleTicketVO returned = toVO(reload(ticketNo));
+        profileEventPublisher.afterSaleReturnSubmitted(userId, returned.getAfterSaleType());
+        return returned;
     }
 
     @Override

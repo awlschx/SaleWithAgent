@@ -47,8 +47,17 @@ public class CartServiceImpl implements CartService {
     }
 
     @Override
+    @Transactional
     public Boolean updateItem(Long userId,Long itemId, CartItemUpdateDTO dto) {
+        CartItemEntity before = cartRepository.findItemByIdAndUserId(itemId, userId);
         int res = cartRepository.updateItem(userId, itemId, dto);
+        if (res > 0 && before != null && before.getProductId() != null && dto != null && dto.getQuantity() != null) {
+            int oldQty = before.getQuantity() == null ? 0 : before.getQuantity();
+            int delta = dto.getQuantity() - oldQty;
+            if (delta != 0) {
+                profileEventPublisher.cartItemUpdated(userId, before.getProductId(), delta);
+            }
+        }
         return res > 0;
     }
 
@@ -82,8 +91,21 @@ public class CartServiceImpl implements CartService {
         return cartRepository.allSelected(userId,allSelectedDTO)>0;    }
 
     @Override
+    @Transactional
     public Boolean deleteSelected(long id) {
-        return cartRepository.deleteSelected(id)>0;
+        // 兼容旧实现：参数实际是 userId（Controller 传入当前用户）；删除前记录选中行用于行为事件
+        List<CartItemVO> selected = cartRepository.list(id).stream()
+                .filter(CartItemVO::isSelected).toList();
+        int res = cartRepository.deleteSelected(id);
+        if (res > 0) {
+            for (CartItemVO item : selected) {
+                if (item.getProductId() != null) {
+                    profileEventPublisher.cartItemChanged(id, item.getProductId(),
+                            item.getQuantity() == null ? 1 : item.getQuantity(), false);
+                }
+            }
+        }
+        return res > 0;
     }
 
     /* 统一构建购物车返回：条目 + 总件数 + 选中金额 */

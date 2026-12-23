@@ -1,5 +1,6 @@
 package com.chx.saleswithagent.Controller;
 
+import com.chx.saleswithagent.Agent.AgentService.SemanticMemoryClient;
 import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.Result.Result;
 import com.chx.saleswithagent.Service.UserProfileService;
@@ -20,6 +21,8 @@ public class ProfileController {
 
     @Resource
     private UserProfileService userProfileService;
+    @Resource
+    private SemanticMemoryClient semanticMemoryClient;
 
     @GetMapping
     public Result<UserProfileVO> getProfile() {
@@ -28,6 +31,9 @@ public class ProfileController {
 
     @DeleteMapping
     public Result<Boolean> clearProfile() {
-        return Result.ok(userProfileService.clearProfile(UserContext.requireUserId()));
+        long userId = UserContext.requireUserId();
+        boolean cleared = userProfileService.clearProfile(userId);
+        semanticMemoryClient.clearUserMemories(userId);
+        return Result.ok(cleared);
     }
 }

@@ -171,10 +171,22 @@ public class UserProfileServiceImpl implements UserProfileService {
                 || OutboxEventTypes.USER_FAVORITE_REMOVED.equals(eventType)) {
             metric = "favorite";
         } else if (OutboxEventTypes.USER_CART_ITEM_ADDED.equals(eventType)
-                || OutboxEventTypes.USER_CART_ITEM_REMOVED.equals(eventType)) {
+                || OutboxEventTypes.USER_CART_ITEM_REMOVED.equals(eventType)
+                || OutboxEventTypes.USER_CART_ITEM_UPDATED.equals(eventType)) {
             metric = "cart_add";
         } else if (OutboxEventTypes.USER_REVIEW_CREATED.equals(eventType)) {
             metric = "review";
+        } else if (OutboxEventTypes.USER_AFTER_SALE_APPLIED.equals(eventType)
+                || OutboxEventTypes.USER_AFTER_SALE_CANCELED.equals(eventType)
+                || OutboxEventTypes.USER_AFTER_SALE_RETURN_SUBMITTED.equals(eventType)) {
+            metric = "after_sale";
+        } else if (OutboxEventTypes.USER_COUPON_CLAIMED.equals(eventType)) {
+            metric = "coupon_claim";
+        } else if (OutboxEventTypes.USER_ADDRESS_CREATED.equals(eventType)
+                || OutboxEventTypes.USER_ADDRESS_UPDATED.equals(eventType)
+                || OutboxEventTypes.USER_ADDRESS_DELETED.equals(eventType)
+                || OutboxEventTypes.USER_ADDRESS_SET_DEFAULT.equals(eventType)) {
+            metric = "address_change";
         } else {
             return null;
         }
@@ -204,6 +216,12 @@ public class UserProfileServiceImpl implements UserProfileService {
                         items.add(new BehaviorItem(category, Math.max(1, qty)));
                     }
                 }
+            } else if (metric.equals("after_sale")) {
+                items.add(new BehaviorItem(root.path("afterSaleType").asText("UNKNOWN"), 1));
+            } else if (metric.equals("coupon_claim")) {
+                items.add(new BehaviorItem("coupon", 1));
+            } else if (metric.equals("address_change")) {
+                items.add(new BehaviorItem(root.path("action").asText("change"), 1));
             } else {
                 JsonNode pidNode = root.get("productId");
                 if (pidNode != null && !pidNode.isNull()) {
@@ -214,13 +232,17 @@ public class UserProfileServiceImpl implements UserProfileService {
                         delta = -1;
                     } else if (OutboxEventTypes.USER_CART_ITEM_REMOVED.equals(eventType)) {
                         delta = -Math.max(1, root.path("quantity").asLong(1));
+                    } else if (OutboxEventTypes.USER_CART_ITEM_UPDATED.equals(eventType)) {
+                        delta = root.path("deltaQuantity").asLong(0);
                     } else if (OutboxEventTypes.USER_CART_ITEM_ADDED.equals(eventType)
                             || OutboxEventTypes.USER_REVIEW_CREATED.equals(eventType)) {
                         delta = Math.max(1, root.path("quantity").asLong(1));
                     } else {
                         delta = 1;
                     }
-                    items.add(new BehaviorItem(category, delta));
+                    if (delta != 0) {
+                        items.add(new BehaviorItem(category, delta));
+                    }
                 }
             }
             if (items.isEmpty()) {

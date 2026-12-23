@@ -1,9 +1,14 @@
 package com.chx.saleswithagent.Agent.AgentController;
 
+import com.chx.saleswithagent.Agent.AgentService.SemanticMemoryClient;
 import com.chx.saleswithagent.Common.UserContext;
+import com.chx.saleswithagent.DTO.UserMemoryResolveRequest;
+import com.chx.saleswithagent.DTO.UserMemorySaveRequest;
 import com.chx.saleswithagent.DTO.UserProfilePreferenceRequest;
 import com.chx.saleswithagent.Result.Result;
+import com.chx.saleswithagent.Service.UserMemoryService;
 import com.chx.saleswithagent.Service.UserProfileService;
+import com.chx.saleswithagent.VO.UserMemoryVO;
 import com.chx.saleswithagent.VO.UserProfileVO;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +24,10 @@ public class InternalProfileController {
 
     @Resource
     private UserProfileService userProfileService;
+    @Resource
+    private UserMemoryService userMemoryService;
+    @Resource
+    private SemanticMemoryClient semanticMemoryClient;
 
     @GetMapping
     public Result<UserProfileVO> getProfile() {
@@ -35,6 +44,23 @@ public class InternalProfileController {
     @PostMapping("/clear")
     public Result<Boolean> clearProfile() {
         long userId = UserContext.requireUserId();
-        return Result.ok(userProfileService.clearProfile(userId));
+        boolean cleared = userProfileService.clearProfile(userId);
+        semanticMemoryClient.clearUserMemories(userId);
+        return Result.ok(cleared);
+    }
+
+    /** 语义记忆层写入：Python 生成摘要后先经 Java 落 MySQL 权威元数据，再写 Milvus 向量索引。 */
+    @PostMapping("/memories")
+    public Result<UserMemoryVO> saveMemory(@RequestBody UserMemorySaveRequest request) {
+        long userId = UserContext.requireUserId();
+        return Result.ok(userMemoryService.saveMemory(userId, request));
+    }
+
+    /** 语义召回结果回表校验：只返回当前用户 ACTIVE 记忆（Milvus 过期/删除向量不生效）。 */
+    @PostMapping("/memories/resolve")
+    public Result<java.util.List<UserMemoryVO>> resolveMemories(@RequestBody UserMemoryResolveRequest request) {
+        long userId = UserContext.requireUserId();
+        return Result.ok(userMemoryService.resolveMemories(
+                userId, request == null ? java.util.List.of() : request.getIds()));
     }
 }

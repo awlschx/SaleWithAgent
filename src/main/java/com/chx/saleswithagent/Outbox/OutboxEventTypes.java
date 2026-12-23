@@ -25,5 +25,14 @@ public final class OutboxEventTypes {
     public static final String USER_FAVORITE_REMOVED = "user.favorite.removed";
     public static final String USER_CART_ITEM_ADDED = "user.cart.item_added";
     public static final String USER_CART_ITEM_REMOVED = "user.cart.item_removed";
+    public static final String USER_CART_ITEM_UPDATED = "user.cart.item_updated";
     public static final String USER_REVIEW_CREATED = "user.review.created";
+    public static final String USER_AFTER_SALE_APPLIED = "user.after_sale.applied";
+    public static final String USER_AFTER_SALE_CANCELED = "user.after_sale.canceled";
+    public static final String USER_AFTER_SALE_RETURN_SUBMITTED = "user.after_sale.return_submitted";
+    public static final String USER_COUPON_CLAIMED = "user.coupon.claimed";
+    public static final String USER_ADDRESS_CREATED = "user.address.created";
+    public static final String USER_ADDRESS_UPDATED = "user.address.updated";
+    public static final String USER_ADDRESS_DELETED = "user.address.deleted";
+    public static final String USER_ADDRESS_SET_DEFAULT = "user.address.set_default";
 }
