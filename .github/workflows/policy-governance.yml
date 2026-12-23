@@ -1,14 +1,12 @@
 name: policy-governance
 
-# 政策版本/回归/冲突治理门禁：
-# - Java 默认 policy-version 或售后实现变更时触发；
-# - 每天定时跑一次，捕获 Python 侧政策漂移；
-# - 需要在本仓库 Settings → Variables 配置 AGENT_SERVICE_REPOSITORY（Python agent-service 仓库，如 org/agent-service），
-#   可选 AGENT_SERVICE_REF（默认 master）；私有仓库时在 Secrets 配置 AGENT_SERVICE_TOKEN。
-# - 未配置 AGENT_SERVICE_REPOSITORY 时：输出 warning 并跳过 Python 仓库相关步骤，
-#   不让 Java 仓的 check 因缺跨仓变量直接失败；配置变量后自动启用完整门禁。
-#   （如需强制门禁，请配置变量并在分支保护中把 policy-governance 设为必需检查。）
-# - ci_policy_gate.py（位于 agent-service）内部以子进程调用 scripts/eval_after_sale_policy.py。
+# 政策版本/回归/冲突治理门禁（单仓：Java 后端 + agent-service Python）：
+# - Java 售后默认版本/规则元数据/实现，或 agent-service 政策/治理脚本变更时触发；
+# - 每天定时跑一次，捕获 Java/Python 政策漂移；
+# - 无需跨仓变量/Token：同仓 checkout 后在 agent-service 目录运行完整门禁；
+# - 门禁内容：Python YAML vs Java application.yaml/@Value 默认版本、Java 规则元数据逐条对齐、
+#   规则遮蔽/冲突、政策回归 CLI。
+# - ci_policy_gate.py 内部以子进程调用 scripts/eval_after_sale_policy.py（与本地/发布命令完全一致）。
 on:
   push:
     branches: [master, main]
@@ -16,12 +14,30 @@ on:
       - "src/main/resources/application.yaml"
       - "src/main/resources/after-sale/after-sale-rules.json"
       - "src/main/java/com/chx/saleswithagent/Service/Impl/AfterSaleServiceImpl.java"
+      - "agent-service/app/policies/**"
+      - "agent-service/app/policy_*.py"
+      - "agent-service/app/after_sale_*.py"
+      - "agent-service/scripts/ci_policy_gate.py"
+      - "agent-service/scripts/eval_after_sale_policy.py"
+      - "agent-service/scripts/check_policy_version_sync.py"
+      - "agent-service/scripts/analyze_policy_conflicts.py"
+      - "agent-service/scripts/policy_release.py"
+      - "agent-service/requirements.txt"
       - ".github/workflows/policy-governance.yml"
   pull_request:
     paths:
       - "src/main/resources/application.yaml"
       - "src/main/resources/after-sale/after-sale-rules.json"
       - "src/main/java/com/chx/saleswithagent/Service/Impl/AfterSaleServiceImpl.java"
+      - "agent-service/app/policies/**"
+      - "agent-service/app/policy_*.py"
+      - "agent-service/app/after_sale_*.py"
+      - "agent-service/scripts/ci_policy_gate.py"
+      - "agent-service/scripts/eval_after_sale_policy.py"
+      - "agent-service/scripts/check_policy_version_sync.py"
+      - "agent-service/scripts/analyze_policy_conflicts.py"
+      - "agent-service/scripts/policy_release.py"
+      - "agent-service/requirements.txt"
       - ".github/workflows/policy-governance.yml"
   schedule:
     - cron: "0 1 * * *"
@@ -31,48 +47,28 @@ jobs:
   policy-governance:
     runs-on: ubuntu-latest
     steps:
-      - name: Check Python repository variable
-        run: |
-          if [ -z "${{ vars.AGENT_SERVICE_REPOSITORY }}" ]; then
-            echo "::warning title=policy-governance skipped::未配置仓库变量 AGENT_SERVICE_REPOSITORY（Python agent-service 仓库，如 org/agent-service），本轮跳过跨仓政策门禁；配置后自动启用。"
-          else
-            echo "AGENT_SERVICE_REPOSITORY is configured; cross-repo policy gate will run."
-          fi
-      - name: Checkout Java backend
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          path: SalesWithAgent
-      - name: Checkout Python agent-service
-        if: ${{ vars.AGENT_SERVICE_REPOSITORY != '' }}
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.AGENT_SERVICE_REPOSITORY }}
-          ref: ${{ vars.AGENT_SERVICE_REF || 'master' }}
-          token: ${{ secrets.AGENT_SERVICE_TOKEN || github.token }}
-          path: agent-service
       - name: Setup Python
-        if: ${{ vars.AGENT_SERVICE_REPOSITORY != '' }}
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install Python dependencies
-        if: ${{ vars.AGENT_SERVICE_REPOSITORY != '' }}
         run: |
           python -m pip install --upgrade pip
           pip install -r agent-service/requirements.txt
-      - name: Policy governance gate (version sync + conflict analysis + regression CLI)
-        if: ${{ vars.AGENT_SERVICE_REPOSITORY != '' }}
+      - name: Policy governance gate (version sync + rule metadata alignment + conflict analysis + regression CLI)
         working-directory: agent-service
         run: |
           python scripts/ci_policy_gate.py \
-            --java-root ../SalesWithAgent \
-            --eval-report ../policy-eval-report.json \
-            --json-report ../policy-governance-report.json
+            --java-root .. \
+            --eval-report data/policy_eval_report.json \
+            --json-report data/policy_governance_report.json
       - name: Upload policy reports
-        if: ${{ always() && vars.AGENT_SERVICE_REPOSITORY != '' }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: policy-governance-report
           path: |
-            policy-governance-report.json
-            policy-eval-report.json
+            agent-service/data/policy_eval_report.json
+            agent-service/data/policy_governance_report.json
