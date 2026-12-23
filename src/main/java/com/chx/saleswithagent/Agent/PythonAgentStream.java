@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -160,6 +161,7 @@ public class PythonAgentStream {
                             String frameData = data.toString();
                             if ("done".equals(frameEvent)) {
                                 doneSeen = true;
+                                removeApprovalCardIfPresent(conversationId, userId, frameData);
                                 MessageVO reply = persistReply(conversationId, contentOf(frameData),
                                         extraOf(frameData));
                                 if (reply != null) {
@@ -242,8 +244,10 @@ public class PythonAgentStream {
     }
 
     /**
-     * 从 Python done 帧提取 ui_action，落库到 agent_messages.extra = {"ui_action": ...}。
-     * 无 action/非 JSON/解析失败返回 null，不影响正常回复落库。
+     * 从 Python done 帧提取持久化元数据：
+     * - ui_action：UI 操作卡片（打开业务界面）；
+     * - approval：Tier B 写动作待确认卡片（仅 status=pending 的 action_write 落库到该助手消息）。
+     * 无元数据/非 JSON/解析失败返回 null，不影响正常回复落库。
      */
     private String extraOf(String data) {
         if (data == null || data.isBlank()) {
@@ -251,14 +255,53 @@ public class PythonAgentStream {
         }
         try {
             JsonNode node = objectMapper.readTree(data);
+            ObjectNode extra = objectMapper.createObjectNode();
             JsonNode action = node.get("ui_action");
-            if (action == null || action.isNull() || action.isEmpty()) {
+            if (action != null && !action.isNull() && !action.isEmpty()) {
+                extra.set("ui_action", action);
+            }
+            JsonNode approval = node.get("approval");
+            if (approval != null && !approval.isNull()
+                    && "action_write".equals(approval.path("kind").asText())
+                    && "pending".equals(approval.path("status").asText())) {
+                extra.set("approval", approval);
+            }
+            if (extra.isEmpty()) {
                 return null;
             }
-            return objectMapper.writeValueAsString(Map.of("ui_action", action));
+            return objectMapper.writeValueAsString(extra);
         } catch (Exception e) {
-            log.warn("parse done ui_action failed: {}", e.toString());
+            log.warn("parse done extra failed: {}", e.toString());
             return null;
+        }
+    }
+
+    /**
+     * 用户确认/取消后，Python done 帧带 approval_resolution：
+     * 只从原审批提示消息的 extra 中移除 approval 卡片，保留 Agent 回复正文；
+     * 前端也会在 approval_resolved 事件时移除本地卡片；任一侧先完成移除都视为幂等成功。
+     */
+    private void removeApprovalCardIfPresent(int conversationId, long userId, String data) {
+        if (data == null || data.isBlank()) {
+            return;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(data);
+            JsonNode resolution = node.get("approval_resolution");
+            if (resolution == null || resolution.isNull()) {
+                return;
+            }
+            String id = resolution.path("id").asText("");
+            String status = resolution.path("status").asText("");
+            if (!id.isBlank() && !status.isBlank()) {
+                boolean ok = supportRepository.removeApprovalCardMessage(conversationId, userId, id);
+                if (!ok) {
+                    log.info("approval card already removed or not found conversationId={} approvalId={} status={}",
+                            conversationId, id, status);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("remove approval card failed conversationId={}: {}", conversationId, e.toString());
         }
     }
 

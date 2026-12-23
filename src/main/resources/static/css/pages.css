@@ -547,6 +547,14 @@
 .support-action-desc { margin: 5px 0 10px; color: var(--mu); font-size: 12px; line-height: 1.65; }
 .support-action-btn { width: 100%; min-height: 34px; padding: 6px 12px; border: 1px solid transparent; border-radius: 9px; background: var(--pr); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
 .support-action-btn:hover { filter: brightness(.96); }
+.support-approval-card { margin-top: 8px; max-width: 440px; padding: 12px 14px; border: 1px solid var(--ln); border-radius: 12px; background: var(--card); box-shadow: 0 2px 8px rgba(60,50,40,.06); }
+.support-approval-summary { margin: 6px 0 10px; color: var(--tx); font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.support-approval-actions { display: flex; gap: 8px; }
+.support-approval-confirm, .support-approval-cancel { flex: 1; min-height: 34px; padding: 6px 12px; border-radius: 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.support-approval-confirm { border: 1px solid transparent; background: var(--pr); color: #fff; }
+.support-approval-cancel { border: 1px solid var(--ln); background: var(--surface); color: var(--tx); }
+.support-approval-confirm:disabled, .support-approval-cancel:disabled { opacity: .6; cursor: default; }
+.support-approval-status { margin-top: 8px; color: var(--mu); font-size: 12px; }
 .support-stream-cursor { display: inline-block; margin-left: 2px; color: var(--pr); animation: supportBlink 1s steps(2, start) infinite; }
 .support-stream-hint { color: var(--mu); }
 @keyframes supportBlink { to { visibility: hidden; } }

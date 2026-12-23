@@ -15,4 +15,9 @@ public interface ReviewsService {
     ReviewVO reviewOrders(String orderNo, ReviewDTO reviewDTO, long userId);
 
     ReviewUsefulVO toggleUseful(long reviewId, long userId);
+
+    /**
+     * 幂等设置评价“有用”状态，供 Agent 写桥接使用。
+     */
+    ReviewUsefulVO setUseful(long reviewId, long userId, boolean useful);
 }

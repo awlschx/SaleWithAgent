@@ -101,6 +101,14 @@ public class AddressRepository {
         return jdbc.update(sql,id);
     }
 
+    /**
+     * 按用户归属删除地址，供 Agent 写桥接使用（防止枚举 id 删除他人地址）。
+     */
+    public int deleteAddressByIdAndUserId(Long id, Long userId) {
+        String sql = "DELETE FROM addresses WHERE id = ? AND user_id = ?";
+        return jdbc.update(sql, id, userId);
+    }
+
     /*
     *设为默认地址
     *先把该用户其它地址的默认位清掉，再把这条置1，两步必须在同一个事务里

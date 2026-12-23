@@ -12,4 +12,9 @@ public interface FavoriteService {
     List<ProductsVO> getFavoriteProducts(Long userId);
 
     ToggleFavoriteVO toggleFavorite(Long userId, Long productId);
+
+    /**
+     * 幂等设置收藏（true=收藏，false=取消收藏），供 Agent 写桥接使用。
+     */
+    ToggleFavoriteVO setFavorite(Long userId, Long productId, boolean favorite);
 }

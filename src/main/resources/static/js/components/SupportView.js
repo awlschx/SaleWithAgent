@@ -83,55 +83,63 @@ const SUPPORT_UI_ACTION_HANDLERS = {
     if (!items.length) {
       toast('购物车没有选中的商品，请先在购物车勾选');
       Store.cartOpen = true;
-      return;
+      return false;
     }
     Store.cartOpen = false;
     Store.co = { items, fromCart: true, key: idempotencyKey(), submitting: false };
+    return true;
   },
   buy_now(p) {
-    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return; }
+    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return false; }
     Store.uiPreset = { kind: 'buy_now', productId: p.productId, spec: p.spec || '', quantity: p.quantity || 1 };
     go('#/item/' + encodeURIComponent(p.productId));
+    return true;
   },
-  order_cancel(p) { openOrderDetail(p); },
-  order_pay(p) { openOrderDetail(p); },
-  order_receive(p) { openOrderDetail(p); },
+  order_cancel(p) { return openOrderDetail(p); },
+  order_pay(p) { return openOrderDetail(p); },
+  order_receive(p) { return openOrderDetail(p); },
   order_review(p) {
-    if (!p.orderNo) { toast('缺少订单号，请重新咨询'); return; }
+    if (!p.orderNo) { toast('缺少订单号，请重新咨询'); return false; }
     Store.uiPreset = {
       kind: 'order_review', orderNo: p.orderNo,
       productId: p.productId ?? null, spec: p.spec ?? null,
     };
     go('#/me/orders/' + encodeURIComponent(p.orderNo));
+    return true;
   },
-  order_reorder(p) { openOrderDetail(p); },
+  order_reorder(p) { return openOrderDetail(p); },
   after_sale_apply(p) {
-    if (!p.orderNo) { toast('缺少订单号，请重新咨询'); return; }
+    if (!p.orderNo) { toast('缺少订单号，请重新咨询'); return false; }
     Store.uiPreset = {
       kind: 'after_sale_apply', orderNo: p.orderNo,
       afterSaleType: p.afterSaleType || '', items: p.items || [],
     };
     go('#/me/orders/' + encodeURIComponent(p.orderNo));
+    return true;
   },
-  after_sale_cancel(p) { openAfterSale(p, 'after_sale_cancel'); },
-  after_sale_return(p) { openAfterSale(p, 'after_sale_return'); },
+  after_sale_cancel(p) { return openAfterSale(p, 'after_sale_cancel'); },
+  after_sale_return(p) { return openAfterSale(p, 'after_sale_return'); },
   address_create() {
     Store.uiPreset = { kind: 'address_create' };
     go('#/me/address');
+    return true;
   },
   address_edit(p) {
     Store.uiPreset = { kind: 'address_edit', addressId: p.addressId ?? null };
     go('#/me/address');
+    return true;
   },
   address_delete(p) {
-    if (p.addressId == null) { toast('缺少地址信息，请重新咨询'); return; }
+    if (p.addressId == null) { toast('缺少地址信息，请重新咨询'); return false; }
     Store.uiPreset = { kind: 'address_delete', addressId: p.addressId };
     go('#/me/address');
+    return true;
   },
   address_set_default(p) {
-    if (p.addressId == null) { toast('缺少地址信息，请重新咨询'); return; }
+    if (p.addressId == null) { toast('缺少地址信息，请重新咨询'); return false; }
     Store.uiPreset = { kind: 'address_set_default', addressId: p.addressId };
     go('#/me/address');
+    return true;
   },
   async coupon_claim(p) {
     await Promise.allSettled([Coupons.loadAvailable(), Coupons.loadMine()]);
@@ -141,24 +149,28 @@ const SUPPORT_UI_ACTION_HANDLERS = {
       couponTitle: p.couponTitle || '',
     };
     go('#/me/coupons');
+    return true;
   },
   favorite_add(p) {
-    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return; }
+    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return false; }
     Store.uiPreset = { kind: 'favorite_add', productId: p.productId };
     go('#/item/' + encodeURIComponent(p.productId));
+    return true;
   },
   favorite_remove(p) {
     Store.uiPreset = { kind: 'favorite_remove', productId: p.productId ?? null };
     go('#/favorites/goods');
+    return true;
   },
-  favorite_shop_remove() { go('#/favorites/shops'); },
+  favorite_shop_remove() { go('#/favorites/shops'); return true; },
   cart_add(p) {
-    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return; }
+    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return false; }
     Store.uiPreset = {
       kind: 'cart_add', productId: p.productId,
       spec: p.spec || '', quantity: p.quantity || 1,
     };
     go('#/item/' + encodeURIComponent(p.productId));
+    return true;
   },
   async cart_manage(p) {
     await Cart.load();
@@ -168,26 +180,30 @@ const SUPPORT_UI_ACTION_HANDLERS = {
       spec: p.spec ?? null,
     };
     Store.cartOpen = true;
+    return true;
   },
   review_useful(p) {
-    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return; }
+    if (!p.productId) { toast('缺少商品信息，请重新咨询'); return false; }
     Store.uiPreset = { kind: 'review_useful', productId: p.productId, reviewId: p.reviewId ?? null };
     go('#/item/' + encodeURIComponent(p.productId));
+    return true;
   },
-  seckill_join() { go('#/seckill'); },
-  help_report() { Store.help = 'report'; },
-  help_feedback() { Store.help = 'feedback'; },
+  seckill_join() { go('#/seckill'); return true; },
+  help_report() { Store.help = 'report'; return true; },
+  help_feedback() { Store.help = 'feedback'; return true; },
 };
 
 function openOrderDetail(p) {
-  if (!p.orderNo) { toast('缺少订单号，请重新咨询'); return; }
+  if (!p.orderNo) { toast('缺少订单号，请重新咨询'); return false; }
   go('#/me/orders/' + encodeURIComponent(p.orderNo));
+  return true;
 }
 
 function openAfterSale(p, kind) {
-  if (!p.ticketNo) { toast('缺少售后单号，请重新咨询'); return; }
+  if (!p.ticketNo) { toast('缺少售后单号，请重新咨询'); return false; }
   Store.uiPreset = { kind, ticketNo: p.ticketNo };
   go('#/me/aftersales');
+  return true;
 }
 
 Comps.SupportView = {
@@ -247,9 +263,11 @@ Comps.SupportView = {
     /* 右键菜单点空白、按 Esc、滚动都要关掉，否则会浮在页面上 */
     this.onGlobalClose = () => this.closeMessageMenu();
     this.onGlobalKeydown = (event) => { if (event.key === 'Escape') this.closeMessageMenu(); };
+    this.onOperationCardRemoved = (event) => this.removeCardMessage(event && event.detail);
     document.addEventListener('click', this.onGlobalClose);
     document.addEventListener('keydown', this.onGlobalKeydown);
     window.addEventListener('scroll', this.onGlobalClose, true);
+    window.addEventListener('sg:operation-card-removed', this.onOperationCardRemoved);
     this.loadConversations();
   },
   beforeUnmount() {
@@ -262,6 +280,7 @@ Comps.SupportView = {
     document.removeEventListener('click', this.onGlobalClose);
     document.removeEventListener('keydown', this.onGlobalKeydown);
     window.removeEventListener('scroll', this.onGlobalClose, true);
+    window.removeEventListener('sg:operation-card-removed', this.onOperationCardRemoved);
     document.title = this.previousTitle || '拾光百货';
   },
   methods: {
@@ -378,15 +397,9 @@ Comps.SupportView = {
       this.collapsed = !this.collapsed;
       try { localStorage.setItem('sg_support_sidebar', this.collapsed ? 'collapsed' : 'expanded'); } catch (e) {}
     },
-    async send() {
-      if (!this.canSend) return;
+    async sendContent(content) {
       const conversationId = this.activeId;
-      /* 有引用时把被引用内容并进正文前缀：后端契约不变，模型也能看到上下文 */
-      const quoted = this.quoteTarget && this.quoteTarget.content
-        ? '【引用】' + this.shortText(this.quoteTarget.content, 50) + '\n'
-        : '';
-      const content = quoted + this.currentDraft.trim();
-      this.quoteTarget = null;
+      if (!conversationId) return;
       const clientMessageId = idempotencyKey();
       const message = {
         id: 'local-' + clientMessageId,
@@ -395,7 +408,6 @@ Comps.SupportView = {
         createdAt: Date.now(), status: 'SENDING',
       };
       this.messagesById[conversationId] = [...(this.messagesById[conversationId] || []), message];
-      this.currentDraft = '';
       this.stickToBottom = true;
       this.showLatest = false;
       this.$nextTick(() => {
@@ -403,6 +415,42 @@ Comps.SupportView = {
         this.scrollToLatest(true);
       });
       await this.dispatchMessage(conversationId, message);
+    },
+    async send() {
+      if (!this.canSend) return;
+      /* 有引用时把被引用内容并进正文前缀：后端契约不变，模型也能看到上下文 */
+      const quoted = this.quoteTarget && this.quoteTarget.content
+        ? '【引用】' + this.shortText(this.quoteTarget.content, 50) + '\n'
+        : '';
+      const content = quoted + this.currentDraft.trim();
+      this.quoteTarget = null;
+      this.currentDraft = '';
+      await this.sendContent(content);
+    },
+    async resolveApproval(message, choice) {
+      const appr = message && message.approval;
+      if (!appr || appr.status !== 'pending' || message._approvalSubmitting) return;
+      if (this.sendingById[this.activeId]) return;
+      if (!Auth.require()) return;
+      message._approvalSubmitting = choice;
+      const text = choice === 'confirm' ? '确认执行' : '取消';
+      try {
+        await this.sendContent(text);
+      } catch (e) {
+        toast(e.message || '提交确认失败，请重试');
+      } finally {
+        if (appr.status === 'pending') message._approvalSubmitting = '';
+      }
+    },
+    refreshAfterWrite(action) {
+      const jobs = [];
+      const name = String(action || '');
+      if (name.startsWith('favorite_')) jobs.push(Fav.load());
+      else if (name === 'coupon_claim') jobs.push(Coupons.loadMine(), Coupons.loadAvailable());
+      else if (name.startsWith('cart_')) jobs.push(Cart.load());
+      else if (name.startsWith('order_')) jobs.push(Orders.load());
+      else if (name.startsWith('address_')) jobs.push(Addr.load());
+      if (jobs.length) Promise.allSettled(jobs).catch(() => {});
     },
     async retry(message) {
       if (this.sending || message.status !== 'FAILED') return;
@@ -420,16 +468,39 @@ Comps.SupportView = {
     actionTitle(action) { return this.uiActionMeta(action).title; },
     actionDesc(action) { return this.uiActionMeta(action).desc; },
     actionButton(action) { return this.uiActionMeta(action).button; },
-    async openUiAction(action) {
+    async openUiAction(action, message) {
       if (!action || !action.action) return;
       if (!Auth.require()) return;
       const handler = SUPPORT_UI_ACTION_HANDLERS[action.action];
       if (!handler) { toast('暂不支持该操作入口'); return; }
       try {
-        await handler(action.params || {}, action);
+        const ok = await handler(action.params || {}, action);
+        if (ok === false) return;
+        /* 记录“已点击、待业务写操作完成”的卡片上下文；业务写成功后由 store.js 监听写成功事件移除卡片。 */
+        const cards = Array.isArray(Store.operationCards) ? Store.operationCards.slice() : [];
+        const messageId = message && message.id != null ? String(message.id) : '';
+        const next = cards.filter(card => !(messageId && card.messageId === messageId));
+        next.push({
+          conversationId: this.activeId,
+          messageId,
+          action: action.action,
+          actionId: action.action_id || '',
+          openedAt: Date.now(),
+        });
+        Store.operationCards = next.slice(-10);
       } catch (e) {
         toast(e.message || '打开操作界面失败，请稍后重试');
       }
+    },
+    removeCardMessage(detail) {
+      if (!detail || !detail.messageId) return;
+      const rows = this.messagesById[detail.conversationId];
+      if (!rows) return;
+      const row = rows.find(item => String(item.id) === String(detail.messageId));
+      if (!row) return;
+      /* 只移除卡片，保留 Agent 回复正文与会话预览 */
+      row.uiAction = null;
+      row.approval = null;
     },
     async dispatchMessage(conversationId, message) {
       this.sendingById[conversationId] = true;
@@ -486,6 +557,20 @@ Comps.SupportView = {
 
         let persistedReply = null;
         let liveAction = null;
+        let liveApproval = null;
+        const updateApprovalRow = (resolution) => {
+          if (!resolution || !resolution.id) return;
+          const row = getRows().find(item => item.approval && String(item.approval.id) === String(resolution.id));
+          if (!row) return;
+          /* 只移除审批卡片，Agent 回复正文保留；服务端 PythonAgentStream 也会移除，二者幂等。 */
+          row.approval = null;
+          row._approvalSubmitting = '';
+          const realId = row.id != null && !String(row.id).startsWith('stream-') && !String(row.id).startsWith('local-');
+          if (realId && !String(conversationId).startsWith('demo')) {
+            API.retireSupportCard(conversationId, row.id).catch(() => {});
+          }
+          scrollIfNeeded();
+        };
         const onEvent = (name, data) => {
           data = data || {};
           if (name === 'meta') {
@@ -516,6 +601,14 @@ Comps.SupportView = {
             reply.content = '';
             reply.streamingStatus = '正在重新生成…';
             scrollIfNeeded();
+          } else if (name === 'approval') {
+            liveApproval = data;
+            const reply = ensureReply();
+            reply.approval = data;
+            reply.streamingStatus = '等待您的确认…';
+            scrollIfNeeded();
+          } else if (name === 'approval_resolved') {
+            updateApprovalRow(data);
           } else if (name === 'persisted') {
             const reply = data.reply;
             if (!reply) return;
@@ -523,12 +616,14 @@ Comps.SupportView = {
             const rows = getRows();
             const index = rows.findIndex(item => item.id === placeholderId);
             const finalMessage = { ...reply, streaming: false, streamingStatus: '' };
+            if (liveApproval && !finalMessage.approval) finalMessage.approval = liveApproval;
             if (index >= 0) rows.splice(index, 1, finalMessage);
             else if (!rows.some(item => item.id === reply.id)) rows.push(finalMessage);
             syncConversation(reply.content, reply.createdAt || Date.now());
             scrollIfNeeded();
           } else if (name === 'done') {
             if (data.ui_action) liveAction = data.ui_action;
+            if (data.approval && data.approval.status === 'pending') liveApproval = data.approval;
             const placeholder = findPlaceholder();
             if (placeholder) {
               placeholder.streaming = false;
@@ -537,11 +632,15 @@ Comps.SupportView = {
                 placeholder.content = String(data.content);
               }
               if (liveAction) placeholder.uiAction = liveAction;
+              if (liveApproval) placeholder.approval = liveApproval;
             }
-            if (persistedReply && liveAction) {
+            if (persistedReply) {
               const row = getRows().find(item => String(item.id) === String(persistedReply.id));
-              if (row && !row.uiAction) row.uiAction = liveAction;
+              if (row && liveAction && !row.uiAction) row.uiAction = liveAction;
+              if (row && liveApproval && !row.approval) row.approval = liveApproval;
             }
+            if (data.approval_resolution) updateApprovalRow(data.approval_resolution);
+            if (data.write_result && data.write_result.action) this.refreshAfterWrite(data.write_result.action);
             if (!persistedReply && data.content) syncConversation(String(data.content), Date.now());
             scrollIfNeeded();
           } else if (name === 'error') {
@@ -849,7 +948,16 @@ Comps.SupportView = {
                   <div v-if="!message.streaming && message.uiAction" class="support-action-card">
                     <div class="support-action-head">{{ actionTitle(message.uiAction) }}</div>
                     <div class="support-action-desc">{{ actionDesc(message.uiAction) }}</div>
-                    <button type="button" class="support-action-btn" @click.stop="openUiAction(message.uiAction)">{{ actionButton(message.uiAction) }} →</button>
+                    <button type="button" class="support-action-btn" @click.stop="openUiAction(message.uiAction, message)">{{ actionButton(message.uiAction) }} →</button>
+                  </div>
+                  <div v-if="!message.streaming && message.approval" class="support-approval-card" :class="message.approval.status">
+                    <div class="support-action-head">{{ message.approval.title || '确认操作' }}</div>
+                    <div class="support-approval-summary">{{ message.approval.summary }}</div>
+                    <div v-if="message.approval.status === 'pending'" class="support-approval-actions">
+                      <button type="button" class="support-approval-confirm" :disabled="!!message._approvalSubmitting" @click.stop="resolveApproval(message, 'confirm')">{{ message._approvalSubmitting === 'confirm' ? '提交中…' : '确认执行' }}</button>
+                      <button type="button" class="support-approval-cancel" :disabled="!!message._approvalSubmitting" @click.stop="resolveApproval(message, 'cancel')">{{ message._approvalSubmitting === 'cancel' ? '取消中…' : '取消' }}</button>
+                    </div>
+                    <div v-else class="support-approval-status">{{ message.approval.status === 'approved' ? '已确认执行' : '已取消' }}</div>
                   </div>
                   <div v-if="!message.streaming" class="support-msg-actions">
                     <button type="button" class="support-msg-act" @click.stop="copyMessage(message)">复制</button>

@@ -77,6 +77,52 @@ class SupportRepositoryExtraIntegrationTest {
     }
 
     @Test
+    void removesCompletedApprovalCardButKeepsAssistantMessage() {
+        int conversationId = createConversation();
+        supportRepository.sendMessage(conversationId, "确认执行", "user");
+        String extra = "{\"approval\":{\"id\":\"appr-test-1\",\"kind\":\"action_write\",\"status\":\"pending\",\"action\":\"order_cancel\",\"action_id\":\"a1\",\"title\":\"取消订单\",\"summary\":\"订单号：SG1\"}}";
+        supportRepository.insertReply(conversationId, "该操作需要你确认后才会执行", "assistant", extra);
+
+        assertTrue(supportRepository.removeApprovalCardMessage(conversationId, USER_ID, "appr-test-1"));
+        SliceResult<MessageVO> slice = supportRepository.getMessages(conversationId, 10, null);
+        assertEquals(2, slice.getItems().size(), "只移除卡片，用户消息与 Agent 回复都应保留");
+        assertEquals("确认执行", slice.getItems().get(0).getContent());
+        MessageVO assistant = slice.getItems().get(1);
+        assertEquals("该操作需要你确认后才会执行", assistant.getContent());
+        assertTrue(assistant.getExtra() == null || assistant.getExtra().path("approval").isMissingNode(),
+                "审批卡片字段应已移除");
+        String lastMessage = jdbc.queryForObject(
+                "SELECT last_message FROM agent_conversations WHERE id = ?", String.class, conversationId);
+        assertEquals("该操作需要你确认后才会执行", lastMessage, "Agent 回复与会话预览保持不变");
+        assertTrue(!supportRepository.removeApprovalCardMessage(conversationId, USER_ID, "appr-test-1"),
+                "重复移除卡片应幂等返回 false");
+    }
+
+    @Test
+    void retiresUiActionCardOnlyForOwnerConversationAndKeepsMessage() {
+        int conversationId = createConversation();
+        String extra = "{\"ui_action\":{\"action\":\"order_pay\",\"params\":{\"orderNo\":\"SG1\"},\"card\":{\"title\":\"支付订单\"}}}";
+        MessageVO saved = supportRepository.insertReply(
+                conversationId, "请点击下方操作卡片", "assistant", extra);
+
+        UserContext.setUserId(900002L);
+        assertTrue(!supportRepository.retireOperationCard(conversationId, saved.getId()),
+                "其他用户不能移除该会话卡片");
+        UserContext.setUserId(USER_ID);
+        assertTrue(supportRepository.retireOperationCard(conversationId, saved.getId()));
+        assertTrue(!supportRepository.retireOperationCard(conversationId, saved.getId()),
+                "重复移除应幂等返回 false");
+        SliceResult<MessageVO> slice = supportRepository.getMessages(conversationId, 10, null);
+        assertEquals(1, slice.getItems().size(), "只移除卡片，Agent 回复消息必须保留");
+        MessageVO assistant = slice.getItems().getFirst();
+        assertEquals("请点击下方操作卡片", assistant.getContent());
+        assertTrue(assistant.getExtra() == null || assistant.getExtra().path("ui_action").isMissingNode(),
+                "ui_action 卡片字段应已移除");
+        assertEquals("请点击下方操作卡片",
+                jdbc.queryForObject("SELECT last_message FROM agent_conversations WHERE id = ?", String.class, conversationId));
+    }
+
+    @Test
     void legacyInsertReplyWithoutExtraStillWorks() {
         int conversationId = createConversation();
         MessageVO saved = supportRepository.insertReply(conversationId, "普通回复", "assistant");

@@ -12,8 +12,106 @@ const Store = Vue.reactive({
   route: { name: 'home' }, cartOpen: false, co: null, rv: null, help: null, msg: '', q: '', cat: '全部',
   /* Agent 操作卡片点击后的一次性界面预置（由目标页面消费并清空，不持久化业务数据） */
   uiPreset: null,
+  /* 已点击、等待对应业务写操作完成的聊天操作卡片上下文（可同时存在多个，完成后按最近匹配移除） */
+  operationCards: [],
   pending: { cart: false, coupon: false, address: false, favorite: false },
 });
+
+/* 业务写 API → 操作类型；与 api.js request() 成功后广播的 sg:api-write-success 对应。
+   操作完成后移除对应聊天卡片，覆盖全部 UI 交接 action 以及历史遗留卡片。 */
+const OPERATION_PATH_RULES = [
+  ['POST', /^\/cart\/items$/, 'add_cart_item'],
+  ['PUT', /^\/cart\/items\/[^/]+$/, 'update_cart_item'],
+  ['DELETE', /^\/cart\/items\/[^/]+$/, 'remove_cart_item'],
+  ['PUT', /^\/cart\/selected$/, 'select_all_cart'],
+  ['DELETE', /^\/cart\/selected$/, 'remove_selected_cart'],
+  ['POST', /^\/cart\/reorder\/[^/]+$/, 'reorder'],
+  ['POST', /^\/orders$/, 'create_order'],
+  ['POST', /^\/orders\/[^/]+\/cancel$/, 'cancel_order'],
+  ['POST', /^\/orders\/[^/]+\/receive$/, 'receive_order'],
+  ['POST', /^\/orders\/[^/]+\/pay$/, 'pay_order'],
+  ['POST', /^\/orders\/[^/]+\/reviews$/, 'create_review'],
+  ['POST', /^\/reviews\/[^/]+\/useful$/, 'review_useful'],
+  ['POST', /^\/aftersales$/, 'apply_after_sale'],
+  ['POST', /^\/aftersales\/[^/]+\/cancel$/, 'cancel_after_sale'],
+  ['POST', /^\/aftersales\/[^/]+\/return-shipment$/, 'submit_after_sale_return'],
+  ['POST', /^\/addresses$/, 'create_address'],
+  ['PUT', /^\/addresses\/[^/]+\/default$/, 'set_default_address'],
+  ['PUT', /^\/addresses\/[^/]+$/, 'update_address'],
+  ['DELETE', /^\/addresses\/[^/]+$/, 'delete_address'],
+  ['POST', /^\/coupons\/[^/]+\/claim$/, 'claim_coupon'],
+  ['POST', /^\/favorites\/shops\/[^/]+\/toggle$/, 'toggle_favorite_shop'],
+  ['POST', /^\/favorites\/[^/]+\/toggle$/, 'toggle_favorite'],
+  ['POST', /^\/seckill\/activities\/[^/]+\/products\/[^/]+\/orders$/, 'submit_seckill'],
+  ['POST', /^\/reports$/, 'submit_report'],
+  ['POST', /^\/feedback$/, 'submit_feedback'],
+];
+
+const OPERATION_CARD_ACTIONS = {
+  create_order: ['cart_checkout', 'buy_now'],
+  pay_order: ['order_pay'],
+  receive_order: ['order_receive'],
+  create_review: ['order_review'],
+  apply_after_sale: ['after_sale_apply'],
+  cancel_after_sale: ['after_sale_cancel'],
+  submit_after_sale_return: ['after_sale_return'],
+  create_address: ['address_create'],
+  update_address: ['address_edit'],
+  delete_address: ['address_delete'],
+  set_default_address: ['address_set_default'],
+  claim_coupon: ['coupon_claim'],
+  toggle_favorite: ['favorite_add', 'favorite_remove'],
+  toggle_favorite_shop: ['favorite_shop_remove'],
+  add_cart_item: ['cart_add', 'cart_manage'],
+  update_cart_item: ['cart_update_quantity', 'cart_set_selected', 'cart_manage'],
+  select_all_cart: ['cart_select_all', 'cart_manage'],
+  remove_cart_item: ['cart_remove', 'cart_manage'],
+  remove_selected_cart: ['cart_delete_selected', 'cart_manage'],
+  reorder: ['order_reorder'],
+  review_useful: ['review_useful'],
+  submit_seckill: ['seckill_join'],
+  submit_report: ['help_report'],
+  submit_feedback: ['help_feedback'],
+};
+
+const detectWriteOperation = (method, path) => {
+  const m = String(method || '').toUpperCase();
+  const p = String(path || '').split('?')[0];
+  for (const [ruleMethod, rulePath, operation] of OPERATION_PATH_RULES) {
+    if (ruleMethod === m && rulePath.test(p)) return operation;
+  }
+  return '';
+};
+
+const handleWriteSuccess = (event) => {
+  try {
+    const cards = Array.isArray(Store.operationCards) ? Store.operationCards : [];
+    if (!cards.length) return;
+    const detail = event.detail || {};
+    const operation = detectWriteOperation(detail.method, detail.path);
+    if (!operation) return;
+    const allowed = OPERATION_CARD_ACTIONS[operation] || [];
+    const now = Date.now();
+    for (let i = cards.length - 1; i >= 0; i--) {
+      const card = cards[i];
+      if (!card) { cards.splice(i, 1); continue; }
+      if (now - (card.openedAt || 0) > 2 * 60 * 60 * 1000) { cards.splice(i, 1); continue; }
+      if (!allowed.includes(card.action)) continue;
+      cards.splice(i, 1);
+      if (card.messageId && card.conversationId && !String(card.conversationId).startsWith('demo')) {
+        API.retireSupportCard(card.conversationId, card.messageId)
+          .catch(e => console.warn('移除操作卡片失败', e));
+      }
+      try {
+        window.dispatchEvent(new CustomEvent('sg:operation-card-removed', { detail: card }));
+      } catch (e) { /* 本地视图移除失败仍已请求服务端移除 */ }
+      return;
+    }
+  } catch (e) {
+    console.warn('操作卡片收尾失败', e);
+  }
+};
+window.addEventListener('sg:api-write-success', handleWriteSuccess);
 
 /* 清理旧版本遗留在浏览器中的令牌和私有业务数据。 */
 const clearLegacyStorage = () => {
@@ -329,6 +427,7 @@ const Auth = {
     Store.co = null;
     Store.rv = null;
     Store.uiPreset = null;
+    Store.operationCards = [];
     Cart.apply(null);
     Store.favs = [];
     Store.orders = [];

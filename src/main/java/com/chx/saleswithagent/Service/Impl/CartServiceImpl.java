@@ -3,6 +3,8 @@ package com.chx.saleswithagent.Service.Impl;
 import com.chx.saleswithagent.DTO.AllSelectedDTO;
 import com.chx.saleswithagent.DTO.CartItemDTO;
 import com.chx.saleswithagent.DTO.CartItemUpdateDTO;
+import com.chx.saleswithagent.Entity.CartItemEntity;
+import com.chx.saleswithagent.Outbox.ProfileEventPublisher;
 import com.chx.saleswithagent.Repository.CartRepository;
 import com.chx.saleswithagent.Repository.OrdersRepository;
 import com.chx.saleswithagent.Service.CartService;
@@ -10,6 +12,7 @@ import com.chx.saleswithagent.VO.CartItemVO;
 import com.chx.saleswithagent.VO.CartVO;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -18,6 +21,9 @@ import java.util.List;
 public class CartServiceImpl implements CartService {
 
     private final CartRepository cartRepository;
+
+    @Resource
+    private ProfileEventPublisher profileEventPublisher;
 
     public CartServiceImpl(CartRepository cartRepository) {
         this.cartRepository = cartRepository;
@@ -30,8 +36,13 @@ public class CartServiceImpl implements CartService {
     }
 
     @Override
+    @Transactional
     public Boolean addItem(Long userId,CartItemDTO cartItemDTO) {
        int res =  cartRepository.addOrMerge(userId, cartItemDTO.getProductId(), cartItemDTO.getSpec(), cartItemDTO.getQuantity(), cartItemDTO.getSelected());
+        if (res > 0) {
+            int qty = cartItemDTO.getQuantity() == null ? 1 : Math.max(1, cartItemDTO.getQuantity());
+            profileEventPublisher.cartItemChanged(userId, cartItemDTO.getProductId(), qty, true);
+        }
         return  res > 0 ;
     }
 
@@ -42,8 +53,14 @@ public class CartServiceImpl implements CartService {
     }
 
     @Override
+    @Transactional
     public Boolean deleteItem(Long userId,Long itemId) {
+        CartItemEntity item = cartRepository.findItemByIdAndUserId(itemId, userId);
         int res = cartRepository.deleteItem(userId, itemId);
+        if (res > 0 && item != null) {
+            profileEventPublisher.cartItemChanged(userId, item.getProductId(),
+                    item.getQuantity() == null ? 1 : item.getQuantity(), false);
+        }
         return res > 0;
     }
 

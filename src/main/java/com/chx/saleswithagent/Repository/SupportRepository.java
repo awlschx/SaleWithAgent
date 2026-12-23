@@ -17,6 +17,7 @@ import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.sql.Types;
 import java.util.Collections;
@@ -87,6 +88,65 @@ public class SupportRepository {
         );
         return PageResult.<SupportVO>of(svos,total,page,size);
 
+    }
+
+    /**
+     * 操作卡片完成后的收尾：只去掉助手消息 extra 里的卡片元数据（ui_action/approval），
+     * 助手回复正文、用户消息、会话预览全部保留；跨用户/跨会话拒绝。
+     */
+    public boolean retireOperationCard(int conversationId, long messageId) {
+        long userId = UserContext.requireUserId();
+        return stripCardFromMessage(conversationId, userId, messageId);
+    }
+
+    /**
+     * 审批卡片确认/取消完成后，按 extra.approval.id 找到原审批提示消息并只移除卡片元数据，
+     * 保留该条 Agent 回复正文；PythonAgentStream 在 done 携带 approval_resolution 时调用。
+     */
+    public boolean removeApprovalCardMessage(int conversationId, long userId, String approvalId) {
+        if (approvalId == null || approvalId.isBlank()) {
+            return false;
+        }
+        List<Long> ids = jdbc.query(
+                "SELECT m.id FROM agent_messages m JOIN agent_conversations c ON c.id = m.conversation_id " +
+                        "WHERE m.conversation_id = ? AND c.user_id = ? " +
+                        "AND JSON_UNQUOTE(JSON_EXTRACT(m.extra, '$.approval.id')) = ? " +
+                        "ORDER BY m.id DESC LIMIT 1",
+                (rs, i) -> rs.getLong("id"), conversationId, userId, approvalId);
+        return !ids.isEmpty() && stripCardFromMessage(conversationId, userId, ids.get(0));
+    }
+
+    /**
+     * 仅移除消息 extra 中的卡片字段，绝不删除消息行/正文；extra 移除后为空则置 NULL。
+     */
+    private boolean stripCardFromMessage(int conversationId, long userId, long messageId) {
+        List<String> extras = jdbc.query(
+                "SELECT CAST(m.extra AS CHAR) FROM agent_messages m JOIN agent_conversations c ON c.id = m.conversation_id " +
+                        "WHERE m.id = ? AND m.conversation_id = ? AND c.user_id = ? AND m.role = 'assistant' " +
+                        "AND JSON_CONTAINS_PATH(m.extra, 'one', '$.ui_action', '$.approval') = 1",
+                (rs, i) -> rs.getString(1), messageId, conversationId, userId);
+        if (extras.isEmpty()) {
+            return false;
+        }
+        try {
+            JsonNode root = JSON.readTree(extras.get(0));
+            if (!(root instanceof ObjectNode extraNode)) {
+                return false;
+            }
+            extraNode.remove("ui_action");
+            extraNode.remove("approval");
+            if (extraNode.isEmpty()) {
+                jdbc.update("UPDATE agent_messages SET extra = NULL WHERE id = ?", messageId);
+            } else {
+                jdbc.update("UPDATE agent_messages SET extra = CAST(? AS JSON) WHERE id = ?",
+                        JSON.writeValueAsString(extraNode), messageId);
+            }
+            return true;
+        } catch (Exception e) {
+            log.warn("stripCardFromMessage 失败 conversationId={} messageId={}: {}",
+                    conversationId, messageId, e.toString());
+            return false;
+        }
     }
 
     public SliceResult<MessageVO> getMessages(int conversationId, int limit, Long cursor) {

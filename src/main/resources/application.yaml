@@ -84,6 +84,9 @@ app:
     order-topic: ${KAFKA_ORDER_TOPIC:order-events}
     dlt-topic: ${KAFKA_DLT_TOPIC:order-events.DLT}
     consumer-group: ${KAFKA_CONSUMER_GROUP:order-consumers}
+    profile-topic: ${KAFKA_PROFILE_TOPIC:user-behavior-events}
+    profile-dlt-topic: ${KAFKA_PROFILE_DLT_TOPIC:user-behavior-events.DLT}
+    profile-consumer-group: ${KAFKA_PROFILE_CONSUMER_GROUP:profile-consumers}
     partitions: 3
     replicas: 1
 

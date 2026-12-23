@@ -227,4 +227,28 @@ public class ReviewsRepository {
         vo.setUseful(useful);
         return vo;
     }
+
+    /**
+     * 幂等设置“有用”状态（Agent 直写使用，true=点赞；不会把已点赞的评价反向取消）。
+     */
+    public ReviewUsefulVO setUseful(long reviewId, long userId, boolean useful) {
+        Integer exist = jdbc.queryForObject(
+                "select count(*) from reviews where id = ? and status = 1", Integer.class, reviewId);
+        if (exist == null || exist == 0) {
+            throw new BizException(ErrorCode.REVIEW_NOT_FOUND);
+        }
+        if (useful) {
+            jdbc.update("insert ignore into review_useful (review_id, user_id) values (?,?)", reviewId, userId);
+        } else {
+            jdbc.update("delete from review_useful where review_id = ? and user_id = ?", reviewId, userId);
+        }
+        Integer count = jdbc.queryForObject(
+                "select count(*) from review_useful where review_id = ?", Integer.class, reviewId);
+        int usefulCount = Objects.requireNonNullElse(count, 0);
+        jdbc.update("update reviews set useful_count = ? where id = ?", usefulCount, reviewId);
+        ReviewUsefulVO vo = new ReviewUsefulVO();
+        vo.setUsefulCount(usefulCount);
+        vo.setUseful(useful);
+        return vo;
+    }
 }

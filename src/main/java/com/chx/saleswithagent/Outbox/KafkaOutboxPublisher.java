@@ -26,6 +26,9 @@ public class KafkaOutboxPublisher implements OutboxPublisher {
     @Value("${app.kafka.order-topic:order-events}")
     private String topic;
 
+    @Value("${app.kafka.profile-topic:user-behavior-events}")
+    private String profileTopic;
+
     @Value("${app.outbox.publish-timeout-seconds:10}")
     private long publishTimeoutSeconds;
 
@@ -35,8 +38,10 @@ public class KafkaOutboxPublisher implements OutboxPublisher {
 
     @Override
     public void publish(OutboxEvent event) throws Exception {
+        String targetTopic = OutboxEventTypes.AGGREGATE_USER.equals(event.getAggregateType())
+                ? profileTopic : topic;
         ProducerRecord<String, String> record =
-                new ProducerRecord<>(topic, event.getAggregateId(), event.getPayload());
+                new ProducerRecord<>(targetTopic, event.getAggregateId(), event.getPayload());
 
         record.headers().add(KafkaEventHeaders.EVENT_ID,
                 event.getEventId().getBytes(StandardCharsets.UTF_8));
@@ -52,8 +57,8 @@ public class KafkaOutboxPublisher implements OutboxPublisher {
         SendResult<String, String> result =
                 kafkaTemplate.send(record).get(publishTimeoutSeconds, TimeUnit.SECONDS);
 
-        log.info("kafka published eventId={} type={} orderNo={} partition={} offset={}",
-                event.getEventId(), event.getEventType(), event.getAggregateId(),
+        log.info("kafka published eventId={} type={} aggregateId={} topic={} partition={} offset={}",
+                event.getEventId(), event.getEventType(), event.getAggregateId(), targetTopic,
                 result.getRecordMetadata().partition(), result.getRecordMetadata().offset());
     }
 }

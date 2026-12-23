@@ -69,4 +69,32 @@ public class FavouriteRepository {
 
         return true;
     }
+
+    /** 当前是否已收藏，用于画像行为事件只记录真实变化。 */
+    public boolean isFavorite(Long userId, Long productId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM favorites WHERE user_id = ? AND product_id = ?",
+                Integer.class, userId, productId);
+        return count != null && count > 0;
+    }
+
+    /**
+     * 幂等设置收藏状态（Agent 直写使用，避免 toggle 在超时重试时反向取消）。
+     */
+    public Boolean setFavorite(Long userId, Long productId, boolean favorite) {
+        Integer exists = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM products WHERE id = ?", Integer.class, productId);
+        if (exists == null || exists == 0) {
+            throw new com.chx.saleswithagent.Common.BizException(
+                    com.chx.saleswithagent.Constant.ErrorCode.COMMON_ERROR, "商品不存在");
+        }
+        if (favorite) {
+            jdbc.update("INSERT IGNORE INTO favorites (user_id, product_id) VALUES (?, ?)",
+                    userId, productId);
+            return true;
+        }
+        jdbc.update("DELETE FROM favorites WHERE user_id = ? AND product_id = ?",
+                userId, productId);
+        return false;
+    }
 }

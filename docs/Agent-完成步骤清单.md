@@ -1,7 +1,7 @@
 # Agent 完成步骤清单
 
-> 更新时间：2026-12-22
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）+ Java 售后规则元数据化/Java precheck 权威决策/Python 政策逐条对齐/RAG 重建回执与发布 manifest（见第二十七节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
+> 更新时间：2026-12-23
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）+ Java 售后规则元数据化/Java precheck 权威决策/Python 政策逐条对齐/RAG 重建回执与发布 manifest（见第二十七节）+ 举报中心/意见反馈数据落库（reports/feedbacks + POST /api/reports、POST /api/feedback，见第三十一节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
@@ -1343,7 +1343,7 @@ sk:{a<id>}:p:<pid>:adj:<requestId> STRING 管理库存调整幂等 delta
 
 - 新增 `POST /internal/aftersales/precheck`（`InternalAfterSaleController`，鉴权沿用 `X-Internal-Token + X-User-Id` / `PythonAgentInterceptor` / `UserContext`），请求 `AfterSalePrecheckDTO`：
   - `orderNo`（必填，归属校验失败抛 40006）；
-  - `afterSaleType`（`REFUND_ONLY` / `RETURN_REFUND`；`EXCHANGE` 由 Python 政策层直接拒绝，不进入 Java 预检）；
+  - `afterSaleType`（`REFUND_ONLY` / `RETURN_REFUND` / `EXCHANGE`；`EXCHANGE` 由规则元数据 AS-002 判定不支持，见第二十七节）；
   - `items`（可选）：`AfterSalePrecheckItemDTO{orderItemId?, productId?, spec?, quantity}`；优先 `orderItemId`，缺失时用 `productId(+spec)` 在订单行内解析，多候选/不存在/数量非法返回 40016。
 - 返回 `AfterSalePrecheckVO`：
   - 订单事实：`orderNo/status/orderType/receiveTime/paidAt/afterSaleActive/afterSaleType/policyVersion`；
@@ -1897,3 +1897,235 @@ POST /api/admin/alerts/{id}/silence   body: { "minutes": 60, "reason": "必填�
 - 真实发布（`--build-index`）需停止占用 `data/milvus.db` 的服务并配置 embedding API；本轮未执行真实发布，仅用本地测试验证回执/拦截/manifest 生成逻辑；
 - 未执行真实 Java→Python→RAG 的端到端联调（需要同时运行 Java、Python、Milvus/embedding 环境）；
 - Python 仓 `.github/workflows/policy-governance.yml` 仍为跨仓 checkout 模式，需要在 Python 仓配置 `JAVA_REPO_REPOSITORY` 后才会运行完整门禁。
+
+## 二十八、UI 卡片注册表（Python 唯一事实来源）+ 全量前端写入口登记（2026-12-22）
+
+### 1. 目标与边界
+
+- 用户要求把“能调哪些卡片”注册在一处，由 Agent 按用户问题决定是否调用，并把领取优惠券等全部 UI 写入口一起登记，避免每加一个动作都逐一改 Agent 流程。
+- 注册表放 Python（`app/graph1/ui_action_registry.py`），Java **本轮无后端/数据库改动**；上一节已实现的 `agent_messages.extra` JSON 持久化是通用的，`ui_action` 新增的 `card` 元数据会随 `JsonNode` 自动透传/持久化/回传历史，无需改表/改字段。
+- 仍然遵守：Agent 不调用任何写接口，卡片 handler 只打开现有页面/弹窗并预置展示参数；最终确认按钮由用户在业务界面点击；读取失败/无证据时由确定性门禁拦下。
+
+### 2. 注册表登记结果（24 张卡片，23 启用 + 1 关闭）
+
+- 订单：`cart_checkout`（仅结算当前购物车）、`buy_now`（**关闭**：用户明确约定 Agent 下单仅允许打开当前购物车结算，不开放立即购买；登记保留用于盘点/后续按产品决定开启）、`order_cancel/order_pay/order_receive/order_review/order_reorder`；
+- 售后：`after_sale_apply/after_sale_cancel/after_sale_return`；
+- 地址：`address_create/address_edit/address_delete/address_set_default`；
+- 优惠券/收藏：`coupon_claim`、`favorite_add/favorite_remove/favorite_shop_remove`；
+- 购物车/评价/秒杀/帮助：`cart_add`、`cart_manage`（覆盖数量/勾选/全选/删除单项/删除选中）、`review_useful`、`seckill_join`、`help_report/help_feedback`。
+- 注册表每项声明卡片文案、参数白名单/校验、只读 evidence、先调用工具、gate、frontend handler、启停、`covers`（覆盖的写入口）与 `forbidden_claims`（回答硬校验词）；planner 目录由注册表动态生成，不再手写 action 清单。
+- 全部前端写入口覆盖（test 强制校验）：createOrder/cancelOrder/payOrder/receiveOrder/createReview/reorder/applyAfterSale/cancelAfterSale/submitAfterSaleReturn/createAddress/updateAddress/deleteAddress/setDefaultAddress/claimCoupon/toggleFavorite/toggleFavoriteShop/addCartItem/updateCartItem/selectAllCart/removeCartItem/removeSelectedCart/markReviewUseful/submitSeckill/submitReport/submitFeedback/Detail.buy。
+- 范围外（未登记为顾客业务卡片）：登录/注册/退出等账号会话写操作、客服对话消息/已读（对话自身）、后台管理接口（非顾客端 UI）。`buy_now` 在上表明确关闭而非暴露给 Agent。
+
+### 3. 前端静态改动（`src/main/resources/static`，未改 Java 写接口）
+
+- `js/components/SupportView.js`：删除前端第二份 `SUPPORT_UI_ACTION_META`，卡片标题/说明/按钮统一读取后端 `action.card`；新增 `SUPPORT_UI_ACTION_HANDLERS` 注册全部 24 个 action 的界面适配器（handler 仅打开页面/弹窗/预置，不调用写 API）。
+- 新增卡片落点与预置（`Store.uiPreset` 一次性消费后清空）：
+  - `coupon_claim` → `CouponPanel` 切领券中心并高亮目标券；
+  - `cart_add` → `Detail` 预选规格/数量并定位购买区；`cart_manage` → `CartDrawer` 定位目标商品；
+  - `favorite_add` → `Detail` 定位收藏按钮；`favorite_remove` → `FavoritesView` 商品列表定位；`favorite_shop_remove` → 收藏的店铺；
+  - `review_useful` → `Detail` 切评价区并定位目标评价；
+  - `address_create/address_delete/address_set_default` → `AddressPanel` 新增表单/高亮目标地址；
+  - `order_reorder` → `OrderDetail` 新增“再次购买”按钮（复用原 `Orders.reorder`）；
+  - `seckill_join` → `#/seckill`（用户选商品/地址并点击立即抢购）；
+  - `help_report/help_feedback` → 原 HelpCenter 举报/反馈弹窗。
+- 涉及静态文件：`SupportView.js`、`api.js`、`store.js`、`OrderDetail.js`、`Detail.js`、`FavoritesView.js`、`CartDrawer.js`、`AddressPanel.js`、`CouponPanel.js`、`AfterSaleForm.js`、`AfterSalePanel.js`、`css/pages.css`（上一轮已加操作卡片/售后高亮样式）。
+- `buy_now` handler 仍保留（打开商品详情由用户点击立即购买），但默认不进入 planner 目录；如需开放须先按用户约定变更注册表启停并确认。
+
+### 4. 验证与部署注意
+
+- Python：新增 `scripts/test_ui_action_registry.py`；全部 **18 个** `scripts/test_*.py`（含真实 Postgres checkpointer 测试，本轮已重新启动本地 checkpoint Postgres `127.0.0.1:55432`）通过；`test_ui_actions.py` 更新至 parser_v5/planner_v7/responder_v9。
+- 前端改动 JS 9 个文件 `node --check` 通过；前端 handler 契约由 `test_ui_action_registry.py` 读取本仓 `SupportView.js` 校验（24 个 action 全部有 handler，前端不再维护第二份 action 文案）。
+- Python 服务真实 LLM SSE 冒烟：
+  - “我抢购的时候遇到问题，帮我打开限时秒杀页面看看” → `seckill_join`；
+  - “我要提交一个意见反馈” → `help_feedback`；
+  - “我想取消收藏之前收藏的一个店铺” → `favorite_shop_remove`（parser 原先会追问“哪家店铺”，已在 parser 节点对列表/管理页类写操作做确定性放行，并在 parser_v5 prompt 增补规则）。
+- Java：本轮无后端代码/测试改动；Java 侧此前全量测试（58/58，见上一节）与 `extra.ui_action` 持久化保持兼容。**运行 Java 应用时需重启以加载本仓最新静态 JS**（当前服务未由本轮启动；Python 8000 用于冒烟后保持运行，本地 checkpoint Postgres 55432 已启动）。
+- 未做的范围：未在真实浏览器中逐一点击 24 张卡片；新增 action 的 handler/门禁逻辑由 Python 单测、前端契约测试、JS 语法检查覆盖。后续新增业务写入口时，按注册表条目补 `covers`、gate 与前端 handler 即可，无需再改 Agent graph/SSE/Java 持久化。
+
+---
+
+## 二十九、分级 Agent 写桥接 + 聊天内审批卡片持久化（2026-12-22）
+
+> 用户授权修改 Java 后端，采用「Tier A 低风险直写 + Tier B 聊天内二次确认后写 + Tier C/表单型仍走业务界面」混合方案，并按用户选择实现聊天内带“确认执行/取消”按钮的确认卡片（不是纯文本确认）。Python 侧 §3.15 为同轮实现，见 Python 仓文档。
+
+### 1. 写桥接接口与安全边界
+
+- 新增 `Agent/AgentController/InternalAgentWriteController.java`：`POST /internal/agent/writes/{action}`，受 `PythonAgentInterceptor` 的 `X-Internal-Token + X-User-Id` 内部鉴权保护，必须带 `Idempotency-Key` 头；用户身份来自 `UserContext.requireUserId()`，不接受请求体中的 userId。
+- 新增 `Agent/AgentService/InternalWriteService.java`：只接受注册白名单 16 个 action：
+  - Tier A 直写：`favorite_add/favorite_remove`、`coupon_claim`、`cart_add`、`cart_update_quantity`、`cart_set_selected`、`cart_select_all`、`review_useful`；
+  - Tier B 确认后写：`order_cancel`、`order_reorder`、`after_sale_cancel`、`after_sale_return`、`address_delete`、`address_set_default`、`cart_remove`、`cart_delete_selected`。
+- 高风险 Tier C（`cart_checkout`/下单、`order_pay`、`order_receive`、`seckill_join`、`buy_now`）不提供写接口；表单型（`after_sale_apply`、`order_review`、`address_create/edit`、`help_report/feedback`）继续走业务界面。
+- 复用既有 Service/Repository 的业务校验：售后状态机（取消/提交退货物流）、订单取消/再次购买状态（仅已完成/已取消可再次购买）、优惠券领取（已领取时幂等返回已有券）、地址归属、购物车归属、商品存在/规格/库存（加购和改数量校验库存、数量上限 99）。写入结果只返回必要字段，不返回完整手机号等敏感信息。
+
+### 2. 幂等与审计
+
+- 新增 `docs/sql/agent_write_request.sql` 与表 `agent_write_requests`（本地 MySQL 已执行建表）；新增 `Repository/AgentWriteRepository.java`。
+- `InternalWriteService.execute` 为 `@Transactional`：业务动作与幂等记录同一事务；先用 `INSERT ... IN_PROGRESS` 抢占（`user_id + idempotency_key` 唯一键），冲突后 `SELECT ... FOR UPDATE`：
+  - 同键同 action + 同参数 SHA-256：已有 `SUCCEEDED` 记录则直接返回缓存的结果 JSON，不重复执行业务；
+  - 同键异 action/参数：返回业务错误“幂等键已被其他操作使用”；
+  - 业务动作抛异常：整个事务回滚，幂等记录也不落库，允许用户稍后重试；
+  - 请求参数归一化（Map key 排序）后计算 SHA-256，防止同键不同参被误重放。
+- 写接口调用打点沿用 Python 侧内部请求指标/traceId，Java MDC 可关联同一 traceId。
+
+### 3. 既有 Service/Repository 最小改动
+
+- `FavoriteService/Impl` + `FavouriteRepository.setFavorite`：按 desired state 幂等设置收藏/取消收藏，校验商品存在；不再依赖 toggle 反向状态（避免超时重试把新增收藏变成取消）。
+- `ReviewsService/Impl` + `ReviewsRepository.setUseful`：幂等设置“有用”状态（不会重复 toggle 取消）。
+- `AddressRepository.deleteAddressByIdAndUserId`：删除地址带用户归属条件；`InternalWriteService` 先按 `getAddressByIdAndUserId` 校验归属再删除/设默认。
+- `CartRepository.findItemByIdAndUserId`：购物车行按用户归属读取；`InternalWriteService` 更新数量/勾选/删除前校验归属与当前值。
+- 修复 `CartRepository.reorderOrders` 单商品订单 `log.info(String.valueOf(e.get(1)))` 越界 bug，并改为空列表直接返回（订单再次购买写桥接会走到该方法）。
+
+### 4. 审批卡片持久化
+
+- `agent_messages.extra` JSON 扩展新增 `approval`（仅 `status=pending` 的 `action_write` 审批卡片随助手消息落库），`PythonAgentStream.extraOf` 同时保留 `ui_action`/`approval`；
+- `PythonAgentStream` 在 done 帧发现 `approval_resolution` 时调用新增 `SupportRepository.resolveApprovalExtra(conversationId, approvalId, status)`：按会话 + `extra.approval.id` 查原消息，原地更新 `status=approved/rejected` 并写 `resolvedAt`，历史刷新后确认卡片显示终态、不再可点击；
+- `MessageVO.extra`/前端 `api.js::mapSupportMessage` 透出 `extra.approval`；前端 `SupportView.js` 渲染确认卡片，点击“确认执行/取消”发送对应消息恢复 Python graph，收到 `approval`/`approval_resolved`/`done` 更新卡片；写成功按 action 刷新 Store。
+- 审批卡片和消息 extra 的字段兼容旧数据：无 extra/旧三参 `insertReply` 继续正常。
+
+### 5. 验证
+
+- 新增 `InternalWriteServiceIntegrationTest`（6 例，真实 MySQL `@Transactional` 回滚）：favorite 幂等缓存重放/幂等键冲突不改变业务状态、desired-state 收藏、购物车加购/改数量/勾选/全选/删除选中、跨用户购物车/地址归属拒绝、地址默认/删除与重放、未知动作/缺幂等键。
+- `PythonAgentStreamTest` 新增 2 例：pending approval 落库 extra；`approval_resolution` 调 `resolveApprovalExtra` 且终态不把 resolution 当新 approval 落库（共 7 组）。
+- `SupportRepositoryExtraIntegrationTest` 新增 1 例：真实 MySQL 中 `extra.approval` 原地更新为 approved 并读回（共 3 组）。
+- Java 全量测试 **67/67** 通过（16 个测试类）；`mvnw compile` 通过；前端 `SupportView.js`/`api.js`/`store.js` `node --check` 通过。
+- 真实联调：Java 8080 已用本轮最新代码启动；Python `execute_write_action` 调真实 `/internal/agent/writes/favorite_add|favorite_remove` 均 HTTP 200 且返回 ok=true，测试数据已清理。
+- 部署注意：其他环境需执行 `docs/sql/agent_write_request.sql`；本轮未在真实浏览器逐一点击审批卡片，真实 LLM 全链路审批恢复未跑；后续补 E2E 浏览器/真实 LLM 验收。
+- 未闭环：Java 无店铺收藏领域表/接口，前端既存 `getFavoriteShops/toggleFavoriteShop` 无后端支撑；用户此前同意的“收藏店铺只读接口”无法在不新增店铺领域的情况下实现，故 `favorite_shop_remove` 暂不开放 Agent 写（仍由前端 UI 交接）；需另立需求补齐店铺表/收藏关系/查询接口。
+
+
+---
+
+## 三十、操作卡片完成后只移除卡片、保留 Agent 回复消息（方案 C，覆盖全部卡片）（2026-12-22）
+
+> 用户在操作完成后选择方案 C：卡片直接从对话中移除（范围覆盖全部 UI 交接卡片 + 聊天内审批卡片），并明确要求**只移除卡片，不得移除 Agent 回复消息**。本轮仅跑 Maven 测试、未启动/停止 Java 服务；当前 8080 为 IntelliJ 运行配置启动的进程（非本轮启动）。
+
+### 1. 后端实现
+
+- `Repository/SupportRepository.java`：
+  - 新增 `retireOperationCard(int conversationId, long messageId)`：使用 `UserContext.requireUserId()` 校验会话归属，只允许处理当前用户会话中 `role=assistant` 且 `extra` 含 `ui_action` 或 `approval` 的消息；**只从 `extra` 中移除 `ui_action/approval` 卡片字段，绝不删除消息行**，Agent 回复正文、`agent_conversations.last_message` 与会话预览保持不变；`extra` 移除后为空则置 NULL；跨用户/跨会话拒绝。
+  - 新增 `removeApprovalCardMessage(int conversationId, long userId, String approvalId)`：审批确认/取消后按 `extra.approval.id` 找到原审批提示消息，仅移除该消息的 `approval` 卡片字段，保留 Agent 回复正文；重复移除幂等返回 false。
+  - 移除旧的 `resolveApprovalExtra` 原地更新逻辑；历史遗留的已完成审批消息由前端读取时只清空卡片展示，保留消息正文。
+- `Service/SupportService.java`、`Service/Impl/SupportServiceImpl.java`：新增 `retireOperationCard` 委托。
+- `Controller/SupportController.java`：新增 `DELETE /api/support/conversations/{conversationId}/messages/{messageId}/card`，返回 `Result<Boolean>`。
+- `Agent/PythonAgentStream.java`：`resolveApprovalIfPresent` 改为 `removeApprovalCardIfPresent(conversationId, userId, data)`，在 done 带 `approval_resolution` 时调用 `removeApprovalCardMessage`；前端也会在 `approval_resolved` 事件本地移除并调用接口，两侧幂等。
+
+### 2. 前端实现（`src/main/resources/static/js`）
+
+- `api.js::request`：非 GET 请求成功后广播 `sg:api-write-success`（method + path）；新增 `API.retireSupportCard(conversationId, messageId)`；`getSupportMessages` 对历史 `approval.status` 非 pending 的已完成审批消息只清空 `approval` 卡片展示，保留 Agent 回复正文。
+- `store.js`：
+  - 新增 25 条 `OPERATION_PATH_RULES` 与 `OPERATION_CARD_ACTIONS`，覆盖全部顾客端写入口：create_order、pay/receive/review、reorder、apply/cancel/return after-sale、address create/update/delete/set-default、coupon、favorite product/shop、cart add/update/select-all/remove/remove-selected、review useful、seckill、report、feedback。
+  - `Store.operationCards` 保存已点击、等待对应业务完成的卡片上下文（支持多个、最多 10 个、2 小时过期）；写成功事件按最近匹配消费上下文、调用 `retireSupportCard` 并广播 `sg:operation-card-removed`。
+- `components/SupportView.js`：
+  - UI 交接 handler 成功返回后记录 `{conversationId, messageId, action, actionId, openedAt}`；缺少参数/无选中商品等失败分支返回 false，不记录无效上下文。
+  - 监听 `sg:operation-card-removed` 时把对应消息的 `uiAction/approval` 置空、保留消息正文；审批卡片在 `approval_resolved` / `done.approval_resolution` 时清空本地 `approval` 卡片并调用后端接口。
+  - 模板按钮改为 `openUiAction(message.uiAction, message)`，确保能绑定具体卡片消息。
+
+### 3. 验证
+
+- Java 全量测试 **68/68** 通过（16 个测试类）：
+  - `SupportRepositoryExtraIntegrationTest` 新增/调整：移除审批/UI 卡片字段但保留 Agent 回复正文与会话预览、UI 卡片仅当前用户可移除、重复移除幂等；
+  - `PythonAgentStreamTest`：done 帧 `approval_resolution` 触发移除原审批卡片字段（共 7 组）。
+- 前端 `api.js`、`store.js`、`SupportView.js` 通过 `node --check`。
+- Python 侧 `scripts/test_ui_action_registry.py` 前端契约新增断言：全部 UI 交接 action 均在 `store.js` 移除映射中，写成功广播/retireSupportCard/operationCards/本地移除链路完整；19 个 Python `test_*.py` 全绿（Python 代码本轮未改）。
+- 未执行真实浏览器逐一点击验证；建议刷新前端后按 `订单支付→完成支付`、`地址新增/编辑`、`售后申请`、`审批确认/取消` 顺序验收：操作成功后对应卡片从对话中消失，但 Agent 回复正文、用户消息与会话预览保留；刷新历史仍无卡片、消息仍在。
+
+---
+
+## 三十一、举报中心 / 意见反馈数据落库（2026-12-23）
+
+### 1. 背景与接入位置
+
+- 前端 `HelpCenter.js` 已有「举报中心 / 意见反馈」弹窗，`api.js` 早已调用：
+  - `POST /api/reports`，body `{ type, target?, content }`；
+  - `POST /api/feedback`，body `{ type, content, contact? }`。
+- 但此前后端没有对应的 Controller / Service / Repository，提交必然 404；本地数据库已有 `feedbacks` 表且为空，没有 `reports` 表。
+- 新接口在 `JwtAuthenticationInterceptor` 的 `/api/**` 范围内、不在白名单中，因此必须用户登录；`userId` 通过 `UserContext.requireUserId()` 获取，不接受请求体中的 `userId`，避免伪造归属。
+- 前端无需改动：现有 `API.submitReport / submitFeedback` 与后端路径、请求体一致；成功响应 `Result.ok(VO)` 会被 `request()` 解包，并继续触发 `sg:api-write-success`，供 `store.js` 将 `submit_report / submit_feedback` 对应 Agent 操作卡片收尾。
+
+### 2. 数据库落库
+
+- 新增 `docs/sql/report_feedback.sql`（幂等，可重复执行）：
+  - 新增 `reports` 表：`id / user_id / type / target / content / status / created_at / updated_at`，`status=0` 待处理，索引 `(status, created_at)`、`(user_id, created_at)`；
+  - `feedbacks` 使用 `CREATE TABLE IF NOT EXISTS` 保留已有结构（`id / user_id / type / content / contact / status / created_at / updated_at`），确保全新环境也可初始化；本地已有表不重复创建；
+  - 本地 MySQL 已执行 `docs/sql/report_feedback.sql`，当前 `reports=0`、`feedbacks=0`（测试事务回滚不留数据）。
+- 本轮只做提交落库，`status` 默认 `0`（待处理）；管理端查询/处理流转不在本轮范围内。
+
+### 3. Java 实现
+
+- DTO：`DTO/ReportDTO`（`type / target / content`）、`DTO/FeedbackDTO`（`type / content / contact`）。
+- VO：`VO/ReportVO`、`VO/FeedbackVO`（`id / type / ... / status / createdAt`）。
+- Repository：
+  - `Repository/ReportRepository`：`JdbcTemplate + GeneratedKeyHolder` 插入 `reports`（显式 `status=0`），按主键回读 VO；
+  - `Repository/FeedbackRepository`：同样方式插入 `feedbacks` 并按主键回读。
+- Service：
+  - `Service/ReportService` + `Impl/ReportServiceImpl`、`Service/FeedbackService` + `Impl/FeedbackServiceImpl`；
+  - 提交方法 `@Transactional`；`userId <= 0` 抛出“未登录”；
+  - 服务端最终校验（不依赖前端）：必填校验、trim、类型白名单（举报：商品问题/虚假宣传/违规内容/其他；反馈：功能建议/使用问题/界面体验/其他）、长度限制（type 20、content 500、target 128、contact 100）；
+  - 选填字段 `target/contact` 空白归一化为 `NULL`；
+  - 日志只记录 `userId / id / type`，不记录举报内容、涉及目标、联系方式，避免敏感信息扩散。
+- Controller：
+  - `Controller/ReportController`：`POST /api/reports`；
+  - `Controller/FeedbackController`：`POST /api/feedback`；
+  - 均从 `UserContext.requireUserId()` 取当前用户，`Result.ok(VO)` 返回落库后记录。
+
+### 4. 测试
+
+- 新增 `HelpCenterPersistenceIntegrationTest`（4 例，真实 MySQL + `@Transactional` 回滚）：
+  - `reports` 插入后回读字段、`user_id` 归属、`status=0`、trim、选填 `target` 空白落 `NULL`；
+  - 举报非法输入：空内容、类型不在白名单、内容/目标超长；
+  - `feedbacks` 插入后回读字段、`contact` trim、选填空白落 `NULL`、非法类型拒绝；
+  - 反馈非法输入：空内容、内容/联系方式超长、`userId=0` 未登录拒绝。
+- Java 全量测试 **72/72 通过**（17 个测试类，0 failure / 0 error；含既有 Agent 写桥接、操作卡片移除、售后元数据等测试）。
+
+### 5. 部署 / 验收注意
+
+- 其他环境需先执行 `docs/sql/report_feedback.sql`；未建 `reports` 表时提交会失败。
+- 未登录用户提交会被 JWT 拦截器返回 401，需要登录后提交（与既有 `feedbacks.user_id NOT NULL` 结构一致）。
+- 本轮未在真实浏览器点击弹窗、未通过运行中的 8080 做 HTTP 验收；测试覆盖 Service → Repository → MySQL 落库链路（Controller 路由通过应用上下文加载校验）；8080 当前进程需重启后才能加载新接口。
+
+---
+
+## 三十一、用户画像持久化（Java/MySQL 主数据 + 行为推断 Outbox/Kafka，方案 B）（2026-12-23）
+
+> 用户拍板：画像主数据放 Java/MySQL，Python 只走内部接口；显式偏好 + 当前会话约束 + 行为推断同时做；直接引入 Outbox + Kafka；治理采用方案 B——按现有服务协议默认可生成长期画像，暂不强制单独同意，但提供查看/清除接口。本范围内覆盖此前“不改 Java 后端”的约定。
+
+### 1. 数据库（`docs/sql/user_profile.sql`，本机已执行）
+
+- `user_profile`：用户画像版本与时间，version 每次有效变更 +1；
+- `user_profile_entry`：`entry_type=explicit|inferred`、attribute/value/confidence/evidence_count/source/expires_at；显式偏好与推断标签分开；
+- `user_profile_evidence`：显式偏好证据，唯一键 `(user_id, source_type, source_id, attribute, value)` 保证同来源重试幂等；
+- `user_behavior_daily`：按 `user_id + stat_date + metric + dimension` 增量统计行为（订单/收藏/加购/评价），供 90 天窗口推断标签使用。
+
+### 2. Java 服务与接口
+
+- 新增 `UserProfileRepository`、`Service/UserProfileService` + `Impl/UserProfileServiceImpl`、`VO/UserProfileVO` + `UserProfileEntryVO`、`DTO/UserProfilePreferenceRequest`。
+- 新增 `Agent/AgentController/InternalProfileController`（内部鉴权）：`GET /internal/profile` 读取快照、`POST /internal/profile/preferences` 写入显式偏好候选、`POST /internal/profile/clear` 清除。
+- 新增 `Controller/ProfileController`（JWT 用户鉴权）：`GET /api/profile` 查看画像、`DELETE /api/profile` 清除画像（清除只删画像主数据、证据、行为日统计，不删订单/评价等源数据）。
+- 显式偏好合并规则：属性白名单 `category/brand/flavor/size/scene/recipient/budget_max/budget_min/avoid/style/other`；单值属性 `budget_max/budget_min/size/scene/recipient` 新值覆盖旧值；非法属性/空证据/置信度越界整体拒绝；同来源证据已存在时幂等跳过。
+- 方案 B 实现：不校验单独同意标记，默认允许写入；用户可查看/清除；属性与证据做白名单/长度/来源校验，敏感字段禁止直接入库（避免自由画像）。
+
+### 3. 行为推断与 Outbox/Kafka
+
+- 新增 `Outbox/ProfileEventPublisher`：在 `FavoriteServiceImpl`、`CartServiceImpl`、`ReviewsServiceImpl` 的 `@Transactional` 业务事务内追加事件（`@Transactional(propagation=MANDATORY)`，事件写失败业务回滚）。新增事件类型：
+  - `user.favorite.added/removed`
+  - `user.cart.item_added/removed`
+  - `user.review.created`
+  - 订单 `order.created/order.paid` 复用既有 Outbox 事件。
+- 新增 `Outbox/ProfileBehaviorConsumer`（`profile-behavior-v1`）：`consume_log` 幂等 + 事务内累计 `user_behavior_daily`，按近 90 天加权（order×3、favorite×2、cart_add×1、review×2；score>=3）计算 `category_interest` 推断标签（Top5、置信度 0.50+0.05×score 上限 0.95、90 天过期），更新 `user_profile.version`。
+- Kafka 路由：
+  - `KafkaOutboxPublisher` 按 `aggregate_type=USER` 路由到独立 topic `user-behavior-events`，订单仍走 `order-events`；
+  - `KafkaOutboxConfig` 新增画像 topic/DLT topic 与独立监听容器工厂（独立 DLT `user-behavior-events.DLT`）；
+  - 新增 `Outbox/KafkaProfileEventListener`（独立消费组 `profile-consumers`，仅在 `app.outbox.mode=kafka` 生效）；
+  - `application.yaml` 新增 `app.kafka.profile-topic/profile-dlt-topic/profile-consumer-group`（支持环境变量覆盖）。
+- 模式说明：`app.outbox.mode` 默认仍为 `in-process`；要实际走 Kafka 需设置 `OUTBOX_MODE=kafka` 并确保 broker/topic 可用；`in-process` 模式下 `OutboxMessageDispatcher` 直接调用同一画像消费者（本地测试路径）。
+
+### 4. 验证
+
+- Java 全量测试 **76/76** 通过（19 个测试类）：
+  - 新增 `UserProfileIntegrationTest`（3 例）：显式偏好幂等/校验/单值覆盖/清除、行为消费 `consume_log` 幂等与推断标签、清除画像不影响源数据；
+  - 新增 `Outbox/KafkaOutboxPublisherTest`：USER 聚合路由到 `user-behavior-events`，ORDER 仍路由 `order-events`；
+  - 既有测试全部回归通过。
+- Python 侧 **20/20** `scripts/test_*.py` 通过（新增 `test_profile_memory.py` 覆盖 focus 会话约束、显式偏好证据校验、finalize 调 Java 内部接口、画像/约束 prompt 渲染、画像客户端失败降级）；parser 升 `parser_v6`。
+- 未执行：真实 Kafka broker / `OUTBOX_MODE=kafka` 端到端、真实 LLM 提取显式偏好、浏览器画像查看/清除 UI（当前清除/查看为 REST API）；当前 8080 为 IntelliJ 运行配置启动的进程，需要重启加载本轮 Java 字节码。
+- 当前范围限制：行为推断事件暂覆盖订单、收藏、加购/删购、评价；售后/领券/地址/购物车改数量等暂未接入行为事件；Milvus 语义记忆层仍留后续阶段；方案 B 暂不强制单独同意。

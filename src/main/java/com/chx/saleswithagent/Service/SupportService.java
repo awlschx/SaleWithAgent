@@ -16,4 +16,7 @@ public interface SupportService {
 
     /** SSE 流式发送：用户消息同步落库，助手回复在流结束时落库 */
     StreamingResponseBody sendMessageStream(int id, String message);
+
+    /** 用户已在业务界面完成操作后，仅从助手消息中移除对应操作卡片，保留回复正文（校验当前用户归属） */
+    boolean retireOperationCard(int conversationId, long messageId);
 }

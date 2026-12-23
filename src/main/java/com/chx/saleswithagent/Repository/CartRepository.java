@@ -97,6 +97,15 @@ public class CartRepository {
         String sql = "DELETE FROM cart_items WHERE user_id = ? and id = ?";
         return jdbc.update( sql,userId,itemId);
     }
+
+    /**
+     * 按用户归属查询购物车行，供 Agent 写桥接先校验归属/当前值。
+     */
+    public CartItemEntity findItemByIdAndUserId(Long itemId, Long userId) {
+        String sql = "SELECT * FROM cart_items WHERE id = ? AND user_id = ?";
+        List<CartItemEntity> list = jdbc.query(sql, ENTITY_MAPPER, itemId, userId);
+        return list.isEmpty() ? null : list.get(0);
+    }
     /*
     *返回购物车的商品条数
     *
@@ -139,7 +148,9 @@ public class CartRepository {
                     ordersItemsEntity.setSpec(rs.getString("spec"));
                     return  ordersItemsEntity;
                 },orderNo,userId);
-        log.info(String.valueOf(e.get(1)));
+        if (e.isEmpty()) {
+            return;
+        }
         String cartItemSql = "INSERT INTO cart_items (user_id,product_id,spec,quantity,selected) VALUES (?,?,?,?,1)" +
                 " ON DUPLICATE KEY UPDATE quantity = quantity + ?";
         List<Object[]> args = e.stream().

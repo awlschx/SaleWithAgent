@@ -57,6 +57,7 @@ const API = (() => {
         }
         throw err;
       }
+      let result;
       if (json && typeof json === 'object' && 'code' in json) {
         if (json.code !== 0 && json.code !== 200) {
           const err = new Error(json.message || ('业务错误 ' + json.code));
@@ -64,9 +65,19 @@ const API = (() => {
           err.status = res.status;
           throw err;
         }
-        return json.data;
+        result = json.data;
+      } else {
+        result = json;
       }
-      return json;
+      /* 业务写接口成功后广播事件：store.js 据此把对应聊天操作卡片收尾移除（GET 不广播）。 */
+      if (String(method || 'GET').toUpperCase() !== 'GET') {
+        try {
+          window.dispatchEvent(new CustomEvent('sg:api-write-success', {
+            detail: { method: String(method).toUpperCase(), path },
+          }));
+        } catch (e) { /* 事件监听失败不影响业务响应 */ }
+      }
+      return result;
     } catch (e) {
       if (e.name === 'AbortError') throw new Error('请求超时，请稍后重试');
       throw e;
@@ -342,6 +353,8 @@ const API = (() => {
     /* extra 为后端消息扩展 JSON；当前仅使用 extra.ui_action 作为“打开业务界面”的操作卡片 */
     extra: m.extra ?? null,
     uiAction: m.extra && m.extra.ui_action ? m.extra.ui_action : null,
+    /* Tier B 聊天内二次确认卡片：extra.approval = {id,kind,status,action,title,summary,...} */
+    approval: m.extra && m.extra.approval ? m.extra.approval : null,
     createdAt: toMs(m.createdAt ?? m.createAt ?? m.created_at ?? m.sentAt),
     status: String(m.status ?? 'SENT').toUpperCase(),
   });
@@ -388,8 +401,15 @@ const API = (() => {
     async getSupportMessages(conversationId, params = {}) {
       const data = await request('/support/conversations/' + encodeURIComponent(conversationId) + '/messages' + qs(params));
       const rows = Array.isArray(data) ? data : (data?.items || data?.records || []);
+      /* 兼容历史数据：已完成/已取消的审批提示只移除卡片，保留 Agent 回复消息正文。 */
+      const items = rows.map(mapSupportMessage).map(item => {
+        if (item.approval && item.approval.status && item.approval.status !== 'pending') {
+          return { ...item, approval: null };
+        }
+        return item;
+      });
       return {
-        items: rows.map(mapSupportMessage),
+        items,
         hasMore: !!data?.hasMore,
         nextCursor: data?.nextCursor ?? null,
       };
@@ -512,6 +532,11 @@ const API = (() => {
     },
     async markMessageRead(id) { return request('/messages/' + encodeURIComponent(id) + '/read', { method: 'POST' }); },
     async markThreadRead(threadId) { return request('/messages/conversations/' + encodeURIComponent(threadId) + '/read', { method: 'POST' }); },
+    /* 操作卡片完成收尾：用户已在业务界面完成操作后，移除该卡片所在的助手消息（服务端校验归属） */
+    async retireSupportCard(conversationId, messageId) {
+      return request('/support/conversations/' + encodeURIComponent(conversationId)
+        + '/messages/' + encodeURIComponent(messageId) + '/card', { method: 'DELETE' });
+    },
     async getUnreadCount() { return request('/messages/unread-count'); },
     /* 举报与意见反馈 */
     async submitReport(payload) { return request('/reports', { method: 'POST', body: payload }); },

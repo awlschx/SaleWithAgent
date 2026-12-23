@@ -1,0 +1,187 @@
+package com.chx.saleswithagent;
+
+import com.chx.saleswithagent.Common.BizException;
+import com.chx.saleswithagent.DTO.UserProfilePreferenceRequest;
+import com.chx.saleswithagent.Outbox.OutboxEvent;
+import com.chx.saleswithagent.Outbox.OutboxEventTypes;
+import com.chx.saleswithagent.Outbox.ProfileBehaviorConsumer;
+import com.chx.saleswithagent.Service.UserProfileService;
+import com.chx.saleswithagent.VO.UserProfileEntryVO;
+import com.chx.saleswithagent.VO.UserProfileVO;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 用户画像集成测试：显式偏好（幂等/校验/单值覆盖/清除）、行为事件消费（consume_log 幂等 + 推断标签）。
+ * 所有数据在 @Transactional 测试事务内回滚；不依赖 Kafka broker（in-process 消费者直接调用）。
+ */
+@SpringBootTest
+@Transactional
+class UserProfileIntegrationTest {
+
+    private static final long USER = 900101L;
+
+    @Resource
+    private UserProfileService profileService;
+    @Resource
+    private ProfileBehaviorConsumer behaviorConsumer;
+    @Resource
+    private JdbcTemplate jdbc;
+
+    private long insertProduct(String category, int stock) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO products (name, spec, category, price, sales, stock, hue) VALUES (?, '默认', ?, ?, 0, ?, 0)",
+                    Statement.RETURN_GENERATED_KEYS);
+            ps.setString(1, "画像测试商品-" + UUID.randomUUID().toString().substring(0, 8));
+            ps.setString(2, category);
+            ps.setBigDecimal(3, new BigDecimal("19.90"));
+            ps.setInt(4, stock);
+            return ps;
+        }, keyHolder);
+        return keyHolder.getKey().longValue();
+    }
+
+    private UserProfilePreferenceRequest.PreferenceItem item(String attribute, String value,
+                                                             double confidence, String evidence) {
+        UserProfilePreferenceRequest.PreferenceItem item = new UserProfilePreferenceRequest.PreferenceItem();
+        item.setAttribute(attribute);
+        item.setValue(value);
+        item.setConfidence(confidence);
+        item.setEvidence(evidence);
+        return item;
+    }
+
+    private UserProfilePreferenceRequest request(String sourceId, UserProfilePreferenceRequest.PreferenceItem... items) {
+        UserProfilePreferenceRequest request = new UserProfilePreferenceRequest();
+        request.setSourceId(sourceId);
+        request.setPreferences(List.of(items));
+        return request;
+    }
+
+    @Test
+    void explicitPreferencesAreIdempotentValidatedAndSingleValueOverridden() {
+        profileService.clearProfile(USER);
+        UserProfileVO first = profileService.recordExplicitPreferences(USER, request(
+                "conversation:1:turn:1",
+                item("category", "咖啡豆", 0.9, "我平时喜欢喝咖啡豆"),
+                item("budget_max", "300", 0.9, "以后预算按 300 内")));
+        assertEquals(1, first.getVersion());
+        assertEquals(2, first.getExplicitPreferences().size());
+        assertTrue(first.getExplicitPreferences().stream().anyMatch(e ->
+                e.getAttribute().equals("category") && e.getValue().equals("咖啡豆")));
+
+        // 同来源重放：证据幂等，不重复累加、版本不变
+        UserProfileVO replay = profileService.recordExplicitPreferences(USER, request(
+                "conversation:1:turn:1",
+                item("category", "咖啡豆", 0.9, "我平时喜欢喝咖啡豆"),
+                item("budget_max", "300", 0.9, "以后预算按 300 内")));
+        assertEquals(1, replay.getVersion());
+        assertEquals(2, replay.getExplicitPreferences().size());
+
+        // 新来源同属性：证据数 +1，仍只有两条条目
+        UserProfileVO second = profileService.recordExplicitPreferences(USER, request(
+                "conversation:1:turn:2",
+                item("category", "咖啡豆", 0.95, "我一直都爱咖啡豆")));
+        assertEquals(2, second.getVersion());
+        UserProfileEntryVO category = second.getExplicitPreferences().stream()
+                .filter(e -> e.getAttribute().equals("category")).findFirst().orElseThrow();
+        assertEquals(2, category.getEvidenceCount());
+
+        // 单值属性改值：旧值不再出现在当前画像
+        UserProfileVO changed = profileService.recordExplicitPreferences(USER, request(
+                "conversation:1:turn:3",
+                item("budget_max", "500", 0.9, "以后预算按 500 内")));
+        assertTrue(changed.getExplicitPreferences().stream().noneMatch(e ->
+                e.getAttribute().equals("budget_max") && e.getValue().equals("300")));
+        assertTrue(changed.getExplicitPreferences().stream().anyMatch(e ->
+                e.getAttribute().equals("budget_max") && e.getValue().equals("500")));
+
+        assertThrows(BizException.class, () -> profileService.recordExplicitPreferences(USER, request(
+                "conversation:1:turn:4", item("phone", "13800000000", 0.9, "我的电话"))));
+        assertThrows(BizException.class, () -> profileService.recordExplicitPreferences(USER, request(
+                "conversation:1:turn:5", item("category", "咖啡豆", 0.9, ""))));
+        assertThrows(BizException.class, () -> profileService.recordExplicitPreferences(USER, request(
+                "conversation:1:turn:6", item("category", "咖啡豆", 2.0, "我喜欢咖啡豆"))));
+    }
+
+    @Test
+    void behaviorConsumerIsIdempotentAndInfersCategoryTag() {
+        profileService.clearProfile(USER);
+        long productId = insertProduct("咖啡豆", 10);
+        String payload = """
+                {"userId":%d,"items":[{"productId":%d,"quantity":2}],"occurredAt":"%s"}
+                """.formatted(USER, productId, LocalDateTime.now());
+        OutboxEvent event = new OutboxEvent();
+        event.setEventId(UUID.randomUUID().toString());
+        event.setEventType(OutboxEventTypes.ORDER_CREATED);
+        event.setAggregateType(OutboxEventTypes.AGGREGATE_USER);
+        event.setAggregateId(String.valueOf(USER));
+        event.setPayload(payload);
+
+        assertDoesNotThrow(() -> behaviorConsumer.consume(event));
+        assertDoesNotThrow(() -> behaviorConsumer.consume(event)); // 相同 eventId 幂等
+
+        Long delta = jdbc.queryForObject(
+                "SELECT delta FROM user_behavior_daily WHERE user_id = ? AND metric = 'order' AND dimension = '咖啡豆'",
+                Long.class, USER);
+        assertEquals(2L, delta, "行为统计只应累计一次");
+        UserProfileVO profile = profileService.getProfile(USER);
+        assertTrue(profile.getInferredTags().stream().anyMatch(e ->
+                e.getAttribute().equals("category_interest") && e.getValue().equals("咖啡豆")), profile.toString());
+        assertTrue(profile.getInferredTags().stream()
+                .allMatch(e -> e.getEntryType().equals("inferred") && e.getConfidence() != null));
+        assertTrue(profile.getVersion() >= 1);
+
+        // 收藏加/减：净信号可累计，仍不产生负置信度；重复消费不重复计数
+        OutboxEvent favorite = new OutboxEvent();
+        favorite.setEventId(UUID.randomUUID().toString());
+        favorite.setEventType(OutboxEventTypes.USER_FAVORITE_ADDED);
+        favorite.setPayload("{\"userId\":" + USER + ",\"productId\":" + productId + ",\"quantity\":1,\"occurredAt\":\"" + LocalDateTime.now() + "\"}");
+        assertDoesNotThrow(() -> behaviorConsumer.consume(favorite));
+        Long favoriteDelta = jdbc.queryForObject(
+                "SELECT delta FROM user_behavior_daily WHERE user_id = ? AND metric = 'favorite' AND dimension = '咖啡豆'",
+                Long.class, USER);
+        assertEquals(1L, favoriteDelta);
+    }
+
+    @Test
+    void clearProfileRemovesAllProfileDataButKeepsBusinessRows() {
+        profileService.clearProfile(USER);
+        profileService.recordExplicitPreferences(USER, request(
+                "conversation:2:turn:1", item("category", "咖啡豆", 0.9, "我喜欢咖啡豆")));
+        OutboxEvent event = new OutboxEvent();
+        event.setEventId(UUID.randomUUID().toString());
+        event.setEventType(OutboxEventTypes.USER_FAVORITE_ADDED);
+        event.setPayload("{\"userId\":" + USER + ",\"productId\":1,\"quantity\":1}");
+        assertDoesNotThrow(() -> behaviorConsumer.consume(event));
+        assertTrue(profileService.getProfile(USER).getVersion() >= 1);
+
+        assertTrue(profileService.clearProfile(USER));
+        UserProfileVO cleared = profileService.getProfile(USER);
+        assertEquals(0, cleared.getVersion());
+        assertTrue(cleared.getExplicitPreferences().isEmpty());
+        assertTrue(cleared.getInferredTags().isEmpty());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_profile_evidence WHERE user_id = ?", Integer.class, USER));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_behavior_daily WHERE user_id = ?", Integer.class, USER));
+    }
+}

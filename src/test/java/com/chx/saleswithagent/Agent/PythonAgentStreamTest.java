@@ -77,9 +77,16 @@ class PythonAgentStreamTest {
     static final class RecordingRepository extends SupportRepository {
         final List<String> replies = new ArrayList<>();
         final List<String> extras = new ArrayList<>();
+        final List<String> removedApprovalCards = new ArrayList<>();
 
         RecordingRepository() {
             super(null, null);
+        }
+
+        @Override
+        public boolean removeApprovalCardMessage(int conversationId, long userId, String approvalId) {
+            removedApprovalCards.add(conversationId + ":" + userId + ":" + approvalId);
+            return true;
         }
 
         @Override
@@ -173,6 +180,61 @@ class PythonAgentStreamTest {
         assertEquals(1, repo.replies.size());
         assertTrue(repo.extras.getFirst().contains("\"ui_action\""), repo.extras.getFirst());
         assertTrue(repo.extras.getFirst().contains("\"order_cancel\""), repo.extras.getFirst());
+    }
+
+    @Test
+    void persistsApprovalExtraFromDoneFrame() throws Exception {
+        String sse = """
+                event: start
+                data: {"conversation_id":1}
+
+                event: approval
+                data: {"id":"appr-1","kind":"action_write","status":"pending","action":"order_cancel","action_id":"a1","title":"取消订单","summary":"订单号：SG1"}
+
+                event: done
+                data: {"content":"以下操作需要你确认后才会执行","status":"SENT","approval":{"id":"appr-1","kind":"action_write","status":"pending","action":"order_cancel","action_id":"a1","title":"取消订单","summary":"订单号：SG1"}}
+
+                """;
+        String base = startUpstream(200, sse);
+        RecordingRepository repo = new RecordingRepository();
+        PythonAgentStream stream = new PythonAgentStream(base, mapper, repo);
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        stream.stream(1, userMessage(), 10L, "取消订单 SG1", 7L).writeTo(out);
+        String text = out.toString(StandardCharsets.UTF_8);
+
+        assertTrue(text.contains("event: approval"), text);
+        assertEquals(1, repo.replies.size());
+        assertTrue(repo.extras.getFirst().contains("\"approval\""), repo.extras.getFirst());
+        assertTrue(repo.extras.getFirst().contains("\"appr-1\""), repo.extras.getFirst());
+        assertTrue(repo.removedApprovalCards.isEmpty());
+    }
+
+    @Test
+    void removesApprovalCardAndDoesNotPersistResolutionAsNewApproval() throws Exception {
+        String sse = """
+                event: start
+                data: {"conversation_id":1}
+
+                event: approval_resolved
+                data: {"id":"appr-1","status":"approved","decision":"确认执行","action":"order_cancel","action_id":"a1"}
+
+                event: done
+                data: {"content":"订单 SG1 已取消。","status":"SENT","approval_resolution":{"id":"appr-1","status":"approved","decision":"确认执行","action":"order_cancel","action_id":"a1"},"write_result":{"ok":true,"action":"order_cancel","summary":"订单 SG1 已取消。","uncertain":false}}
+
+                """;
+        String base = startUpstream(200, sse);
+        RecordingRepository repo = new RecordingRepository();
+        PythonAgentStream stream = new PythonAgentStream(base, mapper, repo);
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        stream.stream(1, userMessage(), 10L, "确认执行", 7L).writeTo(out);
+        String text = out.toString(StandardCharsets.UTF_8);
+
+        assertTrue(text.contains("event: approval_resolved"), text);
+        assertEquals(List.of("1:7:appr-1"), repo.removedApprovalCards, "确认完成后应删除原审批卡片消息");
+        assertEquals(1, repo.replies.size());
+        assertEquals(null, repo.extras.getFirst(), "终态不应再作为新的待确认审批落库");
     }
 
     @Test

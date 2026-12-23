@@ -42,6 +42,11 @@ public class SupportServiceImpl implements SupportService {
     }
 
     @Override
+    public boolean retireOperationCard(int conversationId, long messageId) {
+        return supportRepository.retireOperationCard(conversationId, messageId);
+    }
+
+    @Override
     public SendMessageVO sendMessage(int id, String message) {
         //用户消息先落库：保证刷新页面也能看到自己说的话
         MessageVO userMessage = supportRepository.sendMessage(id, message, "user");

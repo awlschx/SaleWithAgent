@@ -10,7 +10,7 @@ import java.util.List;
 @Data
 public class AfterSalePrecheckDTO {
     private String orderNo;
-    /** REFUND_ONLY / RETURN_REFUND；EXCHANGE 由 Python 政策层处理，不进入 Java 预检 */
+    /** REFUND_ONLY / RETURN_REFUND / EXCHANGE（EXCHANGE 由 AS-002 元数据规则判定不支持） */
     private String afterSaleType;
     /** 可选：指定商品行/数量；缺省时按订单状态推导（整单类订单自动整单，已完成普通单返回可退明细/最大可退金额） */
     private List<AfterSalePrecheckItemDTO> items;

@@ -44,6 +44,15 @@ public class SupportController {
     }
 
     /*
+     * 操作卡片完成后移除卡片本身：只去掉当前用户会话中助手消息 extra 的 ui_action/approval，
+     * 保留 Agent 回复正文；跨用户/跨会话拒绝。
+     */
+    @DeleteMapping("/conversations/{conversationId}/messages/{messageId}/card")
+    public Result retireOperationCard(@PathVariable int conversationId, @PathVariable long messageId) {
+        return Result.ok(supportService.retireOperationCard(conversationId, messageId));
+    }
+
+    /*
     *发送消息（SSE 流式）：Python 事件 start/tool/token/reset/done/error 原样透传，
     *Java 额外补 meta（用户消息已落库）与 persisted（助手回复已落库）。
      */

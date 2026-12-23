@@ -1,7 +1,9 @@
 Comps.AddressPanel = {
   data: () => ({ editing: null, focusAddressId: '' }),
   async mounted() {
-    if (Store.user && !Store.addrs.length) {
+    const preset = Store.uiPreset;
+    const needFresh = preset && ['address_edit', 'address_delete', 'address_set_default'].includes(preset.kind);
+    if (Store.user && (!Store.addrs.length || needFresh)) {
       try { await Addr.load(); } catch (e) {}
     }
     this.consumeUiPreset();

@@ -2,6 +2,7 @@ package com.chx.saleswithagent.Service.Impl;
 
 import com.chx.saleswithagent.DTO.ReviewDTO;
 import com.chx.saleswithagent.DTO.ReviewQueryDTO;
+import com.chx.saleswithagent.Outbox.ProfileEventPublisher;
 import com.chx.saleswithagent.Repository.ReviewsRepository;
 import com.chx.saleswithagent.Result.PageResult;
 import com.chx.saleswithagent.Service.ReviewsService;
@@ -18,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReviewsServiceImpl implements ReviewsService {
     @Resource
     private ReviewsRepository reviewsRepository;
+    @Resource
+    private ProfileEventPublisher profileEventPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -35,7 +38,13 @@ public class ReviewsServiceImpl implements ReviewsService {
     @Transactional
     public ReviewVO reviewOrders(String orderNo, ReviewDTO reviewDTO, long userId) {
         log.info("提交评价");
-        return reviewsRepository.reviewOrders(orderNo, reviewDTO, userId);
+        ReviewVO saved = reviewsRepository.reviewOrders(orderNo, reviewDTO, userId);
+        if (saved != null) {
+            long productId = saved.getProductId() != 0 ? saved.getProductId() :
+                    (reviewDTO.getProductId() == null ? 0L : reviewDTO.getProductId());
+            profileEventPublisher.reviewCreated(userId, productId, saved.getId());
+        }
+        return saved;
     }
 
     @Override
@@ -43,5 +52,11 @@ public class ReviewsServiceImpl implements ReviewsService {
     public ReviewUsefulVO toggleUseful(long reviewId, long userId) {
         log.info("评价有用");
         return reviewsRepository.toggleUseful(reviewId, userId);
+    }
+
+    @Override
+    @Transactional
+    public ReviewUsefulVO setUseful(long reviewId, long userId, boolean useful) {
+        return reviewsRepository.setUseful(reviewId, userId, useful);
     }
 }

@@ -18,4 +18,12 @@ public final class OutboxEventTypes {
     public static final String ORDER_PAID = "order.paid";
     /** 秒杀订单已支付后售后退款完成 */
     public static final String ORDER_REFUNDED = "order.refunded";
+
+    /** 用户画像行为事件（Java 业务事务内写 Outbox，Kafka 画像消费者异步聚合） */
+    public static final String AGGREGATE_USER = "USER";
+    public static final String USER_FAVORITE_ADDED = "user.favorite.added";
+    public static final String USER_FAVORITE_REMOVED = "user.favorite.removed";
+    public static final String USER_CART_ITEM_ADDED = "user.cart.item_added";
+    public static final String USER_CART_ITEM_REMOVED = "user.cart.item_removed";
+    public static final String USER_REVIEW_CREATED = "user.review.created";
 }
