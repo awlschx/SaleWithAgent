@@ -326,21 +326,35 @@ public class ElasticsearchProductIndexClient {
 
         Map<String, Object> bool = new LinkedHashMap<>();
         if (!q.isEmpty()) {
-            Map<String, Object> multiMatch = new LinkedHashMap<>();
-            multiMatch.put("query", q);
-            multiMatch.put("fields", List.of(
-                    "name^4", "name.pinyin^3.5",
-                    "category^2", "category.pinyin^2",
-                    "spec^2", "spec.pinyin^1.5",
-                    "description^1.5", "description.pinyin^1",
-                    "detail^1", "detail.pinyin^0.5"));
-            multiMatch.put("type", "best_fields");
-            multiMatch.put("operator", "or");
+            List<Object> should = new ArrayList<>();
+
+            // 1) 中文/原文词法分支：始终参与；中文查询只走这一分支，绝不把中文查询送入拼音字段
+            Map<String, Object> lexicalMatch = new LinkedHashMap<>();
+            lexicalMatch.put("query", q);
+            lexicalMatch.put("fields", List.of(
+                    "name^4", "category^2", "spec^2", "description^1.5", "detail^1"));
+            lexicalMatch.put("type", "best_fields");
+            lexicalMatch.put("operator", "or");
             // 中文 cjk bigram 下用比例门槛，避免长词组因跨词 bigram 被 AND 误杀
-            multiMatch.put("minimum_should_match", "60%");
-            // 拼写容错；AUTO 对短词更保守，长词自动放宽
-            multiMatch.put("fuzziness", "AUTO");
-            bool.put("must", List.of(Map.of("multi_match", multiMatch)));
+            lexicalMatch.put("minimum_should_match", "60%");
+            // 拼写容错只用于原文词法分支，不能扩散到拼音分支（否则“男装夏”会模糊命中所有商品）
+            lexicalMatch.put("fuzziness", "AUTO");
+            should.add(Map.of("multi_match", lexicalMatch));
+
+            // 2) 拼音分支：仅在查询为拉丁/数字（无 CJK 字符）时启用；
+            //    索引侧用 analysis-pinyin + edge_ngram，查询侧用 whitespace + lowercase（查询整体作为一个/多个词），
+            //    这样 shouji/sj/jiangzao 等全拼、首字母、前缀可命中，同时不产生拼音音节拆散后的误召回。
+            if (!containsCjk(q)) {
+                Map<String, Object> pinyinMatch = new LinkedHashMap<>();
+                pinyinMatch.put("query", q);
+                pinyinMatch.put("fields", List.of(
+                        "name.pinyin^3.5", "category.pinyin^2", "spec.pinyin^1.5"));
+                pinyinMatch.put("type", "best_fields");
+                pinyinMatch.put("operator", "and");
+                should.add(Map.of("multi_match", pinyinMatch));
+            }
+            bool.put("should", should);
+            bool.put("minimum_should_match", 1);
         } else {
             bool.put("must", List.of(Map.of("match_all", Map.of())));
         }
@@ -351,15 +365,22 @@ public class ElasticsearchProductIndexClient {
 
         String sort = query.getSort() == null ? "" : query.getSort().trim().toLowerCase(Locale.ROOT);
         String order = "desc".equalsIgnoreCase(query.getOrder()) ? "desc" : "asc";
-        String field = switch (sort) {
-            case "sales" -> "sales";
-            case "price" -> "price";
-            default -> "id";
-        };
         List<Map<String, Object>> sorts = new ArrayList<>();
-        sorts.add(Map.of(field, Map.of("order", order)));
-        if (!"id".equals(field)) {
+        boolean relevanceSort = !q.isEmpty() && (sort.isEmpty() || "def".equals(sort));
+        if (relevanceSort) {
+            // 搜索默认按相关性排序，而非按 id 升序；否则宽召回时首屏会被低 id 商品占满
+            sorts.add(Map.of("_score", Map.of("order", "desc")));
             sorts.add(Map.of("id", Map.of("order", "asc")));
+        } else {
+            String field = switch (sort) {
+                case "sales" -> "sales";
+                case "price" -> "price";
+                default -> "id";
+            };
+            sorts.add(Map.of(field, Map.of("order", order)));
+            if (!"id".equals(field)) {
+                sorts.add(Map.of("id", Map.of("order", "asc")));
+            }
         }
 
         Map<String, Object> body = new LinkedHashMap<>();
@@ -370,6 +391,16 @@ public class ElasticsearchProductIndexClient {
         body.put("_source", false);
         body.put("sort", sorts);
         return body;
+    }
+
+    /** 查询是否包含中文/日文/韩文等 CJK 字符；中文查询不走拼音字段。 */
+    private static boolean containsCjk(String value) {
+        return value.codePoints().anyMatch(cp ->
+                (cp >= 0x4E00 && cp <= 0x9FFF)
+                        || (cp >= 0x3400 && cp <= 0x4DBF)
+                        || (cp >= 0xF900 && cp <= 0xFAFF)
+                        || (cp >= 0x3040 && cp <= 0x30FF)
+                        || (cp >= 0xAC00 && cp <= 0xD7AF));
     }
 
     private Map<String, Object> buildIndexDefinition() {
@@ -394,17 +425,21 @@ public class ElasticsearchProductIndexClient {
                 "keyword", Map.of("type", "keyword", "ignore_above", 256),
                 "pinyin", pinyinIndexAnalyzer));
 
-        Map<String, Object> textCjk = new LinkedHashMap<>();
-        textCjk.put("type", "text");
-        textCjk.put("analyzer", "cjk");
-        textCjk.put("search_analyzer", "cjk");
-        textCjk.put("fields", Map.of("pinyin", pinyinIndexAnalyzer));
+        Map<String, Object> spec = new LinkedHashMap<>();
+        spec.put("type", "text");
+        spec.put("analyzer", "cjk");
+        spec.put("search_analyzer", "cjk");
+        spec.put("fields", Map.of("pinyin", pinyinIndexAnalyzer));
+
+        // description/detail 不建拼音字段：长文本全量拼音 + edge_ngram 会产生大量前缀噪声，
+        // 引发与商品名称无关的误召回；拼音只服务名称/分类/规格等短字段。
+        Map<String, Object> textCjk = Map.of("type", "text", "analyzer", "cjk", "search_analyzer", "cjk");
 
         Map<String, Object> properties = new LinkedHashMap<>();
         properties.put("id", Map.of("type", "long"));
         properties.put("name", name);
         properties.put("category", category);
-        properties.put("spec", textCjk);
+        properties.put("spec", spec);
         properties.put("description", textCjk);
         properties.put("detail", textCjk);
         properties.put("price", Map.of("type", "double"));
@@ -423,9 +458,10 @@ public class ElasticsearchProductIndexClient {
     }
 
     /**
-     * analysis-pinyin 分析链：
-     * - product_pinyin_index：中文 -> 全拼/首字母/joined 全拼等 token，再套 edge_ngram，支持“jiangzao”匹配“降噪耳机”；
-     * - product_pinyin_search：查询侧只做 pinyin tokenizer + lowercase，不做 edge_ngram，避免查询被拆成过多前缀造成噪声。
+     * analysis-pinyin 分析链（v3）：
+     * - product_pinyin_index：中文 -> 全拼/首字母/joined 全拼等 token，再套 edge_ngram（min=2），支持前缀/全拼/首字母；
+     * - product_pinyin_search：查询侧只做 whitespace + lowercase，把用户输入的拼音/首字母作为整体词匹配索引前缀，
+     *   不在查询侧再做 pinyin 音节拆分，避免汉字查询被拆出“nan/zhuang/xia”等音节误命中海量商品。
      */
     private Map<String, Object> buildPinyinAnalysis() {
         Map<String, Object> pinyinTokenizer = new LinkedHashMap<>();
@@ -444,7 +480,8 @@ public class ElasticsearchProductIndexClient {
 
         Map<String, Object> edgeNgram = new LinkedHashMap<>();
         edgeNgram.put("type", "edge_ngram");
-        edgeNgram.put("min_gram", 1);
+        // 不生成单字母前缀，减少“sj/ss”等短首字母查询命中过多无关前缀
+        edgeNgram.put("min_gram", 2);
         edgeNgram.put("max_gram", 40);
 
         Map<String, Object> indexAnalyzer = new LinkedHashMap<>();
@@ -454,7 +491,7 @@ public class ElasticsearchProductIndexClient {
 
         Map<String, Object> searchAnalyzer = new LinkedHashMap<>();
         searchAnalyzer.put("type", "custom");
-        searchAnalyzer.put("tokenizer", "pinyin_tokenizer");
+        searchAnalyzer.put("tokenizer", "whitespace");
         searchAnalyzer.put("filter", List.of("lowercase"));
 
         Map<String, Object> analysis = new LinkedHashMap<>();

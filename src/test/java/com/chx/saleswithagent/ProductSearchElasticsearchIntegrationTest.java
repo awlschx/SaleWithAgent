@@ -121,6 +121,17 @@ class ProductSearchElasticsearchIntegrationTest {
         pinyinInitial.setSize(5);
         ElasticsearchProductIndexClient.SearchHits initialHits = esClient.search(pinyinInitial);
         assertTrue(initialHits.total() > 0, "ES 应支持首字母 sj 检索手机商品");
+
+        // 回归：中文查询“男装夏”不得被拼音音节/拼音边 ngram/fuzzy 放大成全库命中（此前返回 2200 且首屏全是手机）
+        ProductQueryDTO chineseExtra = new ProductQueryDTO();
+        chineseExtra.setQ("男装夏");
+        chineseExtra.setPage(1);
+        chineseExtra.setSize(10);
+        ElasticsearchProductIndexClient.SearchHits extraHits = esClient.search(chineseExtra);
+        assertTrue(extraHits.total() < 500, "中文查询不应命中接近全库的商品，实际 total=" + extraHits.total());
+        PageResult<ProductsVO> extraPage = productsService.pageProduct(chineseExtra);
+        assertTrue(extraPage.getItems().stream().noneMatch(v -> "手机".equals(v.getCategory())),
+                "中文查询“男装夏”不应返回手机类目商品");
     }
 
     private boolean esAvailable() {

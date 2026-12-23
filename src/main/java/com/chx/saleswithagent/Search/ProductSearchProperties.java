@@ -15,7 +15,7 @@ public class ProductSearchProperties {
 
     private boolean enabled = true;
     private String url = "http://127.0.0.1:9200";
-    private String index = "products_search_v2";
+    private String index = "products_search_v3";
     private String username = "";
     private String password = "";
     private int connectTimeoutMs = 500;

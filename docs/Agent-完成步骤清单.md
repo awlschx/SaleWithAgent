@@ -1,7 +1,7 @@
 # Agent 完成步骤清单
 
 > 更新时间：2026-12-23
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）+ Java 售后规则元数据化/Java precheck 权威决策/Python 政策逐条对齐/RAG 重建回执与发布 manifest（见第二十七节）+ 举报中心/意见反馈数据落库（reports/feedbacks + POST /api/reports、POST /api/feedback，见第三十一节）+ 经营看板 GMV 趋势图（前端 SVG 折线/面积图，见第三十二节）+ Elasticsearch 商品搜索升级（商品描述/详情字段 + ES 索引/MySQL 降级/重建接口，见第三十五节）+ ES 拼音检索（analysis-pinyin 插件/索引 v2/拼音与首字母查询，见第三十六节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）+ Java 售后规则元数据化/Java precheck 权威决策/Python 政策逐条对齐/RAG 重建回执与发布 manifest（见第二十七节）+ 举报中心/意见反馈数据落库（reports/feedbacks + POST /api/reports、POST /api/feedback，见第三十一节）+ 经营看板 GMV 趋势图（前端 SVG 折线/面积图，见第三十二节）+ Elasticsearch 商品搜索升级（商品描述/详情字段 + ES 索引/MySQL 降级/重建接口，见第三十五节）+ ES 拼音检索（analysis-pinyin 插件/索引 v2/拼音与首字母查询，见第三十六节）+ 搜索误召回修复（中文查询不查拼音字段/短字段拼音/默认相关性排序/索引 v3，见第三十七节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
@@ -2315,7 +2315,7 @@ Java 商品主数据与接口扩展：
 
 - `ProductSearchProperties`：绑定 `app.search.elasticsearch.*`，支持环境变量覆盖：
   - `enabled / url / index / username / password / connect-timeout-ms / request-timeout-ms / cooldown-seconds / shards / replicas / sync-on-startup`；
-  - `application.yaml` 默认开启（`ELASTICSEARCH_ENABLED=true`）、地址 `http://127.0.0.1:9200`、索引 `products_search_v2`（v2 映射含 analysis-pinyin 字段，见第三十六节）；ES 未启动时搜索自动降级 MySQL，不阻断首页/详情。
+  - `application.yaml` 默认开启（`ELASTICSEARCH_ENABLED=true`）、地址 `http://127.0.0.1:9200`、索引 `products_search_v3`（v3 映射含 analysis-pinyin 字段，并修正拼音误召回/默认相关性排序，见第三十六、三十七节）；ES 未启动时搜索自动降级 MySQL，不阻断首页/详情。
 - `ElasticsearchProductIndexClient`（JDK `HttpClient` + ES REST API，不新增 ES Java SDK 依赖）：
   - 自动 `HEAD` 检查/`PUT` 创建索引；
   - 索引 mapping：`name/spec/description/detail` 使用 ES 内置 `cjk` 分析器，`name` 附 `keyword` 子字段，`category` 为 keyword，`price/sales/stock/id` 数值字段，`dynamic=false`；
@@ -2365,7 +2365,7 @@ Java 商品主数据与接口扩展：
 - 更新 `AdminMallServiceIntegrationTest`：商品 CRUD 覆盖 description/detail 创建/更新回读；
 - 前端 `node --check`（products.js/api.js/Detail.js/admin api.js）与 Vue 模板编译（business.js、admin/products.js、Detail.js）全部通过；
 - **Java 全量测试 92/92 通过（23 个测试类，0 failure / 0 error，0 skipped；运行本机临时 ES 8.17.0 容器）**；
-- 临时 ES 容器 `saleswithagent-es-test` 验证后已删除；本地当前默认索引 `products_search_v2` 尚未建立，需启动带 analysis-pinyin 的 ES 后调用重建接口或开启 `ELASTICSEARCH_SYNC_ON_STARTUP=true`；未执行真实浏览器/8080 页面联调。
+- 临时 ES 容器 `saleswithagent-es-test` 验证后已删除；本地当前默认索引 `products_search_v3` 尚未建立，需启动带 analysis-pinyin 的 ES 后调用重建接口或开启 `ELASTICSEARCH_SYNC_ON_STARTUP=true`；未执行真实浏览器/8080 页面联调。
 
 ### 5. 实施边界 / 后续
 
@@ -2377,6 +2377,8 @@ Java 商品主数据与接口扩展：
 ---
 
 ## 三十六、ES 拼音检索落地（analysis-pinyin 插件 + 索引 v2）（2026-12-24）
+
+> 注：第三十七节修复了 v2 拼音检索导致“男装夏”全库误召回与默认按 id 排序的问题；默认索引已升级为 `products_search_v3`，以第三十六、三十七节合并后的 v3 口径为准。
 
 ### 1. 用户确认的边界
 
@@ -2443,7 +2445,7 @@ product_pinyin_search [jiangzaoerji] => jiang, jiangzaoerji, zao, er, ji
   - 校验 `q=手机 + cat=手机 + price desc`；
   - 新增拼音直接 ES 断言：`q=shouji`（全拼）与 `q=sj`（首字母）均有命中，且经过搜索服务回表可返回结果；
   - 临时 ES 使用自定义 build 镜像验证，结束后已删除容器。
-- 未运行完整测试套件（本轮只运行 ES 相关定向测试）：`ElasticsearchProductIndexClientTest` 1/1、`ProductSearchServiceTest` 7/7、`ProductSearchElasticsearchIntegrationTest` 1/1 通过；
+- Java 全量测试 **92/92 通过（23 个测试类，0 failure / 0 error / 0 skipped，运行带 analysis-pinyin 的 ES 8.17.0 容器）**；其中 ES 相关：`ElasticsearchProductIndexClientTest` 1/1、`ProductSearchServiceTest` 7/7、`ProductSearchElasticsearchIntegrationTest` 1/1 通过；
 - 用户确认的其他边界不变：无关键词浏览/秒杀列表继续 MySQL；商城搜索框 q 走 ES + MySQL 降级；Agent 语义检索仍是既有 Milvus 路径。
 
 ### 5. 后续未做
@@ -2452,3 +2454,97 @@ product_pinyin_search [jiangzaoerji] => jiang, jiangzaoerji, zao, er, ji
 - 搜索效果离线评测集（拼音/同义词/错字/分类查询的 NDCG/Recall）尚未建设；
 - 真实浏览器/8080 页面联调未执行；本地需使用带 analysis-pinyin 的 ES 镜像启动后重建 `products_search_v2`；
 - 若线上已有旧 `products_search` 索引，新版本默认不会复用旧 mapping；需重建到 `products_search_v2` 或由运维删除旧索引后重建。
+
+---
+
+## 三十七、搜索“男装夏”误召回手机问题修复（2026-12-24）
+
+### 1. 现象
+
+商城搜索框输入中文“男装夏”，返回大量手机等无关商品；首屏几乎都是低 id 手机。
+
+### 2. 根因定位（在运行中的 `products_search_v2` 上复现）
+
+直接对 `products_search_v2` 执行原查询 DSL，得到：
+
+```text
+原查询（multi_match + 全部 pinyin 字段 + fuzziness=AUTO） total = 2200（全库命中）
+将 fuzziness 改为 0： total = 1017（仍大量误命中）
+仅保留 cjk 字段（含 fuzzy）： total = 0
+仅保留 pinyin 字段（含 fuzzy）： total = 2200
+```
+
+分析器输出：
+
+```text
+product_pinyin_search [男装夏] => nan, nanzhuangxia, nzx, zhuang, xia
+cjk [男装夏] => 男装, 装夏
+```
+
+三个叠加问题：
+
+1. **中文查询被送入拼音字段**：`男装夏` 经 pinyin 分析拆成 `nan / zhuang / xia / nzx / nanzhuangxia` 等音节/首字母片段；商品名称、分类、规格、描述、详情都建了 `.pinyin` 字段，且描述/详情回填含通用说明文本，导致“装/限/男”等任何拼音片段都能命中大量无关商品；
+2. **拼音字段使用 `edge_ngram(min=1)` + `fuzziness=AUTO`**：索引侧生成大量单字母/短前缀 token，查询侧 fuzzy 再把 `xia` 模糊匹配到 `xin`、`xian` 等，几乎覆盖全部商品详情；`minimum_should_match=60%` 也挡不住；
+3. **关键词搜索默认排序是 `id asc`**：即使命中了 2200 个商品，默认按 id 排序而不是相关性排序，所以首屏全部是低 id 手机，掩盖了相关性结果。
+
+### 3. 修复方案
+
+#### 3.1 中文查询不查拼音字段
+
+`ElasticsearchProductIndexClient.buildSearchBody` 改为按查询内容构造 `bool.should`：
+
+- 分支 1（始终）：原文词法 `multi_match`，字段仅 `name/category/spec/description/detail`（cjk），保留 `fuzziness=AUTO`、`minimum_should_match=60%`；
+- 分支 2（仅当查询不包含 CJK 字符时）：拼音 `multi_match`，字段仅 `name.pinyin^3.5 / category.pinyin^2 / spec.pinyin^1.5`，`operator=and`，不启用 fuzzy；
+- `minimum_should_match=1` 表示两个分支任一命中即可；
+- 中文查询（包含 CJK）只走原文词法分支，不再产生拼音音节误召回。
+
+#### 3.2 拼音索引只保留短字段，收紧分析边界
+
+- `name / category / spec` 保留 `.pinyin` 子字段；
+- `description / detail` 不再建立 `.pinyin` 字段（长文本拼音会制造大量前缀噪声与通用文本误命中）；
+- `edge_ngram` `min_gram` 从 1 调整为 2（不生成单字母前缀）；
+- `product_pinyin_search` 查询分析器从 `pinyin tokenizer` 改为 `whitespace + lowercase`：用户输入 `shouji / sj / jiangzao` 整体作为一个词与索引前缀匹配，不再在查询侧拆音节；
+- 分类精确过滤继续使用 `category.keyword`；查询字段权重收敛为原文 5 字段 + 拼音 3 字段。
+
+#### 3.3 默认按相关性排序
+
+- 关键词搜索 `sort` 为空或 `def` 时，ES 排序改为 `_score desc, id asc`；
+- 显式选择 `price/sales` 排序时保持原行为并带 id tie-breaker；
+- 原文搜索与拼音搜索的命中分数都参与相关性排序，不再按 id 升序把手机顶到首屏。
+
+#### 3.4 索引版本升级
+
+拼音 mapping 再次变化，默认索引名从 `products_search_v2` 升级为：
+
+```text
+products_search_v3
+```
+
+旧 v2 索引不会被自动迁移；需重启 Java 后重建 v3，或设置 `ELASTICSEARCH_PRODUCT_INDEX` 指向新索引。
+
+### 4. 验证
+
+- `ElasticsearchProductIndexClientTest` 增加 1 例（共 2 例）：
+  - 中文查询只生成原文词法分支，字段不含 `.pinyin`；
+  - 拉丁查询生成“原文 + 拼音”两个 should 分支，拼音分支无 fuzzy、无 description/detail 拼音字段，默认排序为 `_score` + `id`；
+  - mapping 包含 `whitespace`、`min_gram=2`、`analysis-pinyin` 分析器；
+- `ProductSearchElasticsearchIntegrationTest` 增加回归：
+  - 中文“男装夏”直接 ES 查询 `total < 500` 且回表结果不含手机类目（旧逻辑为 2200）；
+  - 全拼 `shouji`、首字母 `sj` 仍正常命中；
+  - 全量测试 **93/93 通过（23 个测试类，0 failure / 0 error）**，使用本地运行中的 pinyin ES 容器（`saleswithagent-elasticsearch`，测试只使用独立 `products_search_it` 并清理，不触碰用户已有 v2 索引）；
+- 未执行真实浏览器/8080 页面联调。
+
+### 5. 生效步骤
+
+当前正在运行的 Java 进程仍是旧字节码，且 ES 里现有的是 `products_search_v2`。需要：
+
+1. 重启 Java 应用加载新代码（默认索引变为 `products_search_v3`）；
+2. 用管理员账号登录，在后台商品管理点击“重建搜索索引”，或调用：
+   ```text
+   POST /api/admin/products/search/reindex
+   ```
+   （或在重启时临时设置 `ELASTICSEARCH_SYNC_ON_STARTUP=true`）；
+3. 确认 ES 中存在 `products_search_v3` 后再搜索“男装夏”；
+4. 旧 `products_search_v2` 可按需删除，避免误用/占用磁盘。
+
+> 说明：本轮没有删除用户正在运行的 `saleswithagent-elasticsearch` 容器，也没有触碰其中的 `products_search_v2` 数据。

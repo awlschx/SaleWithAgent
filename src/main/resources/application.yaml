@@ -54,8 +54,8 @@ app:
     elasticsearch:
       enabled: ${ELASTICSEARCH_ENABLED:true}
       url: ${ELASTICSEARCH_URL:http://127.0.0.1:9200}
-      # v2：mapping 增加 analysis-pinyin 拼音/首字母字段（v1 索引需重建或改用新索引）
-      index: ${ELASTICSEARCH_PRODUCT_INDEX:products_search_v2}
+      # v3：mapping 增加 analysis-pinyin 拼音/首字母字段；收紧拼音检索边界并修正搜索默认按相关性排序
+      index: ${ELASTICSEARCH_PRODUCT_INDEX:products_search_v3}
       username: ${ELASTICSEARCH_USERNAME:}
       password: ${ELASTICSEARCH_PASSWORD:}
       connect-timeout-ms: ${ELASTICSEARCH_CONNECT_TIMEOUT_MS:500}

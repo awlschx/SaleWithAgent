@@ -84,20 +84,22 @@ class ElasticsearchProductIndexClientTest {
         assertTrue(mappingBody.contains("\"product_pinyin_index\""));
         assertTrue(mappingBody.contains("\"product_pinyin_search\""));
         assertTrue(mappingBody.contains("\"edge_ngram\""));
+        assertTrue(mappingBody.contains("\"whitespace\""));
+        assertTrue(mappingBody.contains("\"min_gram\":2") || mappingBody.contains("\"min_gram\": 2"));
         assertTrue(mappingBody.contains("\"dynamic\":false") || mappingBody.contains("\"dynamic\": false"));
 
-        // 查询 DSL：多字段权重（含拼音字段）、模糊、分类过滤、排序、分页
+        // 中文查询 DSL：只走原文词法分支，不再送入拼音字段；模糊容错只作用于词法分支
         JsonNode request = objectMapper.readTree(searchBody);
         JsonNode bool = request.path("query").path("bool");
-        JsonNode multiMatch = bool.path("must").path(0).path("multi_match");
+        JsonNode should = bool.path("should");
+        assertEquals(1, should.size());
+        JsonNode multiMatch = should.path(0).path("multi_match");
         assertEquals("降噪耳机", multiMatch.path("query").asText());
         assertEquals("AUTO", multiMatch.path("fuzziness").asText());
         assertTrue(multiMatch.path("fields").toString().contains("name^4"));
-        assertTrue(multiMatch.path("fields").toString().contains("name.pinyin^3.5"));
         assertTrue(multiMatch.path("fields").toString().contains("description^1.5"));
-        assertTrue(multiMatch.path("fields").toString().contains("description.pinyin^1"));
         assertTrue(multiMatch.path("fields").toString().contains("detail^1"));
-        assertTrue(multiMatch.path("fields").toString().contains("detail.pinyin^0.5"));
+        assertTrue(!multiMatch.path("fields").toString().contains(".pinyin"));
         assertEquals("耳机", bool.path("filter").path(0).path("term").path("category.keyword").asText());
         assertEquals(5, request.path("from").asInt());
         assertEquals(5, request.path("size").asInt());
@@ -122,6 +124,45 @@ class ElasticsearchProductIndexClientTest {
 
         client.delete(9L);
         assertEquals(1, docDeleteRequests);
+    }
+
+    @Test
+    void asciiQueryUsesSeparatePinyinBranchAndRelevanceSort() throws Exception {
+        ProductSearchProperties properties = new ProductSearchProperties();
+        properties.setUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        properties.setIndex("products_search");
+        ElasticsearchProductIndexClient client = new ElasticsearchProductIndexClient(properties, objectMapper);
+
+        ProductQueryDTO query = new ProductQueryDTO();
+        query.setQ("shouji");
+        query.setPage(1);
+        query.setSize(8);
+        client.search(query);
+
+        JsonNode request = objectMapper.readTree(searchBody);
+        JsonNode bool = request.path("query").path("bool");
+        JsonNode should = bool.path("should");
+        assertEquals(2, should.size(), "拉丁查询应有原文词法 + 拼音两个 should 分支");
+
+        JsonNode lexical = should.path(0).path("multi_match");
+        assertEquals("AUTO", lexical.path("fuzziness").asText());
+        assertTrue(lexical.path("fields").toString().contains("name^4"));
+
+        JsonNode pinyin = should.path(1).path("multi_match");
+        assertEquals("shouji", pinyin.path("query").asText());
+        assertEquals("and", pinyin.path("operator").asText());
+        assertTrue(pinyin.path("fuzziness").isMissingNode() || pinyin.path("fuzziness").isNull(),
+                "拼音分支不能启用 fuzzy，否则短拼音会误召回大量无关商品");
+        String pinyinFields = pinyin.path("fields").toString();
+        assertTrue(pinyinFields.contains("name.pinyin^3.5"));
+        assertTrue(pinyinFields.contains("category.pinyin^2"));
+        assertTrue(pinyinFields.contains("spec.pinyin^1.5"));
+        assertTrue(!pinyinFields.contains("description.pinyin"));
+        assertTrue(!pinyinFields.contains("detail.pinyin"));
+
+        assertTrue(request.path("sort").path(0).has("_score"),
+                "关键词搜索默认按相关性排序，而不是 id 升序");
+        assertTrue(request.path("sort").path(1).has("id"));
     }
 
     private void handle(HttpExchange exchange) throws IOException {
