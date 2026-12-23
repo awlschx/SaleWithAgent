@@ -1,0 +1,220 @@
+# 历史归档快照：只用于政策回归评测/版本切换回放，不要作为运行中的政策文件加载。
+# 版本：2026-12-20.1（10 条规则，无 AS-003；当时订单摘要 afterSaleActive 尚未接入规则）
+# - 判定口径（v1）：仅普通订单；待发货/待收货无时限仅整单仅退款；已完成 receive_time + 7×24h 内支持仅退款/退货退款；
+#   规则未命中统一返回「不好意思，不允许退货」；真实退款由 Java 模拟完成
+schema_version: 1
+policy_id: after-sale
+policy_version: "2026-12-20.1"
+effective_from: "2026-12-20T00:00:00+08:00"
+effective_until: null
+timezone: "Asia/Shanghai"
+
+defaults:
+  decision: ineligible
+  reason_code: RULE_NOT_MATCHED
+  message: "不好意思，不允许退货"
+  citation: "仅待发货、待收货及签收后 7×24 小时内的已完成普通订单支持线上售后申请；其他订单状态、售后类型或超时情形暂不支持。"
+  guidance: "如对售后条件有疑问，可在「我的-我的售后」查看记录，或联系平台人工客服。"
+
+rules:
+  - id: AS-001
+    title: "秒杀订单不支持普通售后"
+    priority: 1000
+    when:
+      all:
+        - fact: order.order_type
+          op: eq
+          value: 1
+    decision: ineligible
+    reason_code: SECKILL_ORDER_UNSUPPORTED
+    message: "不好意思，不允许退货"
+    citation: "秒杀订单的库存扣减与释放由秒杀活动流程单独处理，暂不支持普通售后退款/退货流程。"
+    guidance: "如有售后问题，请联系平台人工客服处理。"
+
+  - id: AS-002
+    title: "换货暂不支持"
+    priority: 900
+    when:
+      all:
+        - fact: request.after_sale_type
+          op: eq
+          value: EXCHANGE
+    decision: ineligible
+    reason_code: TYPE_EXCHANGE_UNSUPPORTED
+    message: "暂不支持换货，请选择仅退款或退货退款，或联系平台人工客服。"
+    citation: "当前线上售后仅支持仅退款与退货退款，换货暂未开放线上申请。"
+    guidance: "如需换货，请联系平台人工客服。"
+
+  - id: AS-101
+    title: "待发货订单仅支持整单仅退款"
+    priority: 600
+    when:
+      all:
+        - fact: order.order_type
+          op: eq
+          value: 0
+        - fact: order.status
+          op: eq
+          value: "待发货"
+        - fact: request.after_sale_type
+          op: eq
+          value: RETURN_REFUND
+    decision: ineligible
+    reason_code: PENDING_SHIP_RETURN_REFUND_UNSUPPORTED
+    message: "不好意思，不允许退货"
+    citation: "待发货订单尚未签收，仅支持整单仅退款，不支持退货退款。"
+    guidance: "如不需要该订单，可在「我的-订单」进入订单详情，点击「申请售后」选择整单仅退款。"
+
+  - id: AS-102
+    title: "待收货订单仅支持整单仅退款"
+    priority: 590
+    when:
+      all:
+        - fact: order.order_type
+          op: eq
+          value: 0
+        - fact: order.status
+          op: eq
+          value: "待收货"
+        - fact: request.after_sale_type
+          op: eq
+          value: RETURN_REFUND
+    decision: ineligible
+    reason_code: PENDING_RECEIVE_RETURN_REFUND_UNSUPPORTED
+    message: "不好意思，不允许退货"
+    citation: "待收货订单尚未签收，仅支持整单仅退款，不支持退货退款。"
+    guidance: "如不需要该订单，可在「我的-订单」进入订单详情，点击「申请售后」选择整单仅退款。"
+
+  - id: AS-201
+    title: "待发货订单可申请整单仅退款"
+    priority: 500
+    when:
+      all:
+        - fact: order.order_type
+          op: eq
+          value: 0
+        - fact: order.status
+          op: eq
+          value: "待发货"
+        - fact: request.after_sale_type
+          op: eq
+          value: REFUND_ONLY
+    decision: eligible
+    reason_code: PENDING_SHIP_REFUND_ELIGIBLE
+    message: "订单当前为待发货，支持整单仅退款。"
+    citation: "待发货普通订单可申请整单仅退款，无时间限制；提交后由平台审核，审核通过后订单取消并模拟退款完成。"
+    guidance: "可在「我的-订单」进入订单详情，点击「申请售后」提交整单仅退款申请；最终以实际提交时的系统审核为准。"
+
+  - id: AS-202
+    title: "待收货订单可申请整单仅退款"
+    priority: 490
+    when:
+      all:
+        - fact: order.order_type
+          op: eq
+          value: 0
+        - fact: order.status
+          op: eq
+          value: "待收货"
+        - fact: request.after_sale_type
+          op: eq
+          value: REFUND_ONLY
+    decision: eligible
+    reason_code: PENDING_RECEIVE_REFUND_ELIGIBLE
+    message: "订单当前为待收货，支持整单仅退款。"
+    citation: "待收货普通订单可申请整单仅退款，无时间限制；提交后由平台审核，审核通过后订单取消并模拟退款完成。"
+    guidance: "可在「我的-订单」进入订单详情，点击「申请售后」提交整单仅退款申请；最终以实际提交时的系统审核为准。"
+
+  - id: AS-203
+    title: "已完成订单 7×24 小时内可申请退货退款"
+    priority: 480
+    when:
+      all:
+        - fact: order.order_type
+          op: eq
+          value: 0
+        - fact: order.status
+          op: eq
+          value: "已完成"
+        - fact: request.after_sale_type
+          op: eq
+          value: RETURN_REFUND
+        - fact: hours_since_receive
+          op: gte
+          value: 0
+        - fact: hours_since_receive
+          op: lte
+          value: 168
+    decision: eligible
+    reason_code: COMPLETED_RETURN_REFUND_ELIGIBLE
+    message: "订单已完成且签收未超过 7×24 小时，可申请退货退款。"
+    citation: "已完成普通订单在签收后 7×24 小时内（含边界，即 receive_time + 168 小时）可申请退货退款，可按订单行申请部分数量。"
+    guidance: "可在「我的-订单」进入订单详情，点击「申请售后」选择退货退款；审核通过后在「我的-我的售后」填写退货物流。最终以实际提交时的系统审核为准。"
+
+  - id: AS-204
+    title: "已完成订单 7×24 小时内可申请仅退款"
+    priority: 470
+    when:
+      all:
+        - fact: order.order_type
+          op: eq
+          value: 0
+        - fact: order.status
+          op: eq
+          value: "已完成"
+        - fact: request.after_sale_type
+          op: eq
+          value: REFUND_ONLY
+        - fact: hours_since_receive
+          op: gte
+          value: 0
+        - fact: hours_since_receive
+          op: lte
+          value: 168
+    decision: eligible
+    reason_code: COMPLETED_REFUND_ELIGIBLE
+    message: "订单已完成且签收未超过 7×24 小时，可申请仅退款。"
+    citation: "已完成普通订单在签收后 7×24 小时内（含边界，即 receive_time + 168 小时）可申请仅退款，可按订单行申请部分数量。"
+    guidance: "可在「我的-订单」进入订单详情，点击「申请售后」选择仅退款；提交后由平台审核，最终以实际提交时的系统审核为准。"
+
+  - id: AS-301
+    title: "已完成订单超过 7×24 小时"
+    priority: 400
+    when:
+      all:
+        - fact: order.order_type
+          op: eq
+          value: 0
+        - fact: order.status
+          op: eq
+          value: "已完成"
+        - fact: request.after_sale_type
+          op: in
+          value: [REFUND_ONLY, RETURN_REFUND]
+        - fact: hours_since_receive
+          op: gt
+          value: 168
+    decision: ineligible
+    reason_code: COMPLETED_WINDOW_EXCEEDED
+    message: "不好意思，不允许退货"
+    citation: "已完成普通订单需在签收后 7×24 小时内（含边界）申请售后；签收时间超过 168 小时的订单不支持线上仅退款或退货退款申请。"
+    guidance: "如存在质量问题等特殊情况，请联系平台人工客服核实处理。"
+
+  - id: AS-302
+    title: "已完成订单缺少签收时间"
+    priority: 450
+    when:
+      all:
+        - fact: order.order_type
+          op: eq
+          value: 0
+        - fact: order.status
+          op: eq
+          value: "已完成"
+        - fact: order.receive_time
+          op: is_null
+    decision: ineligible
+    reason_code: RECEIVE_TIME_MISSING
+    message: "不好意思，不允许退货"
+    citation: "订单已完成但缺少签收时间，系统无法核验是否在签收后 7×24 小时内；按当前线上规则暂不受理，请联系平台人工客服核实。"
+    guidance: "请联系平台人工客服核实签收时间与售后申请。"

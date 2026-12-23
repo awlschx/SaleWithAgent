@@ -43,3 +43,4 @@ __pycache__/
 agent-service/.git.bak/
 agent-service/.jbeval/
 agent-service/.tmp/
+agent-service/data/

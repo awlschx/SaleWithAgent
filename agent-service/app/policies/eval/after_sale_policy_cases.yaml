@@ -1,0 +1,470 @@
+# 售后政策回归金标集（Policy Regression Golden Set）
+#
+# 用途：改 after_sale_policy.yaml 前批量回放，自动发现 decision / reason_code / rule_id /
+#       policy_version / missing_info / 生效窗口 的行为变化。
+# 运行：python scripts/eval_after_sale_policy.py
+#
+# 口径边界：
+# - 本文件覆盖订单级规则（规则引擎与 precheck/afterSaleActive 事实）；
+# - 多次部分售后、累计数量、整单数量、金额、状态机、幂等由 Java AfterSaleService 权威处理，
+#   对应回归在 Java AfterSaleServiceIntegrationTest（含累计数量用例）。
+# - 所有时间均显式固定，避免用例随“今天”漂移；now 与 receiveTime 均为 Asia/Shanghai 时区语义。
+schema_version: 1
+policy_under_test: after_sale_policy.yaml
+notes:
+  - 基准 now：2026-12-21T12:00:00+08:00（current policy effective_from 2026-12-21T00:00:00+08:00）
+  - 167h/168h/168.1h 边界通过显式 receiveTime 表达：168h 含边界，168.1h 视为超时
+  - 历史版本快照在 app/policies/archive/，仅用于版本切换回放
+  - effective_until 过期分支使用 eval/fixtures 下的夹具政策，避免修改真实政策有效期
+
+cases:
+  # ---------------- 待发货 / 待收货 ----------------
+  - id: pending-ship-refund-only-eligible
+    category: pending_ship
+    description: 待发货普通订单，仅退款，无签收时间也允许（整单仅退款）
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "待发货"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: eligible
+      reason_code: PENDING_SHIP_REFUND_ELIGIBLE
+      matched_rule_id: AS-201
+      policy_version: "2026-12-21.2"
+      message_contains: "整单仅退款"
+
+  - id: pending-ship-return-refund-ineligible
+    category: pending_ship
+    description: 待发货普通订单不支持退货退款，统一拒绝文案
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "待发货"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: false
+    after_sale_type: RETURN_REFUND
+    expected:
+      decision: ineligible
+      reason_code: PENDING_SHIP_RETURN_REFUND_UNSUPPORTED
+      matched_rule_id: AS-101
+      message: "不好意思，不允许退货"
+
+  - id: pending-receive-refund-only-eligible
+    category: pending_receive
+    description: 待收货普通订单，仅退款，无时间限制
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "待收货"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: eligible
+      reason_code: PENDING_RECEIVE_REFUND_ELIGIBLE
+      matched_rule_id: AS-202
+      policy_version: "2026-12-21.2"
+      message_contains: "整单仅退款"
+
+  - id: pending-receive-return-refund-ineligible
+    category: pending_receive
+    description: 待收货普通订单不支持退货退款
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "待收货"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: false
+    after_sale_type: RETURN_REFUND
+    expected:
+      decision: ineligible
+      reason_code: PENDING_RECEIVE_RETURN_REFUND_UNSUPPORTED
+      matched_rule_id: AS-102
+      message: "不好意思，不允许退货"
+
+  # ---------------- 已完成 7×24h 边界 ----------------
+  - id: completed-refund-only-167h-eligible
+    category: completed_boundary
+    description: 已完成普通订单，签收 167 小时，仅退款在窗口内
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 0
+      receiveTime: "2026-12-14T13:00:00+08:00"
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: eligible
+      reason_code: COMPLETED_REFUND_ELIGIBLE
+      matched_rule_id: AS-204
+
+  - id: completed-refund-only-168h-boundary-eligible
+    category: completed_boundary
+    description: 已完成仅退款，正好 168 小时（含边界）允许
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 0
+      receiveTime: "2026-12-14T12:00:00+08:00"
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: eligible
+      reason_code: COMPLETED_REFUND_ELIGIBLE
+      matched_rule_id: AS-204
+
+  - id: completed-refund-only-168-1h-over-ineligible
+    category: completed_boundary
+    description: 已完成仅退款，签收 168.1 小时（超时）拒绝
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 0
+      receiveTime: "2026-12-14T11:54:00+08:00"
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: ineligible
+      reason_code: COMPLETED_WINDOW_EXCEEDED
+      matched_rule_id: AS-301
+      message: "不好意思，不允许退货"
+
+  - id: completed-return-refund-167h-eligible
+    category: completed_boundary
+    description: 已完成普通订单，签收 167 小时，退货退款在窗口内
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 0
+      receiveTime: "2026-12-14T13:00:00+08:00"
+      afterSaleActive: false
+    after_sale_type: RETURN_REFUND
+    expected:
+      decision: eligible
+      reason_code: COMPLETED_RETURN_REFUND_ELIGIBLE
+      matched_rule_id: AS-203
+
+  - id: completed-return-refund-168h-boundary-eligible
+    category: completed_boundary
+    description: 已完成退货退款，正好 168 小时（含边界）允许
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 0
+      receiveTime: "2026-12-14T12:00:00+08:00"
+      afterSaleActive: false
+    after_sale_type: RETURN_REFUND
+    expected:
+      decision: eligible
+      reason_code: COMPLETED_RETURN_REFUND_ELIGIBLE
+      matched_rule_id: AS-203
+
+  - id: completed-return-refund-168-1h-over-ineligible
+    category: completed_boundary
+    description: 已完成退货退款，签收 168.1 小时（超时）拒绝
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 0
+      receiveTime: "2026-12-14T11:54:00+08:00"
+      afterSaleActive: false
+    after_sale_type: RETURN_REFUND
+    expected:
+      decision: ineligible
+      reason_code: COMPLETED_WINDOW_EXCEEDED
+      matched_rule_id: AS-301
+      message: "不好意思，不允许退货"
+
+  - id: completed-naive-receive-time-interpreted-in-policy-timezone
+    category: completed_boundary
+    description: 签收时间为不带时区的 LocalDateTime，应按 Asia/Shanghai 解释（1 小时，窗口内）
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 0
+      receiveTime: "2026-12-21T11:00:00"
+      afterSaleActive: false
+    after_sale_type: RETURN_REFUND
+    expected:
+      decision: eligible
+      reason_code: COMPLETED_RETURN_REFUND_ELIGIBLE
+      matched_rule_id: AS-203
+
+  - id: completed-missing-receive-time-ineligible
+    category: missing_receive_time
+    description: 已完成但缺少签收时间，显式规则 AS-302 拒绝（不误走 need_info）
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: false
+    after_sale_type: RETURN_REFUND
+    expected:
+      decision: ineligible
+      reason_code: RECEIVE_TIME_MISSING
+      matched_rule_id: AS-302
+      message: "不好意思，不允许退货"
+
+  # ---------------- 特殊订单/请求类型 ----------------
+  - id: seckill-order-pending-ship-refund-only-eligible
+    category: seckill
+    description: 已支付秒杀订单待发货，支持整单仅退款（2026-12-21.2 对齐 Java 秒杀售后口径）
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "待发货"
+      orderType: 1
+      receiveTime: null
+      paidAt: "2026-12-21T10:00:00+08:00"
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: eligible
+      reason_code: PENDING_SHIP_REFUND_ELIGIBLE
+      matched_rule_id: AS-201
+      policy_version: "2026-12-21.2"
+      message_contains: "整单仅退款"
+
+  - id: seckill-pending-ship-return-refund-ineligible
+    category: seckill
+    description: 秒杀待发货订单仍不支持退货退款，待发货状态统一拒绝文案
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "待发货"
+      orderType: 1
+      receiveTime: null
+      paidAt: "2026-12-21T10:00:00+08:00"
+      afterSaleActive: false
+    after_sale_type: RETURN_REFUND
+    expected:
+      decision: ineligible
+      reason_code: PENDING_SHIP_RETURN_REFUND_UNSUPPORTED
+      matched_rule_id: AS-101
+      message: "不好意思，不允许退货"
+
+  - id: seckill-completed-return-refund-in-window-ineligible
+    category: seckill
+    description: 已完成秒杀订单窗口内也不支持退货退款，提示“秒杀订单仅支持仅退款”
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 1
+      receiveTime: "2026-12-21T11:00:00+08:00"
+      paidAt: "2026-12-20T10:00:00+08:00"
+      afterSaleActive: false
+    after_sale_type: RETURN_REFUND
+    expected:
+      decision: ineligible
+      reason_code: SECKILL_RETURN_REFUND_UNSUPPORTED
+      matched_rule_id: SK-002
+      message_contains: "秒杀订单仅支持仅退款"
+
+  - id: seckill-completed-refund-only-in-window-eligible
+    category: seckill
+    description: 已完成秒杀订单在 7×24h 内支持整单仅退款
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 1
+      receiveTime: "2026-12-21T11:00:00+08:00"
+      paidAt: "2026-12-20T10:00:00+08:00"
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: eligible
+      reason_code: COMPLETED_REFUND_ELIGIBLE
+      matched_rule_id: AS-204
+      policy_version: "2026-12-21.2"
+
+  - id: seckill-unpaid-pending-ship-refund-ineligible
+    category: seckill
+    description: 秒杀订单尚未支付（paidAt=null），待发货状态也不能申请售后
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "待发货"
+      orderType: 1
+      receiveTime: null
+      paidAt: null
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: ineligible
+      reason_code: SECKILL_PAYMENT_REQUIRED
+      matched_rule_id: SK-001
+      message_contains: "尚未支付"
+
+  - id: exchange-request-ineligible
+    category: exchange
+    description: 换货暂不支持，不落入默认“不允许退货”而是给出换货暂不支持提示
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 0
+      receiveTime: "2026-12-20T12:00:00+08:00"
+      afterSaleActive: false
+    after_sale_type: EXCHANGE
+    expected:
+      decision: ineligible
+      reason_code: TYPE_EXCHANGE_UNSUPPORTED
+      matched_rule_id: AS-002
+      message_contains: "换货"
+
+  - id: pending-payment-default-ineligible
+    category: default_status
+    description: 待支付订单命中默认兜底（规则未命中）
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "待支付"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: ineligible
+      reason_code: RULE_NOT_MATCHED
+      matched_rule_id: null
+      message: "不好意思，不允许退货"
+
+  - id: canceled-order-default-ineligible
+    category: default_status
+    description: 已取消订单命中默认兜底（规则未命中）
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已取消"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: ineligible
+      reason_code: RULE_NOT_MATCHED
+      matched_rule_id: null
+      message: "不好意思，不允许退货"
+
+  # ---------------- 已有进行中的售后（AS-003） ----------------
+  - id: active-after-sale-pending-ship-ineligible
+    category: active_after_sale
+    description: 待发货订单已有进行中售后，预检拒绝重复申请
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "待发货"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: true
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: ineligible
+      reason_code: AFTER_SALE_ALREADY_ACTIVE
+      matched_rule_id: AS-003
+      message_contains: "已有进行中的售后"
+
+  - id: active-after-sale-completed-return-ineligible
+    category: active_after_sale
+    description: 已完成订单在窗口内但已有进行中售后，仍由 AS-003 拒绝重复预检
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 0
+      receiveTime: "2026-12-21T11:00:00+08:00"
+      afterSaleActive: true
+    after_sale_type: RETURN_REFUND
+    expected:
+      decision: ineligible
+      reason_code: AFTER_SALE_ALREADY_ACTIVE
+      matched_rule_id: AS-003
+
+  # ---------------- 缺失事实 → need_info ----------------
+  - id: missing-order-status-need-info
+    category: missing_fact
+    description: 订单状态缺失时不猜结论，返回 need_info 并要求补充“订单当前状态”
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: null
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: need_info
+      reason_code: MISSING_FACTS
+      matched_rule_id: null
+      policy_version: "2026-12-21.2"
+      missing_info:
+        - "订单当前状态"
+
+  # ---------------- 版本切换：旧归档策略 vs 当前策略 ----------------
+  - id: old-policy-active-after-sale-allowed-v1
+    category: version_switch
+    description: 旧版 2026-12-20.1 无 AS-003，相同事实在旧版回放为 AS-201 eligible（证明版本切换会影响结论）
+    policy_file: archive/after_sale_policy_2026-12-20.1.yaml
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "待发货"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: true
+    after_sale_type: REFUND_ONLY
+    expected:
+      decision: eligible
+      reason_code: PENDING_SHIP_REFUND_ELIGIBLE
+      matched_rule_id: AS-201
+      policy_version: "2026-12-20.1"
+
+  - id: old-policy-completed-return-refund-eligible-v1
+    category: version_switch
+    description: 旧版政策普通已完退货退款回归（避免归档快照规则损坏）
+    policy_file: archive/after_sale_policy_2026-12-20.1.yaml
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "已完成"
+      orderType: 0
+      receiveTime: "2026-12-21T11:00:00+08:00"
+      afterSaleActive: false
+    after_sale_type: RETURN_REFUND
+    expected:
+      decision: eligible
+      reason_code: COMPLETED_RETURN_REFUND_ELIGIBLE
+      matched_rule_id: AS-203
+      policy_version: "2026-12-20.1"
+
+  # ---------------- 生效窗口（未生效/已过期） ----------------
+  - id: current-policy-not-yet-effective
+    category: effective_window
+    description: 当前政策 2026-12-21T00:00 生效；2026-12-20 回放必须 fail closed
+    now: "2026-12-20T12:00:00+08:00"
+    order:
+      status: "待发货"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected_error: PolicyNotEffectiveError
+
+  - id: old-policy-not-yet-effective
+    category: effective_window
+    description: 旧版 2026-12-20.1 在 2026-12-19 尚未生效
+    policy_file: archive/after_sale_policy_2026-12-20.1.yaml
+    now: "2026-12-19T12:00:00+08:00"
+    order:
+      status: "待发货"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected_error: PolicyNotEffectiveError
+
+  - id: fixture-policy-expired-window
+    category: effective_window
+    description: 夹具政策 effective_until 已过，必须抛 PolicyNotEffectiveError（不继续求值）
+    policy_file: eval/fixtures/after_sale_policy_window_expired_fixture.yaml
+    now: "2026-12-21T12:00:00+08:00"
+    order:
+      status: "待发货"
+      orderType: 0
+      receiveTime: null
+      afterSaleActive: false
+    after_sale_type: REFUND_ONLY
+    expected_error: PolicyNotEffectiveError
