@@ -1,0 +1,71 @@
+# 三层意图路由 L1 规则（高精度、确定性、可版本化）
+# 优先级数字越大越先命中；命中后不再走 embedding/LLM。
+# 规则要保守：只收明确业务入口，宽泛表达交给 embedding + LLM 判断。
+version: intent-rules-v1
+rules:
+  - id: after_sale_explicit
+    agent: after_sale_agent
+    priority: 100
+    patterns:
+      - '售后'
+      - '退款'
+      - '退货'
+      - '换货'
+      - '仅退款'
+      - '退货退款'
+      - '退货物流'
+      - '投诉'
+      - '能退吗|可以退吗|怎么退|退吗'
+      - '退款进度|退款到哪|多久退款|退款多久'
+
+  - id: checkout_preview
+    agent: order_agent
+    priority: 95
+    patterns:
+      - '(用券|用优惠券).{0,8}(多少钱|试算|总价|合计|优惠后)'
+      - '(下单|结算).{0,8}(多少钱|试算|总价|合计|金额)'
+      - '订单试算|金额试算|订单预览'
+
+  - id: coupon_explicit
+    agent: coupon_agent
+    priority: 90
+    patterns:
+      - '优惠券'
+      - '领券'
+      - '领.{0,4}券'
+      - '我的券'
+      - '满减券'
+      - '券.{0,6}(过期|可用|能用|使用规则|怎么用|在哪领)'
+
+  - id: account_explicit
+    agent: account_agent
+    priority: 80
+    patterns:
+      - '购物车'
+      - '收藏夹|收藏商品|收藏店铺|取消收藏|我的收藏'
+      - '收货地址|地址管理|新增地址|修改地址|删除地址|设为默认地址|默认地址'
+      - '清空购物车|购物车.{0,5}(数量|勾选|删除|结算)'
+
+  - id: order_explicit
+    agent: order_agent
+    priority: 70
+    patterns:
+      - '订单号|我的订单|查订单|订单查询|订单状态|订单详情'
+      - '订单.{0,6}(发货|物流|状态|详情|取消|支付|收货|评价|再次购买)'
+      - '取消订单|确认收货|订单支付|订单评价|再次购买'
+      - '发货了吗|物流信息|快递到哪|待发货|待收货|待支付'
+
+  - id: shopping_explicit
+    agent: shopping_agent
+    priority: 50
+    patterns:
+      - '商品详情|产品详情|商品评价|评价原文|评价汇总'
+      - '对比.{0,8}(商品|款|型号)|比较.{0,8}(商品|款|型号)'
+      - '找.{0,8}(商品|一款)|推荐.{0,8}(商品|一款|一件)|搜.{0,6}商品'
+
+  - id: general_greeting
+    agent: general_agent
+    priority: 10
+    patterns:
+      - '^(你好|您好|嗨|hello|hi|谢谢|多谢|再见|拜拜)[!！。,.，\s]*$'
+      - '^(你是谁|你能做什么|帮助|help)[?？!！。,.，\s]*$'

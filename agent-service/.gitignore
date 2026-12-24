@@ -1,0 +1,22 @@
+# Secrets / environment
+.env
+.env.*
+!.env.example
+
+# Python runtime / tooling
+.venv/
+__pycache__/
+*.pyc
+data/
+*.log
+
+# IDE / local test metadata
+.idea/
+.jbeval/
+.acl-repair/
+
+# Generated reports
+policy-eval-report.json
+policy-governance-report.json
+policy_eval_report.json
+policy_governance_report.json

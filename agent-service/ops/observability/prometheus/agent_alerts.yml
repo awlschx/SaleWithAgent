@@ -1,0 +1,115 @@
+# Prometheus 告警规则（与进程内 alert 逻辑互补；阈值按生产流量调优后由 Alertmanager 接管通知）
+# 指标由 Python Agent `/metrics` 导出（prometheus_client），抓取 job 示例见 ops/observability/README.md
+groups:
+  - name: agent-service-observability
+    interval: 30s
+    rules:
+      - alert: AgentPolicyIndexUnavailable
+        expr: agent_policy_index_available == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: agent-service
+        annotations:
+          summary: "售后政策向量索引不可用"
+          description: >-
+            policies 集合缺失、未加载或未包含当前 policy_version；search_after_sale_policy 会 fail closed，
+            请执行 python -m app.create_policy_milvus 重建索引。
+
+      - alert: AgentPolicyRagEmptyRateHigh
+        expr: |
+          (
+            sum(rate(agent_policy_rag_requests_total{outcome="empty"}[5m]))
+            /
+            clamp_min(sum(rate(agent_policy_rag_requests_total{outcome=~"ok|empty"}[5m])), 1e-9)
+          ) >= 0.3
+          and
+          sum(increase(agent_policy_rag_requests_total{outcome=~"ok|empty"}[5m])) >= 20
+        for: 5m
+        labels:
+          severity: high
+          service: agent-service
+        annotations:
+          summary: "政策 RAG 空命中率异常"
+          description: >-
+            最近 5 分钟空命中次数 / (非空命中 + 空命中) >= 0.3 且有效查询 >= 20；
+            检查 policy_version 是否与索引一致、条款措辞或 embedding 是否异常。
+
+      - alert: AgentToolErrorRateSpike
+        expr: |
+          (
+            sum(rate(agent_tool_calls_total{outcome!="ok"}[5m]))
+            /
+            clamp_min(sum(rate(agent_tool_calls_total[5m])), 1e-9)
+          ) >= 0.2
+          and
+          sum(increase(agent_tool_calls_total[5m])) >= 20
+        for: 5m
+        labels:
+          severity: high
+          service: agent-service
+        annotations:
+          summary: "Agent 工具错误率异常升高"
+          description: >-
+            最近 5 分钟工具调用失败率 >= 0.2；结合 agent_java_requests_total 的 outcome/error_code
+            查看 40006/40013/超时等上游问题，以及 agent_planner_routing_mismatch_total 排查选错工具。
+
+      - alert: AgentFallbackRateSpike
+        expr: |
+          (
+            sum(rate(agent_fallbacks_total[5m]))
+            /
+            clamp_min(sum(rate(agent_turns_total[5m])), 1e-9)
+          ) >= 0.1
+          and
+          sum(increase(agent_turns_total[5m])) >= 10
+        for: 5m
+        labels:
+          severity: high
+          service: agent-service
+        annotations:
+          summary: "Agent fallback 率异常升高"
+          description: >-
+            最近 5 分钟 fallback 事件 / 轮次 >= 0.1；按 goal/failure_code/stage 维度定位
+            planner_invalid、工具超时、回答硬校验或 SSE 超时。
+
+      - alert: AgentPlannerInvalidRateSpike
+        expr: |
+          (
+            sum(rate(agent_planner_invalid_total[5m]))
+            /
+            clamp_min(
+              sum(rate(agent_planner_invalid_total[5m])) + sum(rate(agent_planner_plans_total[5m])),
+              1e-9
+            )
+          ) >= 0.1
+          and
+          sum(increase(agent_planner_invalid_total[5m])) >= 5
+        for: 5m
+        labels:
+          severity: medium
+          service: agent-service
+        annotations:
+          summary: "planner invalid 率异常升高"
+          description: >-
+            planner 校验失败（参数不合法/未知工具/选错工具/空计划）比例 >= 0.1；
+            查看 agent_planner_invalid_total 的 reason 与 agent_planner_routing_mismatch_total。
+
+      - alert: AgentJavaInternalRequestErrorSpike
+        expr: |
+          (
+            sum(rate(agent_java_requests_total{outcome!="ok"}[5m]))
+            /
+            clamp_min(sum(rate(agent_java_requests_total[5m])), 1e-9)
+          ) >= 0.2
+          and
+          sum(increase(agent_java_requests_total[5m])) >= 10
+        for: 5m
+        labels:
+          severity: medium
+          service: agent-service
+        annotations:
+          summary: "Python 调 Java 内部接口错误率升高"
+          description: >-
+            按 error_code/outcome 区分 40006（订单不存在/越权）、40013（售后单不存在/越权）、
+            400xx 业务拒绝、timeout 与 transport_error。

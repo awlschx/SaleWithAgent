@@ -1,0 +1,29 @@
+# 回归评测夹具：仅用于验证政策生效窗口的 effective_until 过期分支（真实业务政策不引用本文件）。
+schema_version: 1
+policy_id: after-sale-window-fixture
+policy_version: "window-expired-fixture"
+effective_from: "2026-12-01T00:00:00+08:00"
+effective_until: "2026-12-20T00:00:00+08:00"
+timezone: "Asia/Shanghai"
+
+defaults:
+  decision: ineligible
+  reason_code: RULE_NOT_MATCHED
+  message: "不好意思，不允许退货"
+  citation: "夹具默认条款"
+  guidance: ""
+
+rules:
+  - id: FIX-001
+    title: "过期窗口夹具规则"
+    priority: 1
+    when:
+      all:
+        - fact: order.status
+          op: eq
+          value: "永远不会命中"
+    decision: eligible
+    reason_code: FIXTURE_NEVER_MATCH
+    message: "夹具规则"
+    citation: "夹具条款"
+    guidance: ""

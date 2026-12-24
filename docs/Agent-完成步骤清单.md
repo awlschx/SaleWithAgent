@@ -1,6 +1,6 @@
 # Agent 完成步骤清单
 
-> 更新时间：2026-12-23
+> 更新时间：2026-12-24
 > 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）+ Java 售后规则元数据化/Java precheck 权威决策/Python 政策逐条对齐/RAG 重建回执与发布 manifest（见第二十七节）+ 举报中心/意见反馈数据落库（reports/feedbacks + POST /api/reports、POST /api/feedback，见第三十一节）+ 经营看板 GMV 趋势图（前端 SVG 折线/面积图，见第三十二节）+ Elasticsearch 商品搜索升级（商品描述/详情字段 + ES 索引/MySQL 降级/重建接口，见第三十五节）+ ES 拼音检索（analysis-pinyin 插件/索引 v2/拼音与首字母查询，见第三十六节）+ 搜索误召回修复（中文查询不查拼音字段/短字段拼音/默认相关性排序/索引 v3，见第三十七节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
@@ -2548,3 +2548,41 @@ products_search_v3
 4. 旧 `products_search_v2` 可按需删除，避免误用/占用磁盘。
 
 > 说明：本轮没有删除用户正在运行的 `saleswithagent-elasticsearch` 容器，也没有触碰其中的 `products_search_v2` 数据。
+
+---
+
+## 三十八、单仓迁移：agent-service 并入 Java 仓库（2026-12-24）
+
+### 1. 现状与目标
+
+- 迁移前：Java `C:\SalesWithAgent\SalesWIthAgent` 与 Python `C:\agent-service` 是两个独立 Git 仓库；GitHub Actions 需跨仓 checkout（`AGENT_SERVICE_REPOSITORY` / `JAVA_REPO_REPOSITORY` + Token）才能完成政策门禁。
+- 迁移后：Python 整体位于本仓库 `agent-service/` 子目录，与 Java 同仓、同分支、同 PR；`agent-service/.docs/` 按约定保留；旧的 `C:\agent-service` 只剩空目录占位；本地开发统一使用 `C:\SalesWithAgent\SalesWIthAgent\agent-service`。
+- **Java 业务源码未改**：Controller / Service / Repository / 前端静态资源均未触碰；仅调整仓库结构、忽略规则、CI 与 Python 侧路径解析。
+
+### 2. 改动清单
+
+| 位置 | 改动 |
+|---|---|
+| `agent-service/` | 导入 Python 服务源码（app / scripts / ops / requirements.txt 等）；移除原独立 `.git`（备份在仓库外）；删除嵌套 `agent-service/.github`，避免 GitHub 忽略嵌套 workflow |
+| `agent-service/.env` / `.gitignore` / `.env.example` | `.env` 不进版本库（本地保留）；新增 `agent-service/.gitignore`（`.env`、`.venv/`、`__pycache__/`、`data/`、`*.log`、`.idea/`、`.jbeval/`、`.acl-repair/`、报告 JSON 等）；新增 `.env.example`（只列 key，不含值） |
+| 根 `.gitignore` | Python 规则保留并补充 `agent-service/data/` |
+| `agent-service/app/milvus.py` | Milvus Lite URI 不再硬编码 `C:/agent-service/data/milvus.db`，改为按 `__file__` 推导到 `agent-service/data/milvus.db` |
+| `agent-service/app/policy_governance.py` | `resolve_java_root` 增加单仓根目录候选 `ROOT.parent`，保留旧布局兼容回退 |
+| `agent-service/scripts/test_policy_governance.py`、`test_ui_action_registry.py` | 更新单仓路径：workflow 断言指向根 `.github/workflows/policy-governance.yml`，前端契约文件优先取 `ROOT.parent/src/.../SupportView.js` |
+| `agent-service/ops/policy/README.md` 与脚本 docstring | 本地命令 `--java-root` 改为 `..`；CI 说明更新为单仓 workflow |
+| `.github/workflows/policy-governance.yml` | Python 政策门禁并入 Java 现有 workflow：单次同仓 checkout；移除跨仓变量/Token 与跳过分支；触发路径合并 Java + Python 治理路径；`working-directory: agent-service`、`--java-root ..`；artifact 上传 `agent-service/data/policy_*.json` |
+| `agent-service/.docs/` | 按用户要求保留（Python 侧完成清单/演进路线/接入指引） |
+
+### 3. 验证
+
+- `python scripts/test_policy_governance.py`：通过（版本同步、规则冲突分析、门禁工作流 YAML 解析、发布 dry-run 指引）。
+- `python scripts/test_ui_action_registry.py`：通过（新路径下成功读取 Java `SupportView.js` 前端契约）。
+- `python scripts/ci_policy_gate.py --java-root .. --eval-report data/policy_eval_report.json --json-report data/policy_governance_report.json`：PASS；版本三处一致 `2026-12-21.2`，Python/Java 规则 12/12 对齐，`shadowed=0 unreachable=0 same_priority=0 overlap=19`，政策回归 28/28 通过。
+- `python scripts/check_policy_version_sync.py --java-root ..`：OK（三处版本一致）。
+- 未执行：Java 测试套件（本次未改 Java 源码）、真实 GitHub Actions 首次运行（推送后验证）。
+
+### 4. 迁移操作记录与待办
+
+- 本地保留的原始改动：Java `docs/视觉方案对比` 的未提交修改已 `git stash`，stash 名称 `wip: docs visual comparison before monorepo migration 2026-12-24`，未混入本次迁移提交。
+- 迁移前备份（仓库外）：`agent-service` 源码压缩包、原独立 `.git`、旧空壳 `C:\SalesWithAgent\agent-service` 目录。
+- 待办：推送 `chore/merge-agent-service` 并创建 PR；CI 首跑通过后合并；合并后可在 GitHub Settings 清理原跨仓变量/Secrets（`AGENT_SERVICE_REPOSITORY` / `AGENT_SERVICE_REF` / `AGENT_SERVICE_TOKEN` / `JAVA_REPO_REPOSITORY` / `JAVA_REPO_REF` / `JAVA_REPO_TOKEN`）；若旧独立 Python GitHub 仓仍存在，后续归档停用。
