@@ -10,6 +10,7 @@ import asyncio
 import time
 
 from app import alerts, metrics
+from app.benchmark_timing import emit
 from app.after_sale_rules import PolicyConfigError, get_policy
 from app.logging import log
 from app.policy_rag import policy_index_status
@@ -65,6 +66,7 @@ def record_java_call(*, tool: str, method: str, path: str, status_code: int,
 
 def record_tool_result(*, tool: str, content: str, duration_s: float) -> str:
     outcome = metrics.observe_tool_result(tool=tool, content=content, duration_s=duration_s)
+    emit("tool", tool=tool, duration_ms=duration_s * 1000, outcome=outcome)
     alerts.get_event_window().record("tool_ok" if outcome == "ok" else "tool_error")
     if outcome != "ok":
         log.warning("tool_metrics tool=%s outcome=%s duration_ms=%.1f",
@@ -74,11 +76,13 @@ def record_tool_result(*, tool: str, content: str, duration_s: float) -> str:
 
 def record_tool_exception(*, tool: str, duration_s: float) -> None:
     metrics.observe_tool_exception(tool=tool, duration_s=duration_s)
+    emit("tool", tool=tool, duration_ms=duration_s * 1000, outcome="exception")
     alerts.get_event_window().record("tool_error")
 
 
 def record_planner_plan(*, goal: str, steps: list[dict]) -> None:
     metrics.observe_planner_plan(goal=goal, steps=steps)
+    emit("planner_plan", goal=str(goal or "unknown"), tools=[str(s.get("tool")) for s in steps if isinstance(s, dict)])
     alerts.get_event_window().record("planner_ok")
     goal = str(goal or "unknown")
     for step in steps or []:
@@ -101,17 +105,20 @@ def record_planner_plan(*, goal: str, steps: list[dict]) -> None:
 
 def record_planner_invalid(*, goal: str, reason: str) -> None:
     metrics.observe_planner_invalid(goal=goal, reason=reason)
+    emit("planner_invalid", goal=str(goal), reason=str(reason))
     alerts.get_event_window().record("planner_invalid")
 
 
 def record_turn(*, goal: str, status: str, failure_code: str | None = None,
                 legacy: bool = False) -> None:
     metrics.observe_turn(goal=goal, status=status, failure_code=failure_code, legacy=legacy)
+    emit("turn", goal=str(goal), status=str(status), failure_code=str(failure_code) if failure_code else None)
     alerts.get_event_window().record("turn")
 
 
 def record_fallback(*, goal: str, failure_code: str, stage: str) -> None:
     metrics.observe_fallback(goal=goal, failure_code=failure_code, stage=stage)
+    emit("fallback", goal=str(goal), failure_code=str(failure_code), stage=str(stage))
     alerts.get_event_window().record("fallback")
 
 
@@ -125,6 +132,8 @@ def record_intent_route(*, layer: str, agent: str, outcome: str,
         layer=layer, agent=agent, outcome=outcome,
         confidence=confidence, duration_s=duration_s,
     )
+    emit("intent_route", layer=str(layer), agent=str(agent), outcome=str(outcome),
+         confidence=float(confidence), duration_ms=duration_s * 1000)
 
 
 def record_agent_write(*, action: str, execution: str, risk: str,

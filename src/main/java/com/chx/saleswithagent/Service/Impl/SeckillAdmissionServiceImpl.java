@@ -13,6 +13,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
@@ -41,8 +42,31 @@ public class SeckillAdmissionServiceImpl implements SeckillAdmissionService {
     @Resource
     private MeterRegistry meterRegistry;
 
+    /** Kafka 模式动态熔断：可选依赖，纯单测 new 实例时保持旧行为 */
+    @Resource
+    private com.chx.saleswithagent.Service.SeckillCircuitBreaker seckillCircuitBreaker;
+
+    private final boolean admissionEnabled;
+
+    public SeckillAdmissionServiceImpl(@Value("${app.outbox.mode:in-process}") String outboxMode) {
+        this.admissionEnabled = "kafka".equalsIgnoreCase(outboxMode);
+    }
+
+    @Override
+    public boolean isAdmissionEnabled() {
+        return admissionEnabled && (seckillCircuitBreaker == null || seckillCircuitBreaker.allowsAdmission());
+    }
+
     @Override
     public SeckillSubmitVO submit(long activityId, long productId, long userId, Long addressId) {
+        if (!admissionEnabled) {
+            return failed("ADMISSION_DISABLED", "秒杀暂未开放");
+        }
+        if (seckillCircuitBreaker != null && seckillCircuitBreaker.isOpen()) {
+            log.warn("秒杀受理被动态熔断拒绝 activityId={} productId={} userId={} reason={}",
+                    activityId, productId, userId, seckillCircuitBreaker.snapshot().reason());
+            return failed("SYSTEM_BUSY", "秒杀暂不可用，请稍后再试");
+        }
         if (activityId <= 0 || productId <= 0 || userId <= 0) {
             throw new BizException(ErrorCode.COMMON_ERROR, "参数不合法");
         }

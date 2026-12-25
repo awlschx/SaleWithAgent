@@ -11,6 +11,8 @@ import com.chx.saleswithagent.Result.Result;
 import com.chx.saleswithagent.Service.ProductsService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -75,11 +77,21 @@ public class InternalController {
     }
 
     /*
-    *获取历史上下文
+    *获取历史上下文（纵深校验会话归属：非本人会话返回 403，不存在返回 404）
      */
     @GetMapping("/conversations/{id}/context")
-    public Result agentGetContext(@PathVariable int id,@RequestParam int beforeMessageId){
-        return Result.ok(supportRepository.getMessages(id,AGENT_LIMIT, (long) beforeMessageId));
+    public ResponseEntity<Result<?>> agentGetContext(@PathVariable int id, @RequestParam int beforeMessageId){
+        long userId = UserContext.requireUserId();
+        Long ownerId = supportRepository.findConversationOwner(id);
+        if (ownerId == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Result.fail(404, "会话不存在"));
+        }
+        if (userId <= 0 || !ownerId.equals(userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Result.fail(403, "非当前用户会话"));
+        }
+        return ResponseEntity.ok(Result.ok(supportRepository.getMessages(id, AGENT_LIMIT, (long) beforeMessageId)));
     }
 
     /*

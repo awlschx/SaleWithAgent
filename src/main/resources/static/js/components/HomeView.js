@@ -21,6 +21,7 @@ Comps.HomeView = {
             activityEndAt: a.endAt,
             activityStatus: a.status,
             frozen: a.frozen,
+            admissionEnabled: a.admissionEnabled,
           });
         }
       }
@@ -88,13 +89,14 @@ Comps.HomeView = {
     /* 新秒杀活动状态以服务端活动时间/冻结状态为准，前端只负责展示与禁用 */
     skState(p) {
       if (p.activityStatus === 2) return 'ENDED';
+      if (p.admissionEnabled === false) return 'UNAVAILABLE';
       if (p.frozen === 1) return 'FROZEN';
       if (this.now < p.activityStartAt) return 'NOT_STARTED';
       if (this.now >= p.activityEndAt) return 'ENDED';
       return 'ACTIVE';
     },
     skStateText(p) {
-      return { ENDED: '已结束', FROZEN: '活动已停止', NOT_STARTED: '即将开始', ACTIVE: '进行中' }[this.skState(p)];
+      return { UNAVAILABLE: '暂未开放', ENDED: '已结束', FROZEN: '活动已停止', NOT_STARTED: '即将开始', ACTIVE: '进行中' }[this.skState(p)];
     },
     skTimeText(p) {
       const st = this.skState(p);

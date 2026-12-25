@@ -3,9 +3,7 @@ import os
 
 import httpx
 import json
-from fastapi import APIRouter
-from fastapi import HTTPException
-from fastapi import Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app import observability, turn_budget
 from app.DTO.chat_request import chat_request
@@ -18,11 +16,15 @@ from app.http_client import get_client
 from app.logging import log
 from app.prompts.system import PROMPT_VER
 from app.redis_client import get_redis
+from app.routes.auth import verify_internal_token
 from app.save_focus import derive_focus, fabrication_problems, turn_tool_results, save_focus, retry_reason
 
-chat_router = APIRouter(prefix="/agent")
-JAVA_BASE_URL = os.environ["JAVA_BASE_URL"]
-INTERNAL_TOKEN = os.environ["INTERNAL_TOKEN"]
+chat_router = APIRouter(
+    prefix="/agent",
+    dependencies=[Depends(verify_internal_token)],
+)
+JAVA_BASE_URL = os.environ.get("JAVA_BASE_URL", "")
+INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "")
 
 
 FABRICATION_FALLBACK = "商品检索暂时异常，请稍后再试。"

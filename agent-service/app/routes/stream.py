@@ -3,20 +3,15 @@
 
 事件协议（id 递增，空行分隔）：
     start  {conversation_id}
-    tool   {name}                模型开始调工具（前端显示"正在检索商品…"）
-    token  {text}                增量文本
-    reset  {reason}              校验不通过：前端清空本条气泡（编造）
-    done   {content, status}     最终文本（reset 后为兜底文案）
-    error  {message}             异常（流已开始，只能用事件表达）
+    tool      {name}             工具开始执行（前端显示查询进度）
+    progress  {stage}            回复正在生成或校验
+    done      {content, status}  最终校验后的正文或兜底文案
+    error     {message}          异常（流已开始，只能用事件表达）
 
-与 /agent/chat 的差异（都是 SSE 的固有限制，不是偷懒）：
-  1. **已发出的 token 无法撤回**。编造校验只能在流结束时做，用 reset 事件让前端回滚；
-     也因为"重试会让用户看到一次闪现"，这条路径**不做自动重试**——非流式路径仍然重试。
-  2. **tool_miss 只告警不 reset**。非流式路径会让模型重试，流式里重置一句合法反问
-     （"你想要什么价位？"）反而更糟。
-  3. 心跳 15s：工具检索期间可能静默数秒，不发心跳会被代理当空闲连接掐掉。
-  4. 整轮预算 TURN_BUDGET_S（默认 45s，必须小于 Java 同步 readTimeout=60s）：
-     预算按"请求进入 → 流结束"算，超时发 error 帧（本轮响应超时），Java 负责落兜底。
+模型产生的正文只在图完成校验后通过 done 一次性发送，避免金额、售后资格或操作结果
+在校验前被用户看到。所有模型正文统一遵守该规则，进度和心跳仍实时推送。
+旧图保留原有商品溯源校验与 tool_miss 告警逻辑，同样只在校验结束后发送正文。
+整轮预算 TURN_BUDGET_S 内保持 15s 心跳，超时仅发 error 帧，由 Java 落库兜底。
 
 可测试性：`sse_events()` 接受注入的 agent/redis，纯逻辑单测不需要 key 和网络。
 """
@@ -27,7 +22,7 @@ from time import monotonic
 from typing import AsyncIterator
 
 from langchain_core.messages import AIMessage, AIMessageChunk
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from app import observability, turn_budget
@@ -35,15 +30,20 @@ from app.DTO.chat_request import chat_request
 from app.context import user_id_var
 from app.get_history import fetch_history
 from app.graph1 import runtime as graph_runtime
+from app.graph1.failure_code import fallback_message, failure_code_from_violations
 from app.http_client import get_client
 from app.logging import log
 from app.redis_client import get_redis
+from app.routes.auth import verify_internal_token
 from app.routes.chat import BUYING_HINTS, FABRICATION_FALLBACK
 from app.save_focus import derive_focus, fabrication_problems, retry_reason, save_focus
 from app.semantic_memory import search_user_memories
 from app.tools import fetch_user_profile_snapshot
 
-stream_router = APIRouter(prefix="/agent")
+stream_router = APIRouter(
+    prefix="/agent",
+    dependencies=[Depends(verify_internal_token)],
+)
 
 # 测试可注入 fake agent；生产为 None，chat_stream 会从 graph1.runtime 取已初始化的编译图
 agent = None
@@ -131,34 +131,57 @@ async def sse_events(
     if user_id is not None:
         user_id_var.set(user_id)      # 工具在别的线程/任务里读这个上下文变量
 
+    ids = Ids()
+    # 绝对截止时间必须在任何路由/checkpoint 读取之前建立：意图路由、checkpoint、
+    # LLM、工具、最终校验共用同一份预算，不能在 resolve_run 之后才计时。
+    deadline = monotonic() + max(0.01, max_seconds)
+    yield frame("start", {"conversation_id": conversation_id}, ids.next())
+
     # 第二阶段：生产 AgentDispatcher 负责按 Agent 选择独立 checkpoint thread；
     # 兼容旧 FakeAgent/旧单图（无 resolve_run）仍走 prepare_run。
     run_agent = agent_obj
     extra_context: dict = {}
-    if hasattr(agent_obj, "resolve_run"):
-        plan = await agent_obj.resolve_run(
-            messages=messages,
-            user_message=user_message,
-            conversation_id=conversation_id,
-            focus=focus,
-            profile=profile,
-            memories=memories,
-        )
-        run_agent = plan.graph
-        run_input, run_config = plan.run_input, plan.run_config
-        extra_context = dict(plan.context or {})
-    else:
-        # 会话级 thread + checkpointer：挂起的 HITL 用 Command(resume=...) 恢复；
-        # 已有图状态的普通新一轮只追加新用户消息，避免和 DB 历史重复。
-        run_input, run_config = await graph_runtime.prepare_run(
-            agent_obj,
-            messages=messages,
-            user_message=user_message,
-            conversation_id=conversation_id,
-        )
-
-    ids = Ids()
-    yield frame("start", {"conversation_id": conversation_id}, ids.next())
+    try:
+        remaining = max(0.01, deadline - monotonic())
+        if hasattr(agent_obj, "resolve_run"):
+            plan = await asyncio.wait_for(
+                agent_obj.resolve_run(
+                    messages=messages,
+                    user_message=user_message,
+                    conversation_id=conversation_id,
+                    focus=focus,
+                    profile=profile,
+                    memories=memories,
+                    deadline=deadline,
+                ),
+                timeout=remaining,
+            )
+            run_agent = plan.graph
+            run_input, run_config = plan.run_input, plan.run_config
+            extra_context = dict(plan.context or {})
+        else:
+            # 会话级 thread + checkpointer：挂起的 HITL 用 Command(resume=...) 恢复；
+            # 已有图状态的普通新一轮只追加新用户消息，避免和 DB 历史重复。
+            run_input, run_config = await asyncio.wait_for(
+                graph_runtime.prepare_run(
+                    agent_obj,
+                    messages=messages,
+                    user_message=user_message,
+                    conversation_id=conversation_id,
+                ),
+                timeout=remaining,
+            )
+    except Exception as e:
+        timed_out = turn_budget.is_timeout_error(e) or monotonic() >= deadline
+        log.error("stream 路由/checkpoint 失败 cid=%s timed_out=%s err=%r",
+                  conversation_id, timed_out, e)
+        code = "timeout" if timed_out else "internal_error"
+        observability.record_fallback(goal="unknown", failure_code=code, stage="stream_resolve")
+        observability.record_turn(goal="unknown", status="FAILED", failure_code=code)
+        yield frame("error", {
+            "message": turn_budget.TURN_TIMEOUT_FALLBACK if timed_out else "回答中断，请重试"
+        }, ids.next())
+        return
 
     # 队列做解耦：pump 负责消费 agent 流，主循环负责心跳和断流；有界队列天然背压
     queue: asyncio.Queue = asyncio.Queue(maxsize=256)
@@ -166,7 +189,6 @@ async def sse_events(
     final_state: dict = {}
     parts: list[str] = []
     seen_tools: set[str] = set()
-    deadline = monotonic() + max_seconds
 
     async def pump() -> None:
         try:
@@ -182,14 +204,14 @@ async def sse_events(
             run_context.update(extra_context)
             async for mode, payload in run_agent.astream(
                 run_input,
-                stream_mode=["messages", "values"],
+                stream_mode=["messages", "values", "custom"],
                 context=run_context,
                 config=run_config,
             ):
                 await queue.put((mode, payload))
         except Exception as e:                     # 异常交给主循环，用 error 帧表达
             await queue.put(("__error__", e))
-        finally:
+        else:
             await queue.put(None)
 
     task = asyncio.create_task(pump())
@@ -222,18 +244,21 @@ async def sse_events(
             if mode == "__error__":
                 raise payload
 
-            if mode == "messages":
+            if mode == "custom":
+                if isinstance(payload, dict) and payload.get("type") == "tool_start":
+                    tool_payload = {"name": payload["name"]}
+                    if payload.get("action_id"):
+                        tool_payload["action_id"] = payload["action_id"]
+                    yield frame("tool", tool_payload, ids.next())
+                elif isinstance(payload, dict) and payload.get("type") == "answer_progress":
+                    yield frame("progress", {"stage": payload["stage"]}, ids.next())
+            elif mode == "messages":
                 chunk, meta = payload
-                # 多 Agent 图里 parser/planner 也有 LLM 调用，但只有 responder 的文本能进 token。
-                # 旧 FakeAgent 测试的 meta 为空：保持兼容（只跳过明确属于其他节点的 chunk）。
+                # 模型 chunk 仅在兼容旧图时用于结尾聚合；内部分段与工具结果不对外发送。
                 node_name = (meta or {}).get("langgraph_node") if isinstance(meta, dict) else None
                 if node_name not in (None, "responder"):
                     continue
-                # LangGraph 的 messages 流模式会发两类消息：
-                #   1) 流式 token：AIMessageChunk（只转发这一类）；
-                #   2) 节点返回的完整消息：AIMessage/ToolMessage（executor/responder 等节点返回的
-                #      聚合消息，不能当 token，否则 responder 的完整 AIMessage 会把流式答案重复一遍）。
-                # 工具结果留在 ToolMessage 里给模型读，也不能喷给用户。
+                # 完整 AIMessage 和 ToolMessage 由 values 提供，避免重复聚合。
                 if not isinstance(chunk, AIMessageChunk):
                     continue
                 for cid, name in _tool_names(chunk):
@@ -244,7 +269,6 @@ async def sse_events(
                 text = text_of(chunk)
                 if text:
                     parts.append(text)
-                    yield frame("token", {"text": text}, ids.next())
             elif mode == "values":
                 # 每步全量 state；最后一条就是完整 messages，以及 final_status/failure_code
                 if isinstance(payload, dict):
@@ -269,28 +293,28 @@ async def sse_events(
 
     final_text = "".join(parts)
 
-    # graph1 终态：编造校验/约束校验已在 verify_answer 完成，焦点已在 finalize 落盘。
-    # 这里只做协议映射：内部 SENT/CLARIFIED -> 对外 SENT，FAILED -> reset(若已发 token) + done(FAILED)。
-    if "final_status" in final_state:
+    # graph1 的正文只能来自最终 AIMessage；绝不在缺失终态或正文时回退到未校验的 chunks。
+    if "final_status" in final_state or "phase" in final_state or hasattr(agent_obj, "resolve_run"):
         state_messages = final_state.get("messages") or []
         last = state_messages[-1] if state_messages else None
-        content = text_of(last) if last is not None else ""
-        content = content or final_text
-        status = "FAILED" if final_state.get("final_status") == "FAILED" else "SENT"
-        if status == "FAILED":
-            if parts:
-                failure_code = final_state.get("failure_code") or ""
-                reason = ("ungrounded_claims" if failure_code == "fabrication"
-                          else (failure_code or "verify_failed"))
-                yield frame("reset", {"reason": reason}, ids.next())
-            yield frame("done", {
-                "content": content or turn_budget.AGENT_ERROR_FALLBACK,
-                "status": "FAILED",
-            }, ids.next())
-            return
+        content = text_of(last).strip() if isinstance(last, AIMessage) and not last.tool_calls else ""
+        status = final_state.get("final_status")
+        phase = final_state.get("phase")
         approval = final_state.get("approval")
+        awaiting = status == "AWAITING" and isinstance(approval, dict) and approval.get("status") == "pending"
+        # 审批中断是合法的等待终态；其他生产终态必须经过 finalize。
+        complete = phase == "done" or (awaiting and phase in ("awaiting_approval", "awaiting_action_approval"))
+        if not complete or not content or (status not in ("SENT", "FAILED", "CLARIFIED", "CANCELLED") and not awaiting):
+            yield frame("done", {"content": turn_budget.AGENT_ERROR_FALLBACK, "status": "FAILED"}, ids.next())
+            return
+        if status == "FAILED" or final_state.get("failure_code") or final_state.get("answer_violations"):
+            code = final_state.get("failure_code") or failure_code_from_violations(final_state.get("answer_violations"))
+            goal = (final_state.get("intent") or {}).get("goal")
+            # 失败时从统一失败码映射生成固定文案，避免错误终态携带草稿。
+            yield frame("done", {"content": fallback_message(code, goal=goal), "status": "FAILED"}, ids.next())
+            return
         write_result = final_state.get("write_result")
-        done_payload = {"content": content or final_text, "status": "SENT"}
+        done_payload = {"content": content, "status": "SENT"}
         # Tier B：写动作待用户确认 → 独立 approval 事件 + done.approval；前端渲染“确认执行/取消”卡片。
         # 注意此轮不发送 ui_action，避免前端再渲染“打开业务界面”按钮。
         if (isinstance(approval, dict) and approval.get("kind") == "action_write"
@@ -328,17 +352,20 @@ async def sse_events(
 
     # 兼容旧 agent_obj（values 里没有 final_status）的回滚/测试路径：保留旧校验与焦点保存逻辑。
     final_messages = state["messages"] or [AIMessage(content=final_text)]
+    last = final_messages[-1]
+    if not isinstance(last, AIMessage) or last.tool_calls or not text_of(last).strip():
+        yield frame("done", {"content": turn_budget.AGENT_ERROR_FALLBACK, "status": "FAILED"}, ids.next())
+        return
+    final_text = text_of(last)
     response = {"messages": final_messages}
 
-    # 流式无法撤回已发出的 token：只有"对不上任何已知来源"才 reset 让前端回滚；
-    # 引用焦点/历史里展示过的商品（比如用户重复问同一件事）属于合法回答，不拦。
+    # 先校验实际将要展示的完整文本。引用焦点/历史中已展示商品仍属于合法回答。
     problems = fabrication_problems(response, focus)
     if problems:
         log.error("stream 编造拦截 cid=%s problems=%s reply=%r",
                   conversation_id, problems, final_text[:120])
         observability.record_fallback(goal="unknown", failure_code="fabrication", stage="stream_fabrication")
         observability.record_turn(goal="unknown", status="FAILED", failure_code="fabrication", legacy=True)
-        yield frame("reset", {"reason": "ungrounded_claims"}, ids.next())
         yield frame("done", {"content": FABRICATION_FALLBACK, "status": "FAILED"}, ids.next())
         return
 

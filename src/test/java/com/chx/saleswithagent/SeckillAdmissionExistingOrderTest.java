@@ -44,7 +44,7 @@ class SeckillAdmissionExistingOrderTest {
         order.setPayExpireAt(LocalDateTime.now().plusMinutes(10));
         when(ordersRepository.getOrderById("SKOLD001")).thenReturn(order);
 
-        SeckillAdmissionServiceImpl service = new SeckillAdmissionServiceImpl();
+        SeckillAdmissionServiceImpl service = new SeckillAdmissionServiceImpl("kafka");
         ReflectionTestUtils.setField(service, "seckillRedisRepository", redis);
         ReflectionTestUtils.setField(service, "addressRepository", addressRepository);
         ReflectionTestUtils.setField(service, "ordersRepository", ordersRepository);
@@ -60,6 +60,20 @@ class SeckillAdmissionExistingOrderTest {
     }
 
     @Test
+    void disabledAdmissionRejectsBeforeReservingStock() {
+        var service = new SeckillAdmissionServiceImpl("in-process");
+        var redis = mock(SeckillRedisRepository.class);
+        ReflectionTestUtils.setField(service, "seckillRedisRepository", redis);
+        ReflectionTestUtils.setField(service, "meterRegistry", new SimpleMeterRegistry());
+
+        assertFalse(service.isAdmissionEnabled());
+        var result = service.submit(1L, 2L, 20L, 10L);
+        assertEquals(SeckillSubmitVO.STATE_FAILED, result.getState());
+        assertEquals("ADMISSION_DISABLED", result.getReason());
+        org.mockito.Mockito.verifyNoInteractions(redis);
+    }
+
+    @Test
     void freshAcceptedSubmissionIsNotMarkedExistingOrder() {
         SeckillRedisRepository redis = mock(SeckillRedisRepository.class);
         AddressRepository addressRepository = mock(AddressRepository.class);
@@ -68,7 +82,7 @@ class SeckillAdmissionExistingOrderTest {
         when(redis.accept(eq(1L), eq(2L), eq(20L), anyString(), eq(10L), any()))
                 .thenReturn("ACCEPTED|new-qualification-id|1760000000000");
 
-        SeckillAdmissionServiceImpl service = new SeckillAdmissionServiceImpl();
+        SeckillAdmissionServiceImpl service = new SeckillAdmissionServiceImpl("kafka");
         ReflectionTestUtils.setField(service, "seckillRedisRepository", redis);
         ReflectionTestUtils.setField(service, "addressRepository", addressRepository);
         ReflectionTestUtils.setField(service, "ordersRepository", ordersRepository);

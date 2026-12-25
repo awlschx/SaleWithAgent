@@ -86,6 +86,7 @@ public class SeckillAlertScheduler {
                 && overview.getPendingPaymentOrders() >= 0
                 && overview.getExpiredPendingOrders() >= 0
                 && overview.getOpenReconcileDiffs() >= 0
-                && overview.getOutboxBacklog() >= 0;
+                && overview.getOutboxBacklog() >= 0
+                && overview.getOpenFailures() >= 0;
     }
 }

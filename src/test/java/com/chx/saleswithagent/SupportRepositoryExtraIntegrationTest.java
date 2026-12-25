@@ -13,12 +13,30 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.chx.saleswithagent.Common.BizException;
+import com.chx.saleswithagent.Agent.PythonAgentReply;
+import com.chx.saleswithagent.Agent.Reply;
+import com.chx.saleswithagent.Controller.SupportController;
+import com.chx.saleswithagent.DTO.MessageRequest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import org.springframework.transaction.annotation.Propagation;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -35,6 +53,11 @@ class SupportRepositoryExtraIntegrationTest {
     private SupportRepository supportRepository;
     @Resource
     private JdbcTemplate jdbc;
+
+    @Resource
+    private SupportController controller;
+    @MockitoBean
+    private PythonAgentReply agent;
 
     @AfterEach
     void cleanupContext() {
@@ -54,6 +77,83 @@ class SupportRepositoryExtraIntegrationTest {
             return ps;
         }, keyHolder);
         return keyHolder.getKey().intValue();
+    }
+
+    @Test
+    void syncSendThenStreamRetryReplaysWithoutCallingAgentAgain() throws Exception {
+        int conversation = createConversation();
+        MessageRequest request = new MessageRequest();
+        request.setContent("你好");
+        request.setClientMessageId("sync-to-stream");
+        when(agent.reply(eq((long) conversation), anyLong(), eq("你好"))).thenReturn(Reply.ai("您好"));
+        controller.sendMessage(conversation, request, null);
+        controller.sendMessage(conversation, request, null);
+        var output = new ByteArrayOutputStream();
+        controller.sendMessageStream(conversation, request, null).getBody().writeTo(output);
+        String events = output.toString(StandardCharsets.UTF_8);
+        assertTrue(events.contains("event: persisted"));
+        assertTrue(events.contains("您好"));
+        verify(agent).reply(eq((long) conversation), anyLong(), eq("你好"));
+        assertEquals(2, supportRepository.getMessages(conversation, 10, null).getItems().size());
+    }
+
+    @Test
+    void retryFindsItsOwnReplyAfterPreviousTurnCompleted() {
+        int conversation = createConversation();
+        var first = supportRepository.beginTurn(conversation, "确认执行", "msg-1");
+        assertTrue(first.created());
+        var pending = supportRepository.beginTurn(conversation, "确认执行", "msg-1");
+        assertFalse(pending.created());
+        assertNull(pending.reply());
+        assertEquals(first.userMessage().getId(), pending.userMessage().getId());
+
+        // 同会话单任务并发控制：第一条任务未完成前，不允许第二条任务插入/执行
+        assertThrows(BizException.class,
+                () -> supportRepository.beginTurn(conversation, "另一个问题", "msg-2"));
+
+        var reply = supportRepository.completeTurn(conversation, first.userMessage().getId(), "打开订单",
+                "{\"ui_action\":{\"action\":\"order_pay\"}}", first.taskId(), first.leaseToken());
+        var second = supportRepository.beginTurn(conversation, "另一个问题", "msg-2");
+        supportRepository.completeTurn(conversation, second.userMessage().getId(), "另一次回复", null,
+                second.taskId(), second.leaseToken());
+        var replay = supportRepository.beginTurn(conversation, "确认执行", "msg-1");
+        assertFalse(replay.created());
+        assertEquals(reply.getId(), replay.reply().getId());
+        assertEquals("order_pay", replay.reply().getExtra().path("ui_action").path("action").asText());
+        assertThrows(BizException.class, () -> supportRepository.beginTurn(conversation, "换内容", "msg-1"));
+        assertEquals(4, supportRepository.getMessages(conversation, 10, null).getItems().size());
+        UserContext.setUserId(USER_ID + 1);
+        assertThrows(BizException.class, () -> supportRepository.beginTurn(conversation, "确认执行", "msg-1"));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentRequestsClaimOnlyOneTurn() throws Exception {
+        int conversation = createConversation();
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<SupportRepository.Turn> send = () -> {
+                UserContext.setUserId(USER_ID);
+                try {
+                    start.await();
+                    return supportRepository.beginTurn(conversation, "你好", "same-key");
+                } finally {
+                    UserContext.clear();
+                }
+            };
+            var left = pool.submit(send);
+            var right = pool.submit(send);
+            start.countDown();
+            var a = left.get(10, TimeUnit.SECONDS);
+            var b = right.get(10, TimeUnit.SECONDS);
+            assertTrue(a.created() != b.created());
+            assertEquals(a.userMessage().getId(), b.userMessage().getId());
+            assertEquals(1, supportRepository.getMessages(conversation, 10, null).getItems().size());
+        } finally {
+            jdbc.update("DELETE FROM agent_turn_tasks WHERE conversation_id = ?", conversation);
+            jdbc.update("DELETE FROM agent_messages WHERE conversation_id = ?", conversation);
+            jdbc.update("DELETE FROM agent_conversations WHERE id = ?", conversation);
+        }
     }
 
     @Test

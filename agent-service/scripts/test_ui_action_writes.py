@@ -144,6 +144,45 @@ def check_direct_write_failure_answer_guard():
     print("OK 直写失败：write_result ok=false；答非所称成功会被硬校验兜底")
 
 
+def check_stream_write_failure_never_exposes_success():
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+
+    draft = "已领取成功，请到我的优惠券查看。"
+    message = "帮我领取满300减50的优惠券"
+    stub = _WriteStub(error={"error_code": "business_error", "message": "优惠券已领完", "uncertain": False})
+    original_write = uw._internal_agent_write_request
+    original_tools = dict(th.node_mod.TOOL_BY_NAME)
+    uw._internal_agent_write_request = stub
+    th.node_mod.TOOL_BY_NAME["list_available_coupons"] = th.FakeTool(lambda args: tools._ok_result([
+        {"id": 3, "title": "满300减50", "minAmount": 300, "offAmount": 50},
+    ]))
+    try:
+        graph = build_graph(
+            parser_llm=th.FakeStructuredLLM(_ok_intent("coupon")),
+            planner_llm=th.FakeStructuredLLM(Plan(
+                steps=[PlanStep(step_id="s1", tool="list_available_coupons", args={})],
+                ui_action=UiActionProposal(action="coupon_claim", params={"couponTitle": "满300减50"}),
+            )),
+            responder_llm=GenericFakeChatModel(messages=iter([AIMessage(content=draft)])),
+        )
+        frames = asyncio.run(ts.collect(
+            agent_obj=graph, messages=[("user", message)], focus=None, redis=ts.FakeRedis(),
+            key="k", turn_id=1, user_message=message, conversation_id=1,
+        ))
+        events = ts.parse(frames)
+        write_events = [data for event, data in events
+                        if event == "tool" and data.get("name") == "write:coupon_claim"]
+        assert write_events and write_events[0].get("action_id"), events
+        assert events[-1][1]["status"] == "FAILED", events
+        assert draft not in "".join(frames), frames
+        assert len(stub.calls) == 1
+    finally:
+        uw._internal_agent_write_request = original_write
+        th.node_mod.TOOL_BY_NAME.clear()
+        th.node_mod.TOOL_BY_NAME.update(original_tools)
+    print("OK 真实写操作失败后，模型生成的成功陈述从未进入 SSE")
+
+
 def _order_tool(order_no="SG202612220001", status="待发货"):
     order = {
         "orderNo": order_no, "status": status, "orderType": 0, "afterSaleActive": False,
@@ -274,7 +313,7 @@ def check_stream_approval_protocol():
     events = [
         ("values", {
             "messages": [HumanMessage("取消订单"), AIMessage("以下操作需要你确认后才会执行")],
-            "final_status": "AWAITING", "approval": approval, "ui_action": None,
+            "final_status": "AWAITING", "phase": "awaiting_action_approval", "approval": approval, "ui_action": None,
         }),
     ]
     frames = asyncio.run(ts.collect(
@@ -294,7 +333,7 @@ def check_stream_approval_protocol():
     events2 = [
         ("values", {
             "messages": [HumanMessage("确认执行"), AIMessage("已为您取消订单 SG1。")],
-            "final_status": "SENT", "approval": resolved, "ui_action": None,
+            "final_status": "SENT", "phase": "done", "approval": resolved, "ui_action": None,
             "write_result": {"ok": True, "action": "order_cancel", "summary": "订单 SG1 已取消。", "uncertain": False},
         }),
     ]
@@ -339,6 +378,7 @@ def check_confirmation_summary_helpers():
 def main():
     check_direct_write_coupon()
     check_direct_write_failure_answer_guard()
+    check_stream_write_failure_never_exposes_success()
     check_confirm_order_cancel_approve()
     check_confirm_reject_and_direct_gate()
     check_confirm_after_sale_return_guard()

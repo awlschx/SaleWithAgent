@@ -10,6 +10,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -43,6 +44,40 @@ class SlowAgent:
 class RaisingAgent:
     async def ainvoke(self, *a, **k):
         raise RuntimeError("boom")
+
+
+class SlowResolveAgent:
+    """路由/checkpoint 阶段慢于整轮预算：必须在 resolve_run 之前建立绝对截止时间。"""
+
+    def __init__(self, delay=5.0):
+        self.delay = delay
+
+    async def resolve_run(self, **kwargs):
+        await asyncio.sleep(self.delay)
+        raise AssertionError("resolve_run should have been cancelled by turn deadline")
+
+
+class ResolvePlanAgent:
+    """resolve_run 可用时记录 deadline 参数，验证绝对截止时间已传递到路由阶段。"""
+
+    def __init__(self):
+        self.seen_deadline = None
+
+    async def resolve_run(self, **kwargs):
+        self.seen_deadline = kwargs.get("deadline")
+        return SimpleNamespace(
+            graph=_DoneGraph(),
+            run_input={"messages": [("user", "hi")]},
+            run_config={},
+            context={},
+        )
+
+
+class _DoneGraph:
+    async def astream(self, *args, **kwargs):
+        from langchain_core.messages import AIMessage
+
+        yield "values", {"messages": [AIMessage("ok")], "final_status": "SENT", "phase": "done"}
 
 
 class FakeRedis:
@@ -134,7 +169,8 @@ def check_sync_turn_budget():
 
 def run_stream_with(agent_obj, budget=0.2):
     orig_budget = turn_budget.TURN_BUDGET_S
-    orig = (stream_mod.agent, stream_mod.get_redis, stream_mod.fetch_history, stream_mod.get_client)
+    orig = (stream_mod.agent, stream_mod.get_redis, stream_mod.fetch_history, stream_mod.get_client,
+            stream_mod.fetch_user_profile_snapshot, stream_mod.search_user_memories)
 
     async def _get_redis():
         return FakeRedis()
@@ -144,6 +180,15 @@ def run_stream_with(agent_obj, budget=0.2):
     stream_mod.get_redis = _get_redis
     stream_mod.fetch_history = fake_fetch_history
     stream_mod.get_client = lambda: object()
+
+    async def _profile(**kwargs):
+        return None
+
+    async def _memories(*args, **kwargs):
+        return []
+
+    stream_mod.fetch_user_profile_snapshot = _profile
+    stream_mod.search_user_memories = _memories
 
     async def _collect():
         resp = await stream_mod.chat_stream(make_req())
@@ -156,7 +201,8 @@ def run_stream_with(agent_obj, budget=0.2):
         return asyncio.run(_collect())
     finally:
         turn_budget.TURN_BUDGET_S = orig_budget
-        stream_mod.agent, stream_mod.get_redis, stream_mod.fetch_history, stream_mod.get_client = orig
+        (stream_mod.agent, stream_mod.get_redis, stream_mod.fetch_history, stream_mod.get_client,
+         stream_mod.fetch_user_profile_snapshot, stream_mod.search_user_memories) = orig
 
 
 def check_stream_turn_budget():
@@ -167,6 +213,22 @@ def check_stream_turn_budget():
     assert "超时" in text, text
     assert elapsed < 1.5, f"流式超时返回太慢: {elapsed:.2f}s"
     print(f"OK 流式整轮预算：0.2s 预算在 {elapsed:.2f}s 内发 start + error(超时)，不拖到心跳/300s")
+
+
+def check_stream_resolve_timeout():
+    """resolve_run（意图路由/checkpoint 读取）必须共享整轮绝对截止时间，不能先突破预算。"""
+    t0 = time.monotonic()
+    text = run_stream_with(SlowResolveAgent(5), budget=0.2)
+    elapsed = time.monotonic() - t0
+    assert "event: start" in text and "event: error" in text, text
+    assert "超时" in text, text
+    assert elapsed < 1.5, f"路由阶段超时返回太慢: {elapsed:.2f}s"
+
+    probe = ResolvePlanAgent()
+    text = run_stream_with(probe, budget=5)
+    assert probe.seen_deadline is not None, "resolve_run 应收到绝对截止时间 deadline"
+    assert "event: done" in text, text
+    print("OK 全链路绝对截止：resolve_run 路由/checkpoint 也受预算约束，deadline 传入路由阶段")
 
 
 def check_sse_heartbeat_unchanged():
@@ -207,5 +269,6 @@ if __name__ == "__main__":
     check_timeout_matcher()
     check_sync_turn_budget()
     check_stream_turn_budget()
+    check_stream_resolve_timeout()
     check_sse_heartbeat_unchanged()
     print("B4 超时 / 整轮预算自检全部通过")

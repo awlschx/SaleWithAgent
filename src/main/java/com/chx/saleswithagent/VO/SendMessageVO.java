@@ -14,6 +14,10 @@ public class SendMessageVO {
     private MessageVO userMessage;
     private MessageVO reply;
 
+    public String getStatus() {
+        return reply == null ? "AWAITING_REPLY" : "SENT";
+    }
+
     public static SendMessageVO of(MessageVO userMessage, MessageVO reply) {
         SendMessageVO vo = new SendMessageVO();
         vo.userMessage = userMessage;

@@ -16,5 +16,6 @@ public class SeckillActivityVO {
     private int status;
     /** 0 正常 / 1 冻结（只停新提交） */
     private int frozen;
+    private boolean admissionEnabled;
     private List<SeckillActivityProductVO> products;
 }

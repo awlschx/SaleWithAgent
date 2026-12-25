@@ -3,7 +3,7 @@
 
     python scripts/test_sse.py
 
-覆盖：帧编码、tool 事件、token 拼接、done、编造 reset、心跳、焦点落盘、路由注册。
+覆盖：帧编码、tool/progress、校验后发送正文、编造拦截、心跳、焦点落盘、路由注册。
 """
 import asyncio
 import json
@@ -100,12 +100,12 @@ def check_happy_path():
         conversation_id=1, user_id=8, heartbeat_s=5,
     ))
     evs = parse(frames)
-    assert [e for e, _ in evs] == ["start", "token", "token", "done"], evs
+    assert [e for e, _ in evs] == ["start", "done"], evs
     assert evs[0][1]["conversation_id"] == 1
     assert evs[-1][1] == {"content": "你好呀", "status": "SENT"}
     stored = json.loads(redis.store["focus:{1}"])
     assert stored["last_turn_id"] == 9, stored
-    print("OK 正常流：start→token×2→done，焦点已落盘")
+    print("OK 正常流：最终正文通过 done 发送，焦点已落盘")
 
 
 def check_tool_event_and_dedupe():
@@ -128,7 +128,7 @@ def check_tool_event_and_dedupe():
     print("OK tool 事件 + 续块去重")
 
 
-def check_fabricated_reset():
+def check_fabrication_never_sent():
     text = "1203｜真丝围巾｜298元"
     events = [
         ("messages", (AIMessageChunk(content=text), {})),
@@ -141,11 +141,11 @@ def check_fabricated_reset():
         heartbeat_s=5,
     ))
     evs = parse(frames)
-    assert [e for e, _ in evs] == ["start", "token", "reset", "done"], evs
-    assert evs[2][1]["reason"] == "ungrounded_claims"
-    assert evs[3][1]["status"] == "FAILED"
+    assert [e for e, _ in evs] == ["start", "done"], evs
+    assert evs[-1][1]["status"] == "FAILED"
+    assert text not in "".join(frames), frames
     assert not redis.store, "编造拦截后不该落焦点"
-    print("OK 编造 → reset + done(FAILED)，且不落焦点")
+    print("OK 编造正文从未发送，直接 done(FAILED)，且不落焦点")
 
 
 def check_context_grounded_stream():
@@ -163,7 +163,7 @@ def check_context_grounded_stream():
         heartbeat_s=5,
     ))
     evs = parse(frames)
-    assert [e for e, _ in evs] == ["start", "token", "done"], evs
+    assert [e for e, _ in evs] == ["start", "done"], evs
     assert evs[-1][1]["status"] == "SENT"
     print("OK 引用焦点里已展示商品不算编造（不 reset）")
 
@@ -226,12 +226,80 @@ def check_stream_skips_tool_messages():
         heartbeat_s=5,
     ))
     evs = parse(frames)
-    assert [e for e, _ in evs] == ["start", "token", "token", "done"], evs
-    joined = "".join(d.get("text", "") for e, d in evs if e == "token")
-    assert joined == "我先查一下。一共找到 1 件。", joined
-    assert "检索方向" not in joined and "Error invoking tool" not in joined
-    assert evs[-1][1]["content"] == joined
-    print("OK ToolMessage（工具结果/工具报错）不进入 token")
+    assert [e for e, _ in evs] == ["start", "done"], evs
+    assert evs[-1][1]["content"] == "一共找到 1 件。"
+    assert "检索方向" not in "".join(frames) and "Error invoking tool" not in "".join(frames)
+    print("OK ToolMessage（工具结果/工具报错）不对外发送，使用最终消息")
+
+
+def check_sensitive_drafts_never_exposed():
+    cases = [
+        ("订单一共999元", "核对后订单金额为199元。", "SENT", "get_order_detail"),
+        ("一定可以退款", "售后信息核验异常，请稍后再试或联系平台人工客服。", "FAILED", "precheck_after_sale"),
+        ("已经取消订单", "操作结果暂时无法确认，请查看订单。", "SENT", "write:order_cancel"),
+    ]
+    for draft, final, status, tool in cases:
+        events = [
+            ("custom", {"type": "tool_start", "name": tool}),
+            ("custom", {"type": "answer_progress", "stage": "responding"}),
+            ("messages", (AIMessageChunk(content=draft[:3]), {"langgraph_node": "responder"})),
+            ("messages", (AIMessageChunk(content=draft[3:]), {"langgraph_node": "responder"})),
+            ("values", {"messages": [AIMessage(draft)], "final_status": "PENDING", "phase": "responding"}),
+            ("custom", {"type": "answer_progress", "stage": "verifying"}),
+            ("values", {"messages": [AIMessage(draft), AIMessage(final)], "final_status": status, "phase": "done",
+                        "failure_code": "after_sale_answer_invalid" if status == "FAILED" else None}),
+        ]
+        frames = asyncio.run(collect(
+            agent_obj=FakeAgent(events), messages=[("user", "帮我查询")], focus=None,
+            redis=FakeRedis(), key="k", turn_id=1, user_message="帮我查询", conversation_id=1,
+        ))
+        evs = parse(frames)
+        assert [e for e, _ in evs] == ["start", "tool", "progress", "progress", "done"], evs
+        assert evs[1][1] == {"name": tool}
+        assert evs[-1][1] == {"content": final, "status": status}, evs
+        assert draft not in "".join(frames), frames
+    print("OK 金额、售后资格、操作结果仅展示最终校验后的内容")
+
+
+def check_incomplete_or_timed_out_graph_never_exposes_draft():
+    draft = "退款已成功，金额为999元"
+    pending = [
+        ("messages", (AIMessageChunk(content=draft), {"langgraph_node": "responder"})),
+        ("values", {"messages": [AIMessage(draft)], "final_status": "PENDING", "phase": "verifying"}),
+    ]
+    frames = asyncio.run(collect(
+        agent_obj=FakeAgent(pending), messages=[("user", "退款")], focus=None,
+        redis=FakeRedis(), key="k", turn_id=1, user_message="退款", conversation_id=1,
+    ))
+    assert parse(frames)[-1][1]["status"] == "FAILED", frames
+    assert draft not in "".join(frames), frames
+
+    # 即使失败终态意外保留了模型草稿，SSE 也只能展示确定性兜底。
+    finished = pending + [
+        ("values", {"messages": [AIMessage(draft)], "final_status": "FAILED", "phase": "done",
+                    "failure_code": "after_sale_answer_invalid"}),
+    ]
+    frames = asyncio.run(collect(
+        agent_obj=FakeAgent(finished), messages=[("user", "退款")], focus=None,
+        redis=FakeRedis(), key="k", turn_id=1, user_message="退款", conversation_id=1,
+    ))
+    assert parse(frames)[-1][1]["status"] == "FAILED", frames
+    assert draft not in "".join(frames), frames
+
+    class InterruptedAgent:
+        async def astream(self, *args, **kwargs):
+            for event in pending:
+                yield event
+            await asyncio.sleep(10)
+
+    frames = asyncio.run(collect(
+        agent_obj=InterruptedAgent(), messages=[("user", "退款")], focus=None,
+        redis=FakeRedis(), key="k", turn_id=1, user_message="退款", conversation_id=1,
+        heartbeat_s=0.01, max_seconds=0.05,
+    ))
+    assert parse(frames)[-1][0] == "error", frames
+    assert draft not in "".join(frames), frames
+    print("OK 图未完成或超时，未校验正文不会泄露")
 
 
 def check_route_registered():
@@ -248,10 +316,12 @@ if __name__ == "__main__":
     check_text_of()
     check_happy_path()
     check_tool_event_and_dedupe()
-    check_fabricated_reset()
+    check_fabrication_never_sent()
     check_context_grounded_stream()
     check_heartbeat()
     check_error_frame()
     check_stream_skips_tool_messages()
+    check_sensitive_drafts_never_exposed()
+    check_incomplete_or_timed_out_graph_never_exposes_draft()
     check_route_registered()
     print("SSE 自检全部通过")

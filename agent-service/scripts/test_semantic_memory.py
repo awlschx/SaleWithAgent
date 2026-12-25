@@ -189,6 +189,34 @@ def check_write_pipeline_and_safety():
     print("OK 语义写入：摘要 → Java 元数据幂等落库 → 向量 Milvus；审批文本/无价值/敏感信息不写入")
 
 
+def check_memory_vector_sync_retry_helper():
+    """P2：Java 重试任务调用 sync_memory_vector 时应幂等补齐向量；失败返回 False 可继续重试。"""
+    old_embed, old_upsert = sm.embed_model, sm._upsert_memory_vector
+    upserts = []
+
+    class BadEmbed:
+        async def aembed_query(self, query):
+            raise TimeoutError("embed down")
+
+    def fake_upsert(memory_id, user_id, memory_type, content, source_id, vector):
+        upserts.append((memory_id, user_id, memory_type, content, source_id, len(vector)))
+        return True
+
+    sm.embed_model = FakeEmbed()
+    sm._upsert_memory_vector = fake_upsert
+    try:
+        assert asyncio.run(sm.sync_memory_vector(
+            "42", 9001, "preference_note", "用户偏好中度烘焙咖啡豆", "conversation:7:turn:5")) is True
+        assert upserts == [("42", 9001, "preference_note", "用户偏好中度烘焙咖啡豆",
+                            "conversation:7:turn:5", sm.EMBED_DIM)], upserts
+        sm.embed_model = BadEmbed()
+        assert asyncio.run(sm.sync_memory_vector(
+            "42", 9001, "preference_note", "用户偏好中度烘焙咖啡豆", "conversation:7:turn:5")) is False
+    finally:
+        sm.embed_model, sm._upsert_memory_vector = old_embed, old_upsert
+    print("OK 语义记忆向量重试 helper：成功幂等 upsert、embedding 失败返回 False 交由 Java 退避重试")
+
+
 def check_memory_context_access():
     # 语义记忆写/读均依赖 user_id 上下文；清除接口使用显式 userId
     old_delete = sm._delete_user_vectors
@@ -207,6 +235,7 @@ def main():
     check_render_memories_block()
     check_search_resolve_pipeline()
     check_write_pipeline_and_safety()
+    check_memory_vector_sync_retry_helper()
     check_memory_context_access()
     print("Milvus 语义记忆层自检全部通过")
 

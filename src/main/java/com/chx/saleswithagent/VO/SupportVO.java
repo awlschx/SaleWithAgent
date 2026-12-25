@@ -10,4 +10,6 @@ public class SupportVO {
     private String title;
     private String lastMessage;
     private LocalDateTime lastAt;
+    /** 官方客服头像（后端统一配置，前端 SupportView 按 agentAvatar 渲染） */
+    private String agentAvatar;
 }

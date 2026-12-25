@@ -56,6 +56,13 @@ public class InternalProfileController {
         return Result.ok(userMemoryService.saveMemory(userId, request));
     }
 
+    /** Python 内联向量写入成功后回调；失败/丢失时由 Java 重试任务兜底。 */
+    @PostMapping("/memories/{id}/vector-synced")
+    public Result<Boolean> markVectorSynced(@PathVariable long id) {
+        long userId = UserContext.requireUserId();
+        return Result.ok(userMemoryService.markVectorSynced(userId, id));
+    }
+
     /** 语义召回结果回表校验：只返回当前用户 ACTIVE 记忆（Milvus 过期/删除向量不生效）。 */
     @PostMapping("/memories/resolve")
     public Result<java.util.List<UserMemoryVO>> resolveMemories(@RequestBody UserMemoryResolveRequest request) {

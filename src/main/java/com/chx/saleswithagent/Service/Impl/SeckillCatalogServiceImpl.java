@@ -8,6 +8,7 @@ import com.chx.saleswithagent.VO.SeckillActivityVO;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import com.chx.saleswithagent.Service.SeckillAdmissionService;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -28,6 +29,9 @@ public class SeckillCatalogServiceImpl implements SeckillCatalogService {
     @Resource
     private SeckillRedisRepository seckillRedisRepository;
 
+    @Resource
+    private SeckillAdmissionService admissionService;
+
     @Override
     public List<SeckillActivityVO> listOpenActivities() {
         List<SeckillCatalogRepository.CatalogRow> rows = catalogRepository.listOpenActivityProductRows();
@@ -42,6 +46,7 @@ public class SeckillCatalogServiceImpl implements SeckillCatalogService {
                 vo.setEndAt(row.endAt());
                 vo.setStatus(row.status());
                 vo.setFrozen(row.frozen());
+                vo.setAdmissionEnabled(admissionService.isAdmissionEnabled());
                 vo.setProducts(new ArrayList<>());
                 return vo;
             });

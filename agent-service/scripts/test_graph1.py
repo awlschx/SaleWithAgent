@@ -5,7 +5,7 @@
 
 覆盖：节点导入/建图、正常检索链路、parser/planner 失败兜底、编造回答兜底、
 约束不满足重规划一次后兜底、空计划闲聊、focus runtime context 传递、焦点落盘、
-以及 SSE 新终态协议（只转发 responder token / FAILED reset+done）。
+以及 SSE 终态协议（实时进度 / 校验后的正文）。
 """
 import asyncio
 import json
@@ -358,14 +358,14 @@ def _parse_frames(frames):
     return out
 
 
-def check_stream_responder_only_tokens_and_done():
+def check_stream_final_answer_only():
     events = [
         ("messages", (AIMessageChunk(content="parser 内部内容"), {"langgraph_node": "parser"})),
         ("messages", (AIMessageChunk(content="你好"), {"langgraph_node": "responder"})),
         ("messages", (AIMessageChunk(content="呀"), {"langgraph_node": "responder"})),
         ("values", {
             "messages": [HumanMessage("hi"), AIMessage("你好呀")],
-            "final_status": "SENT",
+            "final_status": "SENT", "phase": "done",
             "failure_code": None,
         }),
     ]
@@ -377,13 +377,12 @@ def check_stream_responder_only_tokens_and_done():
 
     frames = asyncio.run(_collect_sse(FakeGraphAgent()))
     evs = _parse_frames(frames)
-    assert [e for e, _ in evs] == ["start", "token", "token", "done"], evs
-    assert "".join(d["text"] for e, d in evs if e == "token") == "你好呀"
+    assert [e for e, _ in evs] == ["start", "done"], evs
     assert evs[-1][1] == {"content": "你好呀", "status": "SENT"}, evs[-1]
-    print("OK stream：只转发 responder token；done.content 来自最终 state")
+    print("OK stream：正文仅来自已完成校验的最终 state")
 
 
-def check_stream_failed_with_tokens_resets():
+def check_stream_failed_draft_never_sent():
     fallback_text = "商品检索暂时异常，请稍后再试。"
     events = [
         ("messages", (AIMessageChunk(content="999｜编造商品｜123元"), {"langgraph_node": "responder"})),
@@ -391,7 +390,7 @@ def check_stream_failed_with_tokens_resets():
             "messages": [HumanMessage("hi"),
                          ToolMessage(content=SEARCH_TEXT, tool_call_id="t1", name="search_products"),
                          AIMessage(fallback_text)],
-            "final_status": "FAILED",
+            "final_status": "FAILED", "phase": "done",
             "failure_code": "fabrication",
             "answer_violations": [{"code": "unknown_id", "detail": "unknown_id:999"}],
         }),
@@ -404,10 +403,10 @@ def check_stream_failed_with_tokens_resets():
 
     frames = asyncio.run(_collect_sse(FakeGraphAgent()))
     evs = _parse_frames(frames)
-    assert [e for e, _ in evs] == ["start", "token", "reset", "done"], evs
-    assert evs[2][1]["reason"] == "ungrounded_claims", evs[2]
+    assert [e for e, _ in evs] == ["start", "done"], evs
     assert evs[-1][1] == {"content": fallback_text, "status": "FAILED"}, evs[-1]
-    print("OK stream FAILED：已发 token 时 reset + done(FAILED) 使用 fallback 文案")
+    assert "编造商品" not in "".join(frames), frames
+    print("OK stream FAILED：编造草稿从未发送，直接展示兜底文案")
 
 
 def check_stream_failed_without_tokens_no_reset():
@@ -415,7 +414,7 @@ def check_stream_failed_without_tokens_no_reset():
     events = [
         ("values", {
             "messages": [HumanMessage("hi"), AIMessage(fallback_text)],
-            "final_status": "FAILED",
+            "final_status": "FAILED", "phase": "done",
             "failure_code": "parser_invalid",
         }),
     ]
@@ -509,9 +508,8 @@ def check_hitl_reject_and_ambiguous():
             restore()
 
 
-def check_stream_real_langchain_tokens():
-    """用 LangChain BaseChatModel fake（GenericFakeChatModel）验证 messages 流只取 responder 的 chunk，
-    且节点返回的完整 AIMessage 不会被重复当成 token 拼接。"""
+def check_stream_real_langchain_progress():
+    """真实编译图中，LangChain 分段正文被缓冲，工具和校验进度仍可独立发送。"""
     from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 
     tools, restore = _install_fake_tools()
@@ -529,10 +527,61 @@ def check_stream_real_langchain_tokens():
 
         evs = asyncio.run(flow())
         assert evs[0][0] == "start" and evs[-1][0] == "done", [e for e, _ in evs]
-        tokens = [d["text"] for e, d in evs if e == "token"]
-        assert tokens, evs
-        assert "".join(tokens) == ANSWER_TEXT, tokens
+        assert [e for e, _ in evs] == ["start", "tool", "progress", "progress", "done"], evs
+        assert evs[1][1] == {"name": "search_products"}, evs
+        assert evs[2][1] == {"stage": "responding"}, evs
+        assert evs[3][1] == {"stage": "verifying"}, evs
         assert evs[-1][1]["content"] == ANSWER_TEXT, evs[-1]
+
+        bad_answer = "101｜测试蓝牙耳机｜999元"
+        bad_graph, _ = _build_checkpointed_graph(
+            responder=GenericFakeChatModel(messages=iter([AIMessage(content=bad_answer)])),
+        )
+        frames = asyncio.run(_collect_sse(bad_graph, conversation_id=18))
+        assert bad_answer not in "".join(frames), frames
+        assert _parse_frames(frames)[-1][1]["status"] == "FAILED", frames
+        print("OK 真实 LangGraph 分段回答：价格校验失败时草稿从未发送")
+    finally:
+        restore()
+
+
+def check_stream_progress_before_tool_completes():
+    tools, restore = _install_fake_tools()
+
+    async def flow():
+        from app.routes.stream import sse_events
+
+        release = asyncio.Event()
+        original = tools["fake_search"].ainvoke
+
+        async def slow_tool(args):
+            await release.wait()
+            return await original(args)
+
+        tools["fake_search"].ainvoke = slow_tool
+        graph, _ = _build_checkpointed_graph()
+        stream = sse_events(
+            agent_obj=graph, messages=[("user", "查询耳机")], focus=None,
+            redis=None, key="k", turn_id=1, user_message="查询耳机", conversation_id=1,
+            heartbeat_s=1, max_seconds=5,
+        )
+        try:
+            assert _parse_frames([await anext(stream)])[0][0] == "start"
+            progress = await asyncio.wait_for(anext(stream), timeout=2)
+            assert _parse_frames([progress]) == [("tool", {"name": "search_products"})]
+            assert not tools["fake_search"].calls, "必须在工具返回之前发送进度"
+            release.set()
+            rest = [frame async for frame in stream]
+            events = _parse_frames(rest)
+            assert [e for e, _ in events] == ["progress", "progress", "done"], events
+            assert events[-1][1]["content"] == ANSWER_TEXT
+        finally:
+            release.set()
+            await stream.aclose()
+
+    try:
+        asyncio.run(flow())
+        print("OK 真实图在查询结束前实时发送 tool 进度")
     finally:
         restore()
 
@@ -589,7 +638,7 @@ def check_stream_hitl_pause_and_resume():
                 graph, user_message="确认", turn_id=22, conversation_id=7,
             )
             evs2 = _parse_frames(frames2)
-            assert [e for e, _ in evs2] == ["start", "done"], evs2
+            assert [e for e, _ in evs2] == ["start", "tool", "progress", "progress", "done"], evs2
             assert evs2[-1][1]["status"] == "SENT", evs2[-1]
             assert evs2[-1][1]["content"] == ANSWER_TEXT, evs2[-1]
             assert len(tools["fake_search"].calls) == 1
@@ -609,12 +658,13 @@ if __name__ == "__main__":
     check_empty_plan_chitchat()
     check_prepare_invalid_messages()
     check_focus_context_reaches_executor_tool()
-    check_stream_responder_only_tokens_and_done()
-    check_stream_failed_with_tokens_resets()
+    check_stream_final_answer_only()
+    check_stream_failed_draft_never_sent()
     check_stream_failed_without_tokens_no_reset()
     check_hitl_approve_resume()
     check_hitl_reject_and_ambiguous()
-    check_stream_real_langchain_tokens()
+    check_stream_real_langchain_progress()
+    check_stream_progress_before_tool_completes()
     check_prepare_run_thread_semantics()
     check_stream_hitl_pause_and_resume()
     print("graph1 多 Agent 图自检全部通过")

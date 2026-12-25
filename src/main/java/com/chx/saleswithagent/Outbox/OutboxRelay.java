@@ -1,6 +1,7 @@
 package com.chx.saleswithagent.Outbox;
 
 import com.chx.saleswithagent.Common.TraceContext;
+import com.chx.saleswithagent.Repository.FailureEventRepository;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +23,7 @@ public class OutboxRelay {
 
     private final OutboxRepository outboxRepository;
     private final OutboxPublisher outboxPublisher;
+    private final FailureEventRepository failureEventRepository;
     private final MeterRegistry meterRegistry;
 
     @Value("${app.outbox.enabled:true}")
@@ -38,9 +40,11 @@ public class OutboxRelay {
 
     public OutboxRelay(OutboxRepository outboxRepository,
                        OutboxPublisher outboxPublisher,
+                       FailureEventRepository failureEventRepository,
                        MeterRegistry meterRegistry) {
         this.outboxRepository = outboxRepository;
         this.outboxPublisher = outboxPublisher;
+        this.failureEventRepository = failureEventRepository;
         this.meterRegistry = meterRegistry;
 
         Gauge.builder("outbox.backlog", outboxRepository, repo -> {
@@ -70,18 +74,35 @@ public class OutboxRelay {
             return;
         }
 
-        for (OutboxEvent event : events) {
-            publishOne(event);
+        String leaseToken = events.getFirst().getLeaseToken();
+        for (int i = 0; i < events.size(); i++) {
+            // 串行投递可能超过租约：每开始下一条前续租“当前及剩余事件”，
+            // 避免后续事件尚未处理就被其他实例按过期租约重新领取。
+            List<Long> remainingIds = events.subList(i, events.size()).stream()
+                    .map(OutboxEvent::getId).toList();
+            int renewed = outboxRepository.renewLease(remainingIds, leaseToken, lockSeconds);
+            if (renewed != remainingIds.size()) {
+                meterRegistry.counter("outbox.relay.lease_lost").increment();
+                log.warn("outbox lease lost before publish, stop batch leaseToken={} renewed={} remaining={}",
+                        leaseToken, renewed, remainingIds.size());
+                return;
+            }
+            publishOne(events.get(i), leaseToken);
         }
     }
 
-    private void publishOne(OutboxEvent event) {
+    private void publishOne(OutboxEvent event, String leaseToken) {
         try (TraceContext.Scope ignored = TraceContext.withTraceId(event.getTraceId())) {
             try {
                 outboxPublisher.publish(event);
-                int rows = outboxRepository.markSent(event.getId());
+                int rows = outboxRepository.markSent(event.getId(), leaseToken);
                 if (rows == 1) {
                     meterRegistry.counter("outbox.relay.sent").increment();
+                } else {
+                    // 发布期间租约过期并被其他实例接管：不再覆盖新持有者状态，靠消费幂等兜底
+                    meterRegistry.counter("outbox.relay.lease_lost").increment();
+                    log.warn("outbox markSent skipped (lease lost) eventId={} type={}",
+                            event.getEventId(), event.getEventType());
                 }
                 return;
             } catch (Exception e) {
@@ -90,19 +111,42 @@ public class OutboxRelay {
 
                 int nextRetry = event.getRetryCount() + 1;
                 if (nextRetry >= maxRetry) {
-                    outboxRepository.markFailed(event.getId(), error);
-                    meterRegistry.counter("outbox.relay.failed").increment();
-                    log.error("outbox event moved to DLQ eventId={} type={} retry={} error={}",
-                            event.getEventId(), event.getEventType(), nextRetry, error, e);
+                    int rows = outboxRepository.markFailed(event.getId(), leaseToken, error);
+                    if (rows == 1) {
+                        meterRegistry.counter("outbox.relay.failed").increment();
+                        registerDeadLetter(event, error);
+                        log.error("outbox event moved to DLQ eventId={} type={} retry={} error={}",
+                                event.getEventId(), event.getEventType(), nextRetry, error, e);
+                    } else {
+                        meterRegistry.counter("outbox.relay.lease_lost").increment();
+                        log.warn("outbox markFailed skipped (lease lost) eventId={} type={}",
+                                event.getEventId(), event.getEventType());
+                    }
                     return;
                 }
 
                 int delaySeconds = backoffSeconds(nextRetry);
-                outboxRepository.markRetry(event.getId(), nextRetry, delaySeconds, error);
-                meterRegistry.counter("outbox.relay.retry").increment();
-                log.warn("outbox event scheduled for retry eventId={} type={} retry={} delay={}s error={}",
-                        event.getEventId(), event.getEventType(), nextRetry, delaySeconds, error, e);
+                int rows = outboxRepository.markRetry(event.getId(), leaseToken, nextRetry, delaySeconds, error);
+                if (rows == 1) {
+                    meterRegistry.counter("outbox.relay.retry").increment();
+                    log.warn("outbox event scheduled for retry eventId={} type={} retry={} delay={}s error={}",
+                            event.getEventId(), event.getEventType(), nextRetry, delaySeconds, error, e);
+                } else {
+                    meterRegistry.counter("outbox.relay.lease_lost").increment();
+                    log.warn("outbox markRetry skipped (lease lost) eventId={} type={}",
+                            event.getEventId(), event.getEventType());
+                }
             }
+        }
+    }
+
+    /** 失败事件统一登记到死信表，供管理端查询/重放/审计；登记失败不影响主流程状态。 */
+    private void registerDeadLetter(OutboxEvent event, String error) {
+        try {
+            failureEventRepository.registerOutboxFailure(event, error);
+        } catch (Exception registerError) {
+            log.warn("register outbox dead letter failed eventId={} err={}",
+                    event.getEventId(), registerError.toString());
         }
     }
 

@@ -16,7 +16,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # noqa
 from app.save_focus import fabrication_problems, is_fabricated, product_claims, retry_reason  # noqa: E402
 
 
-INCIDENT = """“彰显气质”属于主观表达，拾光百货商品库中无直接匹配结果。  
+INCIDENT = """“彰显气质”属于主观表达，深星空商品库中无直接匹配结果。  
 但我们可以从高质感、设计感强、常被用于提升个人形象的品类切入，例如：
 
 - 真丝围巾（id=1203｜298.00元）
@@ -145,7 +145,7 @@ def check_tools_plus_extra_fake():
 
 
 def check_non_buying_no_tool():
-    r = resp("你好，我是拾光百货的购物助手。")
+    r = resp("你好，我是深星空的购物助手。")
     assert retry_reason(r, buying_intent=False) == ""
     assert retry_reason(r, buying_intent=True) == "tool_miss"
     print("OK 无购买意图不强推重试，有购买意图判 tool_miss")

@@ -1,4 +1,4 @@
-/* 拾光百货 · 视觉方向提案 —— 工具逻辑（方案切换、首页预览、控件状态、同框对比、规范） */
+/* 深星空 · 视觉方向提案 —— 工具逻辑（方案切换、首页预览、控件状态、同框对比、规范） */
 (() => {
 "use strict";
 const $ = (s, r = document) => r.querySelector(s);
@@ -82,7 +82,7 @@ const tags = () => '<span class="tag">包邮</span><span class="tag">次日达</
 /* ---------- 每套方案 ---------- */
 const chip = (c, on) => `<a class="chip${on ? ' is-on' : ''}" href="#" data-act="pick">${c[0]}</a>`;
 const catBtn = (c, on) => `<button type="button" class="chip${on ? ' is-on' : ''}" data-act="pick">${c[0]}</button>`;
-const catD = (c, on) => `<a class="aisle${on ? ' is-on' : ''}" href="#" data-act="pick"><span>${c[0]}</span><em class="num">${countOf(c)}</em></a>`;
+const catD = (c, on) => `<a class="aisle${on ? ' is-on' : ''}" href="#" data-act="pick"><span>${c[0]}</span><em class="num">${countOf(c[0])}</em></a>`;
 const pane = (hd, body) => `<div class="panel"><div class="ph-hd"><b>${hd}</b></div><div class="pbody">${body}</div></div>`;
 
 const SCHEMES = {
@@ -99,7 +99,7 @@ const SCHEMES = {
     dials: [['视觉变化', 5], ['动效强度', 2], ['信息密度', 5], ['素材依赖', 8]],
     product: (p, st) => product(p, st, { add: 'txt' }),
     coupon, flash: (f, st) => flash(f, st), cat: chip,
-    notes: ['首屏是“封面报道”：左侧活动图出血到页面左边缘，右侧依次是分类索引、宋体大标题、行动链接和领券列表。', '限时秒杀放在活动图下方，用三条带栏线的短条目呈现，价格用朱砂红。', '商品区不用卡片：每个商品是一条带顶栏线的词条，悬停时标题加下划线，并在价格下方出现“加入购物车”文字按钮。'],
+    notes: ['首屏是“封面报道”：左侧活动图出血到页面左边缘，右侧依次是分类索引、宋体大标题、行动链接和领券列表。', '限时秒杀是首屏下方一条四栏的“价目表”，只列名称、朱砂色价格与进度，不放图片，栏与栏之间用细栏线分隔。', '商品区不用卡片：每个商品是一条带顶栏线的词条，悬停时标题加下划线，并在价格下方出现“加入购物车”文字按钮。'],
     resp: '≥1200px 四栏；900–1199px 三栏、活动图停止出血；<900px 首屏上下堆叠；<768px 顶部信息条收起、双栏、出现底部导航。',
     dividers: () => '<div class="hr"></div><div class="hr strong"></div><div class="hr dbl"></div><div class="hr dash"></div>',
     containers: () => `<div class="panel"><div class="ph-hd"><b>内容面板</b></div><div class="pbody">面板只有一条 2px 顶线，内容靠栏线分行。</div></div><div class="frame">全框容器：四周 1px 栏线，直角，无阴影。</div>`,
@@ -124,7 +124,7 @@ const SCHEMES = {
   },
   c: {
     key: 'c', name: '明快卖场', tag: '平涂 POP', cls: 's-c', dot: '#1749e0', lt: '#fff',
-    thesis: '像走进一家灯光明亮、价签醒目的杂货卖场：整条平涂的色带分区、圆头粗黑字和胶囊按钮，让人一眼看清哪里有优惠、多少钱、下一步做什么。热情，但不廉价。',
+    thesis: '像走进一家灯光明亮、价签醒目的杂货卖场：整条平涂的色带分区、圆头几何黑体的大字和胶囊按钮，让人一眼看清哪里有优惠、多少钱、下一步做什么。热情，但不廉价。',
     bgCoupon: 'yellow',
     lineage: '超市手绘 POP 价签的直白，加上 Bloomberg Businessweek 封面式的大色块排版。',
     cues: ['页面由整条色带组成：钴蓝报头、黄色领券带、白色商品区、浅灰目录带', '分类是排成一行的大胶囊，选中为蓝底', '主按钮带 3px 实心底边，按下时底边收起', '颜色各司其职：蓝管导航与操作，红管价格与促销，黄管提示'],
@@ -136,7 +136,7 @@ const SCHEMES = {
     dials: [['视觉变化', 6], ['动效强度', 5], ['信息密度', 5], ['素材依赖', 8]],
     product: (p, st) => product(p, st, { add: 'pri' }),
     coupon, flash: (f, st) => flash(f, st), cat: catBtn,
-    notes: ['钴蓝色带里放品牌、账户入口、搜索胶囊和购物车；白色首屏左文右图，标题用黄油体大字。', '分类胶囊紧随首屏；黄色色带专门放优惠券，每张券是白色圆角卡，金额用红色大数字。', '秒杀卡是带描边的“价签”，商品卡是浅灰色带上的白卡，悬停时上浮并出现软阴影。'],
+    notes: ['钴蓝色带里放品牌、账户入口、搜索胶囊和购物车；白色首屏左文右图，标题用黄油体大字，活动图没有图片时用深钴蓝底。', '分类胶囊紧随首屏；黄色色带专门放优惠券，每张券是白色圆角卡，金额用红色大数字。', '秒杀卡是带描边的“价签”，商品卡是浅灰色带上的白卡，悬停时上浮并出现软阴影。'],
     resp: '≥1200px 四栏；900–1199px 三栏、首屏左右收窄；<900px 首屏上下堆叠；<768px 报头分行、分类胶囊横向滚动、双栏、底部导航。',
     dividers: () => '<div class="hr"></div><div class="hr strong"></div><div class="hr dash"></div><div class="hr thick"></div>',
     containers: () => `<div class="panel"><div class="ph-hd"><b>内容面板</b></div><div class="pbody">白色圆角面板，靠所在色带衬出。</div></div><div class="frame">描边框：1.5px 墨黑描边，用于价签类卡片。</div>`,
@@ -194,7 +194,7 @@ function controlList(S) {
       { name: '内容面板与强调框', desc: '两种容器的默认样式', states: [''], make: () => S.containers(), wide: true },
       { name: '色带', desc: '通栏的整条背景，用来给页面分区', states: [''], make: () => S.band(), wide: true },
       { name: '弹窗与抽屉', desc: '浮层的标题区与主体', states: [''], make: () => `<div class="modal"><div class="m-hd"><b>确认收货地址</b>${G.btn('ico', '', '', 'x')}</div><div class="m-bd">王小明 · 138****0000<br>上海市 上海市 浦东新区</div><div class="m-ft">${G.btn('sec', '取消')}<button type="button" class="btn pri">确认</button></div></div><div class="drawer"><div class="m-hd"><b>购物车</b>${G.btn('ico', '', '', 'x')}</div><div class="m-bd">共 3 件商品</div></div>`, wide: true },
-      { name: '标签与徽标', desc: '包邮 / 次日达 / 限时 / 数量', states: [''], make: tags() },
+      { name: '标签与徽标', desc: '包邮 / 次日达 / 限时 / 数量', states: [''], make: () => tags() },
     ] },
     { group: '分隔线', items: [
       { name: '全部分隔线', desc: '从上到下：细线、粗线、标志线、虚线', states: [''], make: () => S.dividers(), wide: true },
@@ -340,11 +340,14 @@ function renderControls(k) {
     });
     root.appendChild(sec);
   });
-  requestAnimationFrame(() => $$('.cell', root).forEach(cell => {
+  // 读取计算值需要等样式生效；用例内直接同步计算，保证截图与导出也能看到
+  $$('.cell', root).forEach(cell => {
     const sw = $('.sw', cell);
     const t = (cell.dataset.probe ? $(cell.dataset.probe, sw) : null) || sw.firstElementChild;
-    if (t) cell.insertAdjacentHTML('beforeend', `<code class="cv">${probe(t)}</code>`);
-  }));
+    if (!t) return;
+    try { cell.insertAdjacentHTML('beforeend', `<code class="cv">${probe(t)}</code>`); }
+    catch (err) { cell.insertAdjacentHTML('beforeend', `<code class="cv">${err.message}</code>`); }
+  });
 }
 
 /* ---------- 设计规范 ---------- */

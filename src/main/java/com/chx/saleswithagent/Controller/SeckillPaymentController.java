@@ -33,7 +33,7 @@ public class SeckillPaymentController {
     private final String callbackToken;
 
     public SeckillPaymentController(SeckillPaymentService seckillPaymentService,
-                                    @Value("${app.payment.callback-token}") String callbackToken) {
+                                    @Value("${app.payment.callback-token:}") String callbackToken) {
         this.seckillPaymentService = seckillPaymentService;
         this.callbackToken = callbackToken;
     }
@@ -50,9 +50,9 @@ public class SeckillPaymentController {
         return ResponseEntity.ok(Result.ok(seckillPaymentService.handleCallback(callback)));
     }
 
-    /** 定长比较，避免普通字符串比较的时序差异 */
+    /** 定长比较，避免普通字符串比较的时序差异；服务端未配置或请求缺头一律 fail-closed */
     private boolean tokenMatches(String token) {
-        if (token == null || callbackToken == null) {
+        if (token == null || token.isBlank() || callbackToken == null || callbackToken.isBlank()) {
             return false;
         }
         return MessageDigest.isEqual(

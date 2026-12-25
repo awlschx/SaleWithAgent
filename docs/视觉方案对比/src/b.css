@@ -32,6 +32,7 @@
 .s-b.light :focus-visible{outline-color:var(--brass)}
 .s-b .btn.is-focus,.s-b .chip.is-focus{outline:2px solid var(--ivory);outline-offset:3px}
 .s-b .tabs.is-focus a:nth-child(2),.s-b .cks.is-focus .ck:first-child{outline:2px solid var(--ivory);outline-offset:3px}
+.s-b{scrollbar-color:var(--brass) var(--velvet)}
 .s-b .st,.s-b .cv{color:var(--ivory-3)}
 .s-b a{color:inherit;text-decoration:none}
 .s-b h1,.s-b h2,.s-b h3{margin:0;font-family:var(--serif);font-weight:600;color:var(--ivory);text-wrap:balance}

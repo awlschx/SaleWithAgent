@@ -248,6 +248,7 @@ const API = (() => {
     endAt: toMs(a.endAt),
     status: num(a.status),
     frozen: num(a.frozen),
+    admissionEnabled: a.admissionEnabled !== false,
     products: (a.products || []).map(p => ({
       productId: p.productId,
       name: p.productName ?? p.name ?? ('商品 ' + p.productId),
@@ -348,7 +349,7 @@ const API = (() => {
   });
   const mapSupportMessage = m => ({
     id: String(m.id ?? m.messageId ?? m.clientMessageId ?? ''),
-    clientMessageId: m.clientMessageId ?? '',
+    clientMessageId: m.clientMessageId ?? m.extra?.clientMessageId ?? '',
     senderType: String(m.senderType ?? m.sender ?? m.role ?? 'AGENT').toUpperCase(),
     contentType: m.contentType ?? 'TEXT',
     content: m.content ?? '',
@@ -358,7 +359,7 @@ const API = (() => {
     /* Tier B 聊天内二次确认卡片：extra.approval = {id,kind,status,action,title,summary,...} */
     approval: m.extra && m.extra.approval ? m.extra.approval : null,
     createdAt: toMs(m.createdAt ?? m.createAt ?? m.created_at ?? m.sentAt),
-    status: String(m.status ?? 'SENT').toUpperCase(),
+    status: String(m.status ?? (m.extra?.clientMessageId && !m.extra.replyId ? 'AWAITING_REPLY' : 'SENT')).toUpperCase(),
   });
 
   return {
@@ -424,7 +425,7 @@ const API = (() => {
       /* 兼容两种结构：{userMessage, reply} 或直接返回单条消息 */
       if (data && (data.userMessage || data.reply)) {
         return {
-          userMessage: data.userMessage ? mapSupportMessage(data.userMessage) : null,
+          userMessage: data.userMessage ? mapSupportMessage({ ...data.userMessage, status: data.status || data.userMessage.status }) : null,
           reply: data.reply ? mapSupportMessage(data.reply) : null,
         };
       }

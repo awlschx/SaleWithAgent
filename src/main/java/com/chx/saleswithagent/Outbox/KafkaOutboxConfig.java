@@ -112,6 +112,24 @@ public class KafkaOutboxConfig {
     }
 
     /**
+     * 死信审计监听容器：只负责把 DLT 消息登记到 dead_letter_event，消费失败不再继续投递 DLT，
+     * 避免 DLT 消费失败形成无限循环；审计失败由容器日志 + 告警兜底。
+     */
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, String> dltAuditKafkaListenerContainerFactory(
+            ConsumerFactory<String, String> consumerFactory) {
+        ConcurrentKafkaListenerContainerFactory<String, String> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(consumerFactory);
+        DefaultErrorHandler errorHandler = new DefaultErrorHandler(
+                (record, exception) -> { }, new FixedBackOff(0L, 0L));
+        factory.setCommonErrorHandler(errorHandler);
+        factory.setMissingTopicsFatal(false);
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
+        return factory;
+    }
+
+    /**
      * 画像事件独立监听容器工厂：使用独立 DLT（user-behavior-events.DLT），不与订单 DLT 混用。
      * 不单独声明 CommonErrorHandler Bean，避免与现有 kafkaErrorHandler 形成同类型歧义。
      */

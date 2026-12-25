@@ -1,9 +1,10 @@
 /* 官方客服：独立会话页。真实接口不可用时，仅以明确标注的本地演示数据预览交互。 */
+const SUPPORT_AGENT_AVATAR = 'img/support-avatar.png';
 const SupportDemo = (() => {
   const now = Date.now();
   const conversations = [
     {
-      id: 'demo-official', name: '官方客服小拾', role: '综合咨询', status: 'ONLINE',
+      id: 'demo-official', name: '官方客服小星', role: '综合咨询', status: 'ONLINE',
       avatar: '', unread: 0, updatedAt: now - 1000 * 60 * 3,
       lastMessage: '您好，请问有什么可以帮您？',
     },
@@ -20,7 +21,7 @@ const SupportDemo = (() => {
   ];
   const messages = {
     'demo-official': [
-      { id: 'demo-m1', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '您好，这里是拾光百货官方客服。请问有什么可以帮您？', createdAt: now - 1000 * 60 * 18, status: 'READ' },
+      { id: 'demo-m1', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '您好，这里是深星空官方客服。请问有什么可以帮您？', createdAt: now - 1000 * 60 * 18, status: 'READ' },
       { id: 'demo-m2', clientMessageId: '', senderType: 'USER', contentType: 'TEXT', content: '你好，我想了解订单相关的问题。', createdAt: now - 1000 * 60 * 16, status: 'READ' },
       { id: 'demo-m3', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '可以的。您可以直接描述遇到的问题，我会为您整理处理思路。', createdAt: now - 1000 * 60 * 15, status: 'READ' },
       { id: 'demo-m4', clientMessageId: '', senderType: 'USER', contentType: 'TEXT', content: '好的，谢谢你。', createdAt: now - 1000 * 60 * 5, status: 'READ' },
@@ -258,7 +259,7 @@ Comps.SupportView = {
   },
   mounted() {
     this.previousTitle = document.title;
-    document.title = '官方客服 - 拾光百货';
+    document.title = '官方客服 - 深星空';
     try { this.collapsed = localStorage.getItem('sg_support_sidebar') === 'collapsed'; } catch (e) {}
     /* 右键菜单点空白、按 Esc、滚动都要关掉，否则会浮在页面上 */
     this.onGlobalClose = () => this.closeMessageMenu();
@@ -281,7 +282,7 @@ Comps.SupportView = {
     document.removeEventListener('keydown', this.onGlobalKeydown);
     window.removeEventListener('scroll', this.onGlobalClose, true);
     window.removeEventListener('sg:operation-card-removed', this.onOperationCardRemoved);
-    document.title = this.previousTitle || '拾光百货';
+    document.title = this.previousTitle || '深星空';
   },
   methods: {
     canUseDemo(error) {
@@ -397,13 +398,14 @@ Comps.SupportView = {
       this.collapsed = !this.collapsed;
       try { localStorage.setItem('sg_support_sidebar', this.collapsed ? 'collapsed' : 'expanded'); } catch (e) {}
     },
-    async sendContent(content) {
+    async sendContent(content, approvalId = '') {
       const conversationId = this.activeId;
       if (!conversationId) return;
       const clientMessageId = idempotencyKey();
       const message = {
         id: 'local-' + clientMessageId,
         clientMessageId,
+        approvalId: approvalId || '',
         senderType: 'USER', contentType: 'TEXT', content,
         createdAt: Date.now(), status: 'SENDING',
       };
@@ -414,7 +416,7 @@ Comps.SupportView = {
         this.resizeComposer();
         this.scrollToLatest(true);
       });
-      await this.dispatchMessage(conversationId, message);
+      await this.dispatchMessage(conversationId, message, message.approvalId);
     },
     async send() {
       if (!this.canSend) return;
@@ -435,7 +437,7 @@ Comps.SupportView = {
       message._approvalSubmitting = choice;
       const text = choice === 'confirm' ? '确认执行' : '取消';
       try {
-        await this.sendContent(text);
+        await this.sendContent(text, appr.id);
       } catch (e) {
         toast(e.message || '提交确认失败，请重试');
       } finally {
@@ -453,7 +455,7 @@ Comps.SupportView = {
       if (jobs.length) Promise.allSettled(jobs).catch(() => {});
     },
     async retry(message) {
-      if (this.sending || message.status !== 'FAILED') return;
+      if (this.sending || !['FAILED', 'AWAITING_REPLY'].includes(message.status)) return;
       this.stickToBottom = true;
       await this.dispatchMessage(this.activeId, message);
     },
@@ -502,9 +504,10 @@ Comps.SupportView = {
       row.uiAction = null;
       row.approval = null;
     },
-    async dispatchMessage(conversationId, message) {
+    async dispatchMessage(conversationId, message, approvalId = '') {
       this.sendingById[conversationId] = true;
       message.status = 'SENDING';
+      const boundApprovalId = approvalId || message.approvalId || '';
       const demoMode = this.demo;
       /* 所有读写都走 messagesById[conversationId] 的当前数组：向上翻历史会把数组换新 */
       const getRows = () => (
@@ -528,6 +531,7 @@ Comps.SupportView = {
         });
         return getRows()[getRows().length - 1];
       };
+      let persistedReply = null;
       try {
         if (demoMode) {
           const res = await SupportDemo.sendSupportMessage(conversationId, {
@@ -555,7 +559,6 @@ Comps.SupportView = {
           if (at) conversation.updatedAt = at;
         };
 
-        let persistedReply = null;
         let liveAction = null;
         let liveApproval = null;
         const updateApprovalRow = (resolution) => {
@@ -581,12 +584,36 @@ Comps.SupportView = {
             if (index >= 0) {
               rows.splice(index, 1, {
                 ...message, ...saved, clientMessageId: message.clientMessageId,
-                status: saved.status || 'SENT',
+                status: 'AWAITING_REPLY',
               });
             }
+          } else if (name === 'start') {
+            const reply = ensureReply();
+            reply.content = '';
+            reply.streaming = true;
+            reply.streamingStatus = '正在思考…';
+            scrollIfNeeded();
           } else if (name === 'tool') {
             const reply = ensureReply();
-            reply.streamingStatus = data.name === 'search_products' ? '正在检索商品…' : '正在调用工具…';
+            const hints = {
+              search_products: '正在检索商品…',
+              get_product_detail: '正在查询商品详情…',
+              list_my_orders: '正在查询订单…',
+              get_order_detail: '正在查询订单详情…',
+              preview_order: '正在核算订单金额…',
+              search_after_sale_policy: '正在查询售后政策…',
+              precheck_after_sale: '正在核对售后资格…',
+              list_my_after_sales: '正在查询售后进度…',
+              get_after_sale_detail: '正在查询售后详情…',
+              get_my_coupons: '正在查询优惠券…',
+              list_available_coupons: '正在查询可领取优惠券…',
+            };
+            reply.streamingStatus = String(data.name || '').startsWith('write:')
+              ? '正在处理操作…' : (hints[data.name] || '正在调用工具…');
+            scrollIfNeeded();
+          } else if (name === 'progress') {
+            const reply = ensureReply();
+            reply.streamingStatus = data.stage === 'verifying' ? '正在核对回复…' : '正在整理回复…';
             scrollIfNeeded();
           } else if (name === 'token') {
             const reply = ensureReply();
@@ -615,16 +642,24 @@ Comps.SupportView = {
             persistedReply = reply;
             const rows = getRows();
             const index = rows.findIndex(item => item.id === placeholderId);
+            const user = rows.find(item => item.clientMessageId === message.clientMessageId);
+            if (user) user.status = 'SENT';
             const finalMessage = { ...reply, streaming: false, streamingStatus: '' };
             if (liveApproval && !finalMessage.approval) finalMessage.approval = liveApproval;
-            if (index >= 0) rows.splice(index, 1, finalMessage);
-            else if (!rows.some(item => item.id === reply.id)) rows.push(finalMessage);
+            if (index >= 0) rows.splice(index, 1);
+            const savedIndex = rows.findIndex(item => item.id === reply.id);
+            if (savedIndex >= 0) rows.splice(savedIndex, 1, finalMessage);
+            else rows.splice(index >= 0 ? index : rows.length, 0, finalMessage);
             syncConversation(reply.content, reply.createdAt || Date.now());
             scrollIfNeeded();
           } else if (name === 'done') {
+            if (data.status === 'AWAITING_REPLY') {
+              toast('消息已收到，稍后可查看回复');
+              return;
+            }
             if (data.ui_action) liveAction = data.ui_action;
             if (data.approval && data.approval.status === 'pending') liveApproval = data.approval;
-            const placeholder = findPlaceholder();
+            const placeholder = findPlaceholder() || (!persistedReply && data.content ? ensureReply() : null);
             if (placeholder) {
               placeholder.streaming = false;
               placeholder.streamingStatus = '';
@@ -656,14 +691,17 @@ Comps.SupportView = {
           clientMessageId: message.clientMessageId,
           contentType: 'TEXT',
           content: message.content,
+          ...(boundApprovalId ? { approvalId: boundApprovalId } : {}),
         }, { onEvent, signal: controller.signal });
 
+        const user = getRows().find(item => item.clientMessageId === message.clientMessageId);
+        if (!persistedReply && user?.status === 'SENDING') user.status = 'FAILED';
         /* 流正常结束（EOF）但没等到 done：把仍在流式的占位收尾，避免光标一直闪 */
         const leftover = findPlaceholder();
         if (leftover && leftover.streaming) {
           leftover.streaming = false;
           leftover.streamingStatus = '';
-          if (!leftover.content) leftover.content = '回答中断，请重试';
+          if (!leftover.content) leftover.content = '连接已中断，可查看原消息的回复';
         }
       } catch (error) {
         if (error && error.name === 'AbortError') return;
@@ -675,20 +713,7 @@ Comps.SupportView = {
         if (placeholder) {
           placeholder.streaming = false;
           placeholder.streamingStatus = '';
-          if (!placeholder.content) placeholder.content = '回答中断，请重试';
-        } else if (!userPending) {
-          /* meta 已回（用户消息已落库），但流断在半路：补一条失败气泡，用户可刷新或重问 */
-          rows.push({
-            id: placeholderId,
-            clientMessageId: '',
-            senderType: 'AGENT',
-            contentType: 'TEXT',
-            content: '回答中断，请重试',
-            createdAt: Date.now(),
-            status: 'SENT',
-            streaming: false,
-            streamingStatus: '',
-          });
+          if (!placeholder.content) placeholder.content = '连接已中断，可查看原消息的回复';
         }
         toast(error.message || '消息发送失败，请点击重试');
       } finally {
@@ -817,10 +842,12 @@ Comps.SupportView = {
       if (this.activeId && !this.messagesLoading) this.loadMessages(this.activeId, true);
     },
     isUser(message) { return String(message.senderType).toUpperCase() === 'USER'; },
-    agentInitial(name) { return (name || '官').trim().slice(0, 1); },
+    agentAvatar(conversation) {
+      return (conversation && conversation.avatar) || SUPPORT_AGENT_AVATAR;
+    },
     statusText(status) { return ({ ONLINE: '在线', BUSY: '忙碌', OFFLINE: '离线' })[status] || '离线'; },
     messageStatus(message) {
-      return ({ SENDING: '发送中', FAILED: '发送失败', DEMO: '仅本地演示', READ: '已读', SENT: '已发送' })[message.status] || '已发送';
+      return ({ SENDING: '发送中', FAILED: '发送失败', AWAITING_REPLY: '已发送，回复待确认', DEMO: '仅本地演示', READ: '已读', SENT: '已发送' })[message.status] || '已发送';
     },
     formatTime(timestamp) {
       if (!timestamp) return '';
@@ -887,7 +914,7 @@ Comps.SupportView = {
       <nav v-else class="support-list" aria-label="切换官方客服会话" @scroll="onConversationsScroll">
         <button v-for="conversation in conversations" :key="conversation.id" type="button" class="support-conversation" :class="{ on: activeId===conversation.id }" :aria-current="activeId===conversation.id ? 'page' : undefined" :aria-label="collapsed ? conversation.name + '，' + conversation.role + (conversation.unread ? '，' + conversation.unread + ' 条未读消息' : '') : undefined" :title="collapsed ? conversation.name : ''" @click="selectConversation(conversation.id)">
           <span class="support-avatar">
-            <span>{{ agentInitial(conversation.name) }}</span>
+            <img class="support-avatar-img" :src="agentAvatar(conversation)" alt="">
             <i class="support-presence" :class="conversation.status"></i>
             <b v-if="conversation.unread" :aria-label="conversation.unread + ' 条未读消息'">{{ conversation.unread > 99 ? '99+' : conversation.unread }}</b>
           </span>
@@ -909,7 +936,7 @@ Comps.SupportView = {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
         </button>
         <template v-if="activeConversation">
-          <span class="support-avatar support-header-avatar"><span>{{ agentInitial(activeConversation.name) }}</span><i class="support-presence" :class="activeConversation.status"></i></span>
+          <span class="support-avatar support-header-avatar"><img class="support-avatar-img" :src="agentAvatar(activeConversation)" alt=""><i class="support-presence" :class="activeConversation.status"></i></span>
           <div class="support-agent-heading">
             <div><h2>{{ activeConversation.name }}</h2><span class="support-official-badge">官方客服</span><span v-if="demo" class="support-demo-badge">演示模式</span></div>
             <p><i class="support-presence" :class="activeConversation.status"></i>{{ statusText(activeConversation.status) }}<span>·</span>{{ activeConversation.role }} Agent</p>
@@ -941,7 +968,7 @@ Comps.SupportView = {
             <template v-for="(message, index) in messages" :key="message.id || message.clientMessageId">
               <div v-if="showDay(index)" class="support-day"><span>{{ dayLabel(message.createdAt) }}</span></div>
               <div class="support-message" :class="{ mine: isUser(message) }" @contextmenu.prevent="openMessageMenu($event, message)">
-                <span v-if="!isUser(message)" class="support-avatar support-message-avatar"><span>{{ agentInitial(activeConversation.name) }}</span></span>
+                <span v-if="!isUser(message)" class="support-avatar support-message-avatar"><img class="support-avatar-img" :src="agentAvatar(activeConversation)" alt=""></span>
                 <div class="support-message-content">
                   <div class="support-message-meta"><span>{{ isUser(message) ? '我' : activeConversation.name }}</span><time :title="formatFullTime(message.createdAt)">{{ formatTime(message.createdAt) }}</time></div>
                   <div class="support-bubble">{{ message.content }}<span v-if="message.streaming && message.content" class="support-stream-cursor" aria-hidden="true">▍</span><span v-if="message.streaming && !message.content" class="support-stream-hint">{{ message.streamingStatus || '正在思考…' }}</span></div>
@@ -964,7 +991,7 @@ Comps.SupportView = {
                     <button type="button" class="support-msg-act" @click.stop="quoteMessage(message)">引用</button>
                   </div>
                   <div v-if="isUser(message)" class="support-message-status" :class="message.status">
-                    <span>{{ messageStatus(message) }}</span><button v-if="message.status==='FAILED'" type="button" :disabled="sending" @click="retry(message)">重试</button>
+                    <span>{{ messageStatus(message) }}</span><button v-if="message.status==='FAILED' || message.status==='AWAITING_REPLY'" type="button" :disabled="sending" @click="retry(message)">{{ message.status==='FAILED' ? '重试' : '查看回复' }}</button>
                   </div>
                 </div>
               </div>

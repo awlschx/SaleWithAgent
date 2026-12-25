@@ -24,6 +24,8 @@ public class OutboxEvent {
     private Integer retryCount;
     private LocalDateTime nextRetryAt;
     private LocalDateTime lockedUntil;
+    /** 本次领取的唯一租约令牌；状态更新必须携带，防止过期 worker 覆盖新持有者结果。 */
+    private String leaseToken;
     private String lastError;
     private String traceId;
     private LocalDateTime createdAt;

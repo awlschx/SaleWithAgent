@@ -28,6 +28,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Python Agent SSE 透传：字节级转发 POST {base_url}/agent/chat/stream。
@@ -54,25 +60,60 @@ public class PythonAgentStream {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
     /** Python 单轮上限 300s，请求超时留余量 */
     private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(6);
+    /** 流式任务租约续期间隔（任务租约默认 180s，续期间隔必须显著小于租约） */
+    private static final long LEASE_RENEW_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(20);
+    private static final ScheduledExecutorService IDLE_WATCHDOG = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "sse-idle-watchdog");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final HttpClient httpClient;
     private final String baseUrl;
+    private final String internalToken;
     private final ObjectMapper objectMapper;
     private final SupportRepository supportRepository;
+    private double idleTimeoutSeconds = 45;
 
+    @Value("${app.agent.stream.idle-timeout-seconds:45}")
+    private double configuredIdleTimeoutSeconds = 45;
+
+    @org.springframework.beans.factory.annotation.Autowired
     public PythonAgentStream(@Value("${app.agent.base_url}") String baseUrl,
+                             @Value("${app.internal.token:}") String internalToken,
                              ObjectMapper objectMapper,
                              SupportRepository supportRepository) {
-        this.baseUrl = baseUrl;
-        this.objectMapper = objectMapper;
-        this.supportRepository = supportRepository;
-        this.httpClient = HttpClient.newBuilder()
+        this(baseUrl, internalToken, objectMapper, supportRepository, HttpClient.newBuilder()
                 // 必须钉死 HTTP/1.1：JDK HttpClient 默认 HTTP/2，对 http:// 会先发 h2c 升级头
                 // （Upgrade: h2c / Connection: Upgrade），uvicorn 只支持 HTTP/1.1，升级请求会让它读不到 body，
                 // FastAPI 因此报 422 "body: Field required"。同步路径用 RestClient 走 1.1 所以没踩过。
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(CONNECT_TIMEOUT)
-                .build();
+                .build(), 45);
+    }
+
+    PythonAgentStream(String baseUrl, ObjectMapper objectMapper, SupportRepository supportRepository) {
+        this(baseUrl, "", objectMapper, supportRepository);
+    }
+
+    PythonAgentStream(String baseUrl, ObjectMapper objectMapper, SupportRepository repository, HttpClient client) {
+        this(baseUrl, "", objectMapper, repository, client, 45);
+    }
+
+    PythonAgentStream(String baseUrl, ObjectMapper objectMapper, SupportRepository repository,
+                      HttpClient client, double idleTimeoutSeconds) {
+        this(baseUrl, "", objectMapper, repository, client, idleTimeoutSeconds);
+    }
+
+    PythonAgentStream(String baseUrl, String internalToken, ObjectMapper objectMapper, SupportRepository repository,
+                      HttpClient client, double idleTimeoutSeconds) {
+        this.baseUrl = baseUrl;
+        this.internalToken = internalToken == null ? "" : internalToken;
+        this.objectMapper = objectMapper;
+        this.supportRepository = repository;
+        this.httpClient = client;
+        this.idleTimeoutSeconds = idleTimeoutSeconds;
+        this.configuredIdleTimeoutSeconds = idleTimeoutSeconds;
     }
 
     /**
@@ -85,15 +126,43 @@ public class PythonAgentStream {
                                         long userMessageId,
                                         String message,
                                         long userId) {
+        return stream(conversationId, userMessage, userMessageId, message, userId, null, null);
+    }
+
+    /**
+     * @param taskId 客服轮次任务 id（null 表示兼容旧路径/单测）
+     * @param leaseToken 轮次任务租约令牌；流执行期间定期续租，租约丢失时拒绝落库
+     */
+    public StreamingResponseBody stream(int conversationId,
+                                        MessageVO userMessage,
+                                        long userMessageId,
+                                        String message,
+                                        long userId,
+                                        Long taskId,
+                                        String leaseToken) {
         String traceId = MDC.get(TraceContext.MDC_KEY);
         return output -> {
             try (TraceContext.Scope ignored = TraceContext.withTraceId(traceId)) {
                 UserContext.setUserId(userId);
                 try {
-                    relay(conversationId, userMessage, userMessageId, message, userId, output);
+                    relay(conversationId, userMessage, userMessageId, message, userId,
+                            taskId, leaseToken, output);
                 } finally {
                     UserContext.clear();
                 }
+            }
+        };
+    }
+
+    public StreamingResponseBody replay(MessageVO user, MessageVO reply) {
+        return output -> {
+            SseSink sink = new SseSink(output, objectMapper);
+            sink.event("meta", Map.of("userMessage", user));
+            if (reply == null) {
+                sink.event("done", Map.of("status", "AWAITING_REPLY"));
+            } else {
+                sink.event("persisted", Map.of("reply", reply));
+                sink.event("done", Map.of("status", "SENT", "content", reply.getContent()));
             }
         };
     }
@@ -103,6 +172,8 @@ public class PythonAgentStream {
                        long currentMessageId,
                        String message,
                        long userId,
+                       Long taskId,
+                       String leaseToken,
                        OutputStream output) {
         SseSink sink = new SseSink(output, objectMapper);
         sink.event("meta", Map.of("userMessage", userMessage));
@@ -121,7 +192,8 @@ public class PythonAgentStream {
             HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(URI.create(baseUrl + STREAM_PATH))
                     .timeout(REQUEST_TIMEOUT)
                     .header("Content-Type", "application/json")
-                    .header("Accept", "text/event-stream");
+                    .header("Accept", "text/event-stream")
+                    .header("X-Internal-Token", internalToken);
             // 跨服务 traceId：把当前 Java 网关请求的 traceId 传给 Python，Python 会继续透传给 /internal 调用
             String traceId = MDC.get(TraceContext.MDC_KEY);
             if (traceId != null && !traceId.isBlank()) {
@@ -131,8 +203,13 @@ public class PythonAgentStream {
                     .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                     .build();
 
+            long upstreamStart = System.nanoTime();
             HttpResponse<InputStream> response =
                     httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            if (traceId != null && traceId.startsWith("bench-")) {
+                log.info("BENCH_UPSTREAM trace={} status={} duration_ms={}", traceId,
+                        response.statusCode(), (System.nanoTime() - upstreamStart) / 1_000_000.0);
+            }
 
             if (response.statusCode() != 200) {
                 String errorBody = "";
@@ -146,13 +223,25 @@ public class PythonAgentStream {
                 throw new IOException("python stream status " + response.statusCode());
             }
 
-            try (InputStream in = response.body();
+            InputStream bodyStream = response.body();
+            AtomicLong lastActivity = new AtomicLong(System.nanoTime());
+            AtomicBoolean idleClosed = new AtomicBoolean(false);
+            ScheduledFuture<?> idleWatchdog = startIdleWatchdog(conversationId, bodyStream, lastActivity, idleClosed);
+            long lastLeaseRenewal = System.nanoTime();
+            try (InputStream in = bodyStream;
                  BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
                 List<String> lines = new ArrayList<>();
                 StringBuilder data = new StringBuilder();
                 String event = null;
                 String line;
                 while ((line = reader.readLine()) != null) {
+                    lastActivity.set(System.nanoTime());
+                    if (taskId != null && System.nanoTime() - lastLeaseRenewal >= LEASE_RENEW_INTERVAL_NANOS) {
+                        lastLeaseRenewal = System.nanoTime();
+                        if (!supportRepository.renewTaskLease(taskId, leaseToken)) {
+                            throw new IOException("support task lease lost");
+                        }
+                    }
                     if (line.isEmpty()) {
                         // 一帧结束（空行分隔）：先处理再转发
                         if (!lines.isEmpty()) {
@@ -162,8 +251,8 @@ public class PythonAgentStream {
                             if ("done".equals(frameEvent)) {
                                 doneSeen = true;
                                 removeApprovalCardIfPresent(conversationId, userId, frameData);
-                                MessageVO reply = persistReply(conversationId, contentOf(frameData),
-                                        extraOf(frameData));
+                                MessageVO reply = persistReply(conversationId, userMessage, contentOf(frameData),
+                                        extraOf(frameData), taskId, leaseToken);
                                 if (reply != null) {
                                     sink.event("persisted", Map.of("reply", reply));
                                 }
@@ -171,6 +260,9 @@ public class PythonAgentStream {
                             } else {
                                 if ("error".equals(frameEvent)) {
                                     errorSeen = true;
+                                }
+                                if ("tool".equals(frameEvent) && taskId != null) {
+                                    markWriteStartedIfNeeded(taskId, leaseToken, frameData);
                                 }
                                 sink.raw(raw);
                             }
@@ -195,6 +287,11 @@ public class PythonAgentStream {
                     }
                     // 以 ':' 开头的注释行（心跳 ping）没有 event/data，整帧原样转发即可
                 }
+            } finally {
+                if (idleWatchdog != null) {
+                    idleWatchdog.cancel(false);
+                }
+                idleClosed.set(true);
             }
 
             if (!doneSeen) {
@@ -202,43 +299,94 @@ public class PythonAgentStream {
                 if (!errorSeen) {
                     sink.event("error", Map.of("message", "回答中断，请重试"));
                 }
-                persistFallback(conversationId, sink);
+                persistFallback(conversationId, userMessage, sink, taskId, leaseToken);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.error("python stream interrupted conversationId={}", conversationId, e);
-            failGracefully(conversationId, doneSeen, errorSeen, sink);
+            failGracefully(conversationId, userMessage, doneSeen, errorSeen, sink, taskId, leaseToken);
         } catch (Exception e) {
             log.error("python stream failed conversationId={}", conversationId, e);
-            failGracefully(conversationId, doneSeen, errorSeen, sink);
+            failGracefully(conversationId, userMessage, doneSeen, errorSeen, sink, taskId, leaseToken);
         }
     }
 
-    private void failGracefully(int conversationId, boolean doneSeen, boolean errorSeen, SseSink sink) {
+    private ScheduledFuture<?> startIdleWatchdog(int conversationId, InputStream bodyStream,
+                                                  AtomicLong lastActivity, AtomicBoolean idleClosed) {
+        double timeoutSeconds = configuredIdleTimeoutSeconds > 0
+                ? configuredIdleTimeoutSeconds : idleTimeoutSeconds;
+        if (timeoutSeconds <= 0) {
+            return null;
+        }
+        long timeoutNanos = (long) (timeoutSeconds * 1_000_000_000L);
+        long intervalMillis = Math.max(100, Math.min(1000, (long) (timeoutSeconds * 500)));
+        return IDLE_WATCHDOG.scheduleAtFixedRate(() -> {
+            if (System.nanoTime() - lastActivity.get() >= timeoutNanos && idleClosed.compareAndSet(false, true)) {
+                log.warn("python stream idle timeout conversationId={} idleSeconds={}",
+                        conversationId, timeoutSeconds);
+                try {
+                    bodyStream.close();
+                } catch (Exception ignored) {
+                    // 关闭读流失败不影响兜底落库
+                }
+            }
+        }, intervalMillis, intervalMillis, TimeUnit.MILLISECONDS);
+    }
+
+    private void markWriteStartedIfNeeded(long taskId, String leaseToken, String frameData) {
+        try {
+            JsonNode node = objectMapper.readTree(frameData);
+            String name = node.path("name").asText("");
+            if (!name.startsWith("write:")) {
+                return;
+            }
+            String action = name.substring("write:".length());
+            String actionId = node.path("action_id").asText("");
+            boolean marked = supportRepository.markTaskWriteStarted(taskId, leaseToken, action,
+                    actionId.isBlank() ? null : actionId);
+            if (!marked) {
+                log.warn("mark support task write started failed taskId={} action={}", taskId, action);
+            }
+        } catch (Exception e) {
+            log.debug("parse write tool event failed: {}", e.toString());
+        }
+    }
+
+    private void failGracefully(int conversationId, MessageVO userMessage, boolean doneSeen, boolean errorSeen,
+                                SseSink sink, Long taskId, String leaseToken) {
         if (doneSeen) {
             return;
         }
         if (!errorSeen) {
             sink.event("error", Map.of("message", "回答中断，请重试"));
         }
-        persistFallback(conversationId, sink);
+        persistFallback(conversationId, userMessage, sink, taskId, leaseToken);
     }
 
-    private void persistFallback(int conversationId, SseSink sink) {
-        MessageVO reply = persistReply(conversationId, FALLBACK, null);
+    private void persistFallback(int conversationId, MessageVO userMessage, SseSink sink,
+                                 Long taskId, String leaseToken) {
+        MessageVO reply = persistReply(conversationId, userMessage, FALLBACK, null, taskId, leaseToken);
         if (reply != null) {
             sink.event("persisted", Map.of("reply", reply));
         }
     }
 
-    private MessageVO persistReply(int conversationId, String content, String extraJson) {
+    private MessageVO persistReply(int conversationId, MessageVO userMessage, String content, String extraJson,
+                                   Long taskId, String leaseToken) {
         try {
+            if (taskId != null && leaseToken != null) {
+                return supportRepository.completeTurn(conversationId, userMessage.getId(), content,
+                        extraJson, taskId, leaseToken);
+            }
+            if (userMessage.getExtra() != null && userMessage.getExtra().has("clientMessageId")) {
+                return supportRepository.completeTurn(conversationId, userMessage.getId(), content, extraJson);
+            }
             if (extraJson != null && !extraJson.isBlank()) {
                 return supportRepository.insertReply(conversationId, content, "assistant", extraJson);
             }
             return supportRepository.insertReply(conversationId, content, "assistant");
         } catch (Exception e) {
-            log.error("persist reply failed conversationId={}", conversationId, e);
+            log.error("persist reply failed conversationId={} taskId={}", conversationId, taskId, e);
             return null;
         }
     }

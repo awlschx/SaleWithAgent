@@ -701,6 +701,29 @@
 - 测试更新：`test_intent_router.py` 新增 no_business 用例（即使 confidence=0.30，即使 general 不在业务候选、候选仅 order/shopping，也直接 general_agent 且不 clarify；L3 prompt 含 business/no_business 判定）；`test_agent_subgraphs.py` 新增 dispatcher no_business → general_agent 独立 thread、focus 视图为空、route_kind=no_business 断言；Python 全量 **23/23** 通过。
 - 边界：本轮未改变“召回为空/召回异常直接 clarify”的既有策略；公共 profile_extract 仍保留在各 Agent parser（general_agent 路径会执行），clarify 业务路径仍跳过 parser（若需要 clarify 时也抽取画像，需后续把 profile_extract 完全前移为独立公共节点）。
 
+### 3.21 修复：UI action 必须由用户明确请求，否则按闲聊处理（✅ 2026-12-24）
+
+> 现象：“我家养有一条拉布拉多犬”返回“操作引导信息校验异常，请稍后再试。”；checkpoint 显示 general_agent、route_kind=no_business、parser 已抽出 `pet=拉布拉多犬`，但 planner 输出 `plan=[] + ui_action=help_feedback`，responder 正常闲聊、finalize 因回答校验失败跳过画像保存。
+
+**根因**：
+
+- `general_agent` 允许 `help_report/help_feedback`，planner 对普通个人信息陈述幻觉出一个纯 `open_page` action；
+- `gate_open_page` 只检查参数不检查用户是否请求；action 进入 responder 后，`ui_action_answer_guard` 发现回复缺少点击入口/用户确认引导，判 `ui_action_answer_invalid` → fallback 文案；
+- 回答失败导致显式偏好未落库。
+
+**结构性修复**：
+
+- 新增 `app/graph1/ui_action_requests.py`：每个启用 UI action 声明显式用户请求模式（`help_feedback` 需反馈/意见/建议，`help_report` 需举报等）；未知 action 默认拒绝；支持从 `intent.slots.topic` 补充 feedback/report 判断；
+- `node.py` planner：
+  - 按当前用户消息 + intent slots 计算 `requested_ui_actions`，planner prompt 只暴露本轮明确请求的 action 目录（没有明确 action 时目录为空，按闲聊回答）；
+  - `build_agent_planner_policy` 增加“本轮明确请求的 UI action；没有明确 action 必须 ui_action 留空”的强约束；
+  - 即使 LLM 仍输出未请求的 action，normalize 后在进入 responder 前确定性丢弃（`ui_action_dropped_unrequested` 日志），不触发回答校验 fallback；
+  - `verify_evidence` 两处 `gate_ui_action` 前再次做显式请求校验，防止旧 checkpoint/其他路径绕过；
+- `general_agent` planner addon 不再无条件列 help 卡片，只有本轮 policy 明确请求时允许；
+- 显式偏好落库与回答成败解耦：`finalize` 把显式偏好写入移到 `SENT/CLARIFIED/CANCELLED` 外层，`FAILED` 轮次也保存 parser 已通过证据/敏感校验的偏好；focus 仍只在成功/澄清/取消时更新；
+- 测试：`test_agent_subgraphs.py` 新增“拉布拉多犬 → planner 幻觉 help_feedback → 丢弃卡片、正常回复、planner 目录不含 help_feedback”和“明确说反馈才下发 help_feedback 且回答通过校验”；`test_profile_memory.py` 新增失败轮次仍保存显式偏好断言；Python 全量 **23/23** 通过；
+- 说明：这是确定性 action 适用性门禁，不依赖补 general 示例；没有明确 action 时不再生成卡片或报校验异常，按普通闲聊/咨询回答。
+
 ## 4. 下一步（Step 清单）
 
 ### Step A · B6 安全止血（10 分钟）
@@ -865,3 +888,4 @@
 | 12-23 | **三层意图路由第二阶段：Agent 独立子图/独立上下文/细槽位/工具参数裁剪**：新增 agent_slots.py（6 Agent 专属 slots，公共 Intent/画像抽取保留）；AgentConfig 增 tool_args 并按 Agent 裁剪工具参数，校验层硬拒绝越权参数（agent_arg_forbidden）；build_graph(fixed_agent) 独立编译子图、AgentDispatcher 按 conversation:{cid}:agent:{id} 独立 checkpoint thread；每 Agent 独立 parser/planner/responder prompt 与过滤 focus 视图；挂起 HITL 直接 resume 对应 Agent thread；clarify 走无 Agent thread 轻量图；runtime/stream 经 dispatcher 接入，旧 get_graph/FakeAgent 路径兼容 | Python 23/23 通过（新增 test_agent_subgraphs.py）；Java 81/81 不变；跨 Agent 已有 thread 的交接摘要待后续；真实 LLM/Postgres 多 thread HITL 端到端待联调；需重启 Python 服务 |
 | 12-23 | **根因修复：L3 增加 business / no_business 路由轴**：个人陈述/闲聊/仅记录不再被强塞 topK 业务候选；AgentRouteResult 新增 route 字段，L3 先判 no_business → 直接 general_agent（不受 topK 限制、不应用 0.80 阈值），business 仍在 topK 内且 >0.80 才路由、否则 clarify；L2 业务候选排除 general_agent；State/RouteDecision/dispatcher context 增加 route_kind；保留无召回/异常直接 clarify；general_agent 公共 parser 仍提取 explicit_preferences | Python 23/23 通过（test_intent_router/test_agent_subgraphs 新增 no_business 用例）；Java 81/81 不变；clarify 路径画像提取前移为独立 profile_extract 节点待后续；需重启 Python 服务 |
 | 12-24 | **单仓迁移**：Python 服务整体迁入 Java 仓库 `agent-service/` 子目录（保留 `.docs/`）；移除原独立 `.git`；新增 `agent-service/.gitignore` 与 `.env.example`，`.env` 不再暂存；`app/milvus.py` 的 Milvus URI 改为按文件位置推导；`app/policy_governance.py::resolve_java_root` 增加单仓根候选；`test_policy_governance.py` / `test_ui_action_registry.py` 路径与 workflow 断言改为单仓；`ops/policy/README.md` 与脚本 docstring 的 `--java-root` 改为 `..`；Python 政策 CI 并入根 `.github/workflows/policy-governance.yml`（单仓 checkout、无跨仓变量/Token、触发路径合并、artifact 路径改为 `agent-service/data/policy_*.json`） | `scripts/test_policy_governance.py`、`scripts/test_ui_action_registry.py`、`scripts/check_policy_version_sync.py --java-root ..` 通过；`scripts/ci_policy_gate.py --java-root ..` PASS（版本三处一致、规则 12/12 对齐、政策回归 28/28）；Java 源码未改、未跑 Java 测试；GitHub Actions 首跑待推送后验证 |
+| 12-24 | **根因修复：UI action 无明确请求按闲聊处理**：新增 ui_action_requests.py（全部启用 action 显式请求模式，未知 action 拒绝）；planner 只暴露用户明确请求的 action 目录并丢弃未请求 action（记录 ui_action_dropped_unrequested）；verify_evidence 再次兜底；general_agent 不再无条件暴露 help 卡片；显式偏好落库与回答成败解耦（FAILED 也保存 parser 已校验偏好）；修复“我家养有一条拉布拉多犬”触发 help_feedback 幻觉导致 ui_action_answer_invalid / 画像丢失 | Python 23/23 通过（test_agent_subgraphs/test_profile_memory 新增回归）；Java 81/81 不变；需重启 Python 服务；真实 LLM 端到端待联调 |

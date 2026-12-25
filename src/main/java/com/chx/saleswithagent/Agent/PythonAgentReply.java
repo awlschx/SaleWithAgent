@@ -11,20 +11,23 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
-/* Python Agent 接入接缝：当前为占位实现，后续在此把请求转发到 Python 服务。见 docs/Java-Python-Agent-接入指引.md */
+/* Python Agent 接入接缝：把同步对话请求转发到 Python /agent/chat，携带 X-Internal-Token 与 X-Request-Id。 */
 @Slf4j
 @Component
 public class PythonAgentReply implements replyProvider {
 
     private final RestClient restClient;
+    private final String internalToken;
 
-    public PythonAgentReply(@Value("${app.agent.base_url}") String baseUrl) {
+    public PythonAgentReply(@Value("${app.agent.base_url}") String baseUrl,
+                            @Value("${app.internal.token:}") String internalToken) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(3000);
         requestFactory.setReadTimeout(60000);
         this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory).build();
+        this.internalToken = internalToken;
     }
 
     record agentRequestBody(String message, Long conversationId, Long currentMessageId, long userId){
@@ -35,6 +38,7 @@ public class PythonAgentReply implements replyProvider {
     public Reply reply(Long conversationId, Long currentMessageId, String userMessage) {
         RestClient.RequestBodySpec request = restClient.post()
                 .uri("/agent/chat")
+                .header("X-Internal-Token", internalToken == null ? "" : internalToken)
                 .body(new agentRequestBody(userMessage, conversationId, currentMessageId, UserContext.getUserId()))
                 .contentType(MediaType.APPLICATION_JSON);
         // 跨服务 traceId：与 Python 入站中间件/Java TraceIdFilter 使用同一个 X-Request-Id

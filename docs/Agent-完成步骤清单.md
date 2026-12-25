@@ -1,7 +1,7 @@
 # Agent 完成步骤清单
 
 > 更新时间：2026-12-24
-> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）+ Java 售后规则元数据化/Java precheck 权威决策/Python 政策逐条对齐/RAG 重建回执与发布 manifest（见第二十七节）+ 举报中心/意见反馈数据落库（reports/feedbacks + POST /api/reports、POST /api/feedback，见第三十一节）+ 经营看板 GMV 趋势图（前端 SVG 折线/面积图，见第三十二节）+ Elasticsearch 商品搜索升级（商品描述/详情字段 + ES 索引/MySQL 降级/重建接口，见第三十五节）+ ES 拼音检索（analysis-pinyin 插件/索引 v2/拼音与首字母查询，见第三十六节）+ 搜索误召回修复（中文查询不查拼音字段/短字段拼音/默认相关性排序/索引 v3，见第三十七节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
+> 当前阶段：**阶段 0（交易一致性）+ 销量口径 + 阶段 1（Outbox + 消费者）+ 阶段 1.5（Kafka 接入）+ traceId 全链路 + 秒杀 Step 1（建表 / 待支付 / 支付回调前置）+ 秒杀 Step 2a（落单消费者）+ 秒杀 Step 2b（Lua 受理 / 用户槽位 / Stream 中继 / Kafka 生产者）+ 秒杀 Step 3（统一释放：系统失败回池 / 15 分钟超时 / 用户取消 / 活动结束退商品库存，DB 编排已用 fake Redis 验证；真实 Redis/Kafka 运行时待环境联调）+ 秒杀 Step 4（卡住清扫 / 对账隔离 / 冻结解冻 / 管理接口，见第十四节）+ 前端订单列表/详情「待支付」展示与倒计时（见第十五节）+ Python 客服内部接口 P0/P1（订单/优惠券/试算/评价/购物车/收藏/地址，见第十三节）+ 订单售后 v1（仅退款/退货退款 + 模拟退款 + 前端申请/进度页 + 订单售后摘要与冲突操作保护，见第十六节）+ 秒杀补齐（提交结果查询 API + 活动展示/提交页轮询 + 模拟确认支付 + 秒杀售后退款/资格4/库存回补 + 秒杀 Outbox 事件 + 指标告警面板，见第十七节）+ 首页「限时秒杀」真实活动展示与「立即抢购」入口/商品定位（见第十八节）+ 管理员控制台（活动管理/对账差异/售后审核/运行概览 + 活动列表接口与活动商品展示字段，见第十九节）+ 独立管理员账号与用户/管理员登录分流（admin_user + typ=ADMIN JWT，移除 X-Admin-Token，见第二十节）+ 重复抢购已有成功订单的前端错误提示修复（existingOrder/orderStatus，见第二十一节）+ 商城后台扩展（四类管理员 RBAC、管理员账号管理、商品/订单/优惠券/轮播图管理、手动提前结束活动、OPEN 差异强制禁止解冻、飞书告警，见第二十三节）+ 告警历史/确认/静默与业务经营看板（seckill_alert_event + 提醒周期 + 经营看板，见第二十五节）+ Java 售后规则元数据化/Java precheck 权威决策/Python 政策逐条对齐/RAG 重建回执与发布 manifest（见第二十七节）+ 举报中心/意见反馈数据落库（reports/feedbacks + POST /api/reports、POST /api/feedback，见第三十一节）+ 经营看板 GMV 趋势图（前端 SVG 折线/面积图，见第三十二节）+ Elasticsearch 商品搜索升级（商品描述/详情字段 + ES 索引/MySQL 降级/重建接口，见第三十五节）+ ES 拼音检索（analysis-pinyin 插件/索引 v2/拼音与首字母查询，见第三十六节）+ 搜索误召回修复（中文查询不查拼音字段/短字段拼音/默认相关性排序/索引 v3，见第三十七节）+ 客服头像替换（support-avatar.png，见第三十九节）+ 客服头像后端下发（agentAvatar 配置下发，见第四十节）+ 官方客服聊天背景图（support-chat-bg.webp，见第四十一节）+ 品牌更名为深星空（前端/客服/Agent 提示词/数据迁移，见第四十二节）+ 系统稳定性加固（客服任务恢复/会话并发/HITL 绑定/Outbox 租约/秒杀动态熔断/Agent 全链路超时/死信恢复/语义记忆重试/故障回归，见第四十三节）** 已完成；阶段 2（服务拆分 / RocketMQ / CDC）未开始；Repository 层重复代码提取已完成（见第八节）。
 > 交易主链路仍为单库事务；Outbox 支持 `in-process`（默认，无 broker）和 `kafka`（真实 broker，等 ack）两种投递模式。
 
 ---
@@ -2586,3 +2586,325 @@ products_search_v3
 - 本地保留的原始改动：Java `docs/视觉方案对比` 的未提交修改已 `git stash`，stash 名称 `wip: docs visual comparison before monorepo migration 2026-12-24`，未混入本次迁移提交。
 - 迁移前备份（仓库外）：`agent-service` 源码压缩包、原独立 `.git`、旧空壳 `C:\SalesWithAgent\agent-service` 目录。
 - 待办：推送 `chore/merge-agent-service` 并创建 PR；CI 首跑通过后合并；合并后可在 GitHub Settings 清理原跨仓变量/Secrets（`AGENT_SERVICE_REPOSITORY` / `AGENT_SERVICE_REF` / `AGENT_SERVICE_TOKEN` / `JAVA_REPO_REPOSITORY` / `JAVA_REPO_REF` / `JAVA_REPO_TOKEN`）；若旧独立 Python GitHub 仓仍存在，后续归档停用。
+
+---
+
+## 三十五、Agent UI action 显式请求门禁与画像落库解耦（2026-12-24）
+
+- 现象：“我家养有一条拉布拉多犬”返回“操作引导信息校验异常”；checkpoint：general_agent/no_business，parser 已抽 `pet=拉布拉多犬`，planner 幻觉 `ui_action=help_feedback` 且 `plan=[]`；responder 正常闲聊未按卡片引导，`ui_action_answer_guard` 判 missing_handoff_instruction/missing_user_confirmation_guidance → fallback；FAILED 使偏好未落库。
+- 根因：纯 open_page action 只校验参数/证据，不校验用户是否明确请求；general_agent 无条件暴露 help 卡片；profile 落库绑定回答成功状态。
+- Python 修复（Java 无改动）：
+  - 新增 `ui_action_requests.py`：所有启用 action 声明用户明确请求文本模式（help_feedback→反馈/意见/建议等；help_report→举报等），未知 action 拒绝；
+  - planner 按当前消息 + intent slots 计算 requested_ui_actions，只把明确请求的 action 放进 prompt 目录；policy 明确“没有明确 action 时 ui_action 留空、按闲聊回答”；
+  - planner 即使输出未请求 action，在进入 responder 前确定性丢弃并记日志，不触发回答校验 fallback；verify_evidence 两处 gate 前再次兜底；
+  - finalize 的显式偏好落库移出成功状态判断，FAILED 轮次也保存已通过证据/敏感校验的 explicit_preferences；focus 仍只在成功/澄清/取消更新；
+  - 回归：`test_agent_subgraphs.py` 覆盖幻觉 help_feedback 丢弃、明确请求反馈才下发；`test_profile_memory.py` 覆盖失败轮次仍保存偏好；Python 全量 **23/23** 通过。
+- 当前 Python 8000 需重启加载新门禁；本轮 Java 8080 无需重启。
+
+---
+
+## 三十九、客服头像替换（2026-12-24）
+
+### 1. 改动
+
+用户提供新的动漫客服女孩头像，替换官方客服页面内的客服头像展示。
+
+- 新增静态资源：`src/main/resources/static/img/support-avatar.png`
+  - 由用户上传的 1254×1254 原图裁量不变等比缩放为 256×256 PNG（Pillow LANCZOS + optimize），文件约 112 KB，适配头像 28–44px 展示且避免加载 1.8MB 原图；
+  - 仅作为静态头像资源，不涉及后端头像字段。
+
+### 2. 前端接入
+
+- `src/main/resources/static/js/components/SupportView.js`：
+  - 新增常量 `SUPPORT_AGENT_AVATAR = 'img/support-avatar.png'`；
+  - 新增 `agentAvatar(conversation)`：优先使用会话返回的 `conversation.avatar`，为空时使用新客服头像；当前后端 `SupportVO` 没有头像字段，因此实际全部展示新头像；
+  - 替换三处原本显示 `agentInitial(conversation.name)` 首字的头像位置：
+    1. 左侧客服会话列表头像；
+    2. 聊天区顶部客服头像；
+    3. 客服消息气泡左侧头像；
+  - 保留在线/忙碌/离线状态点与未读消息角标（`.support-presence`、`b`）在头像上的叠放。
+- `src/main/resources/static/css/pages.css`：
+  - 新增 `.support-avatar-img`：填满头像容器、`object-fit: cover`、`border-radius: inherit`、`background: var(--card)`；
+  - 原有 `.support-avatar` 尺寸（列表 42px、头部 44px、消息 32px、移动端 28–38px）不变，状态点/角标位置不变。
+- 未改 Java 后端、未改接口字段。
+
+### 3. 验证
+
+- `node --check src/main/resources/static/js/components/SupportView.js` 通过；
+- 使用仓库 `vendor/vue.global.prod.js` 在 Node 沙箱编译 `SupportView` 模板：`TEMPLATE_COMPILE_OK`；
+- 头像 PNG 回读确认 256×256、约 112KB，预览正常；
+- 未执行真实浏览器页面截图验收；刷新商城主页/官方客服页即可加载新头像（浏览器需清缓存或强刷）。
+
+---
+
+## 四十、客服头像由后端下发（agentAvatar，2026-12-24）
+
+### 1. 背景
+
+第三十九节头像替换后，前端已经按 `conversation.avatar` 优先展示、缺失时回退 `img/support-avatar.png`；但 `SupportVO` 只有 `id/title/lastMessage/lastAt`，接口不返回 `agentAvatar`，前端的接口头像分支实际永远走不到。用户明确要求“后端新增客服头像”。
+
+### 2. 实现
+
+客服头像是平台级单一官方 Agent 的展示属性，不是每个用户会话各自的数据，因此本轮放在后端配置统一注入，不新增 `agent_conversations` 表字段（避免同一头像复制到每个会话行、后续改头像需全表更新）：
+
+- `VO/SupportVO` 新增 `agentAvatar` 字段；`GET /api/support/conversations` 返回的每个会话项都会带 `agentAvatar`；
+- `Service/Impl/SupportServiceImpl` 新增：
+  ```java
+  @Value("${app.support.agent-avatar:img/support-avatar.png}")
+  private String agentAvatar;
+  ```
+  `getConversations` 从 Repository 取分页后统一为每条 `SupportVO` 注入 `agentAvatar`；
+- `application.yaml` 新增：
+  ```yaml
+  app:
+    support:
+      agent-avatar: ${SUPPORT_AGENT_AVATAR:img/support-avatar.png}
+  ```
+  默认即第三十九节的头像静态路径，可通过 `SUPPORT_AGENT_AVATAR` 环境变量覆盖；
+- 前端无需改动：`api.js::mapSupportConversation` 已读取 `c.agentAvatar` 映射为 `avatar`，`SupportView.js::agentAvatar()` 优先使用接口值、为空回退静态路径，会话列表/聊天头部/客服消息头像三处自动使用后端下发值；
+- 未新增数据库列、未改动 `SupportRepository` SQL、未改动消息/会话持久化逻辑。
+
+### 3. 验证
+
+- 新增 `SupportConversationAvatarIntegrationTest`（真实 MySQL，事务回滚）：
+  - 插入会话后调用 `SupportService.getConversations`，断言 `SupportVO.agentAvatar == "img/support-avatar.png"`；
+- `SupportConversationAvatarIntegrationTest` 1/1、`SupportRepositoryExtraIntegrationTest` 4/4 通过；
+- 后端改动需重启 Java 进程后 `/api/support/conversations` 才会返回 `agentAvatar`；未重启前前端仍按静态回退显示新头像。
+
+---
+
+## 四十一、官方客服聊天背景设置（2026-12-24）
+
+### 1. 改动
+
+用户提供聊天背景图，应用到官方客服对话消息区域。
+
+- 新增静态资源：`src/main/resources/static/img/support-chat-bg.webp`
+  - 上传原图 2590×1619 WebP（约 31KB），保持原尺寸/质量直接复用到静态目录，避免重复压缩损失；
+- `src/main/resources/static/css/pages.css`：
+  - `.support-messages` 增加背景：
+    ```css
+    background-color: var(--card);
+    background-image: url('../img/support-chat-bg.webp');
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: cover;
+    background-attachment: scroll;
+    ```
+    - 仅作用于消息滚动区，不覆盖左侧会话列表、顶部会话头、底部输入区；
+    - `background-attachment: scroll` 让背景固定在聊天视口，消息滚动时不跟随内容移动；
+    - `background-color: var(--card)` 作为图片加载失败时的兜底色；
+  - 深色主题（`[data-theme="dark"]` 以及 `prefers-color-scheme: dark` 且未显式 light）增加半透明深色遮罩：
+    ```css
+    linear-gradient(rgba(21,23,20,.82), rgba(21,23,20,.82)), url('../img/support-chat-bg.webp')
+    ```
+    保证深色模式下空态/提示文字对比度，同时保留背景图案。
+- 未改 Java 后端、未改会话接口和消息逻辑；仅前端静态 CSS/图片资源变更。
+
+### 2. 验证
+
+- 静态背景文件存在且可解码：WEBP 2590×1619，约 31KB；
+- CSS 路径 `../img/support-chat-bg.webp` 从 `static/css/pages.css` 解析到 `static/img/support-chat-bg.webp`，与上传资源一致；
+- 未执行真实浏览器截图验收；刷新官方客服页面并强刷 CSS 缓存后可见新背景（如运行中的 Java 进程缓存静态资源，需要重新构建/重启或 devtools 重载）。
+
+---
+
+## 四十二、品牌更名为“深星空”（2026-12-24）
+
+### 1. 改动范围
+
+将项目内旧品牌名统一替换为“深星空”，包括前端品牌展示、客服演示数据、Python Agent 系统提示词、文档及数据库已有数据。
+
+#### 前端静态资源
+
+- `src/main/resources/static/index.html`：
+  - `<title>`、顶部“欢迎来到深星空”、页脚 `深星空 · 商品、订单与账户数据由服务端提供`；
+  - Logo：`深<b>星空</b>`（保留原 `.logo` 及 `b` 高亮/流光样式）；
+  - 英文副标：`SHENXINGKONG SELECT`；
+- `src/main/resources/static/js/components/SupportView.js`：
+  - 演示客服名改为“官方客服小星”；
+  - 演示欢迎语、客服页 `document.title` 与恢复标题改为“深星空”；
+- `src/main/resources/static/css/base.css`：顶部品牌注释改为“深星空 · 全局视觉系统”。
+
+#### Python Agent（单仓内 agent-service）
+
+- `agent-service/app/prompts/system.py`：
+  - SYSTEM_V1–V5 与 RESPONDER_PROMPT 中的“你是深星空的 AI 购物助手/客服助手”；
+- `agent-service/scripts/test_fabrication_guard.py`：同步更新测试夹具/回复中的品牌文案。
+
+#### 文档与视觉方案
+
+- `PRODUCT.md`：产品名称改为“深星空”；
+- `docs/前端架构文档.md`：适用范围品牌名；
+- `docs/视觉方案对比/index.html` 及 `src/app.js / shell.html / spec-a~d.html`：
+  - 品牌标题/页头/页脚/方案展示中的品牌名；
+  - 英文副标 `SHENXINGKONG SELECT`；
+  - 方案 B 设计说明改为“品牌名‘深星空’带有星空氛围”；
+- `docs/sql/product_search_es.sql`：商品详情回填文案中的品牌名改为“深星空”。
+
+### 2. 数据库数据迁移
+
+新增幂等迁移脚本：
+
+[`docs/sql/brand_rename_to_shenxingkong.sql`](C:/SalesWithAgent/SalesWIthAgent/docs/sql/brand_rename_to_shenxingkong.sql)
+
+覆盖：
+
+- `products`：`name/category/spec/description/detail`；
+- `product_search_doc`：`name/category/spec/description/detail`；
+- `agent_messages.content`；
+- `agent_conversations.title/last_message`。
+
+脚本通过 `REPLACE(..., 旧品牌, '深星空')` 只更新包含旧品牌名的行，可重复执行。
+
+本地 MySQL 已执行，验证：
+
+```text
+products.detail 旧品牌 => 0，products.detail 深星空 => 2200
+product_search_doc.detail 旧品牌 => 0，深星空 => 2200
+agent_messages 旧品牌 => 0
+agent_conversations 旧品牌 => 0
+```
+
+> 迁移脚本本身必须保留旧品牌字面量作为 `REPLACE`/`WHERE` 的源匹配值；仓库中除该迁移脚本外，已无旧品牌文案。
+
+### 3. 验证
+
+- `node --check src/main/resources/static/js/components/SupportView.js` 通过；
+- SupportView Vue 模板在 Node 使用 `vendor/vue.global.prod.js` 编译通过（`TEMPLATE_COMPILE_OK`）；
+- `python -m py_compile` 编译 `agent-service/app/prompts/system.py`、`agent-service/scripts/test_fabrication_guard.py` 通过；
+- Java 全量测试 **94/94 通过（24 个测试类，0 failure / 0 error）**；
+- 本地 MySQL 迁移后旧品牌计数为 0、深星空计数 2200；
+- 全仓检索旧品牌/旧英文副标，仅 `docs/sql/brand_rename_to_shenxingkong.sql` 的迁移匹配字面量保留。
+
+### 4. 生效注意
+
+- 前端需清缓存/重启静态资源加载；运行中的 Java 进程若缓存旧静态资源需重启或 devtools 重载；
+- Python Agent 若正在运行，需要重启以加载新的系统提示词；
+- ES 旧索引（`products_search_v2`）的 `detail` 仍是旧品牌文本；新代码默认索引为 `products_search_v3`，需重启 Java 后重建索引（后台“重建搜索索引”或 `POST /api/admin/products/search/reindex` / `ELASTICSEARCH_SYNC_ON_STARTUP=true`），否则 ES 搜索匹配仍可能使用旧文案；MySQL 降级/商品详情已显示“深星空”。
+
+---
+
+## 四十三、系统稳定性加固（P0/P1/P2，2026-12-24）
+
+> 本清单对应 0/8 稳定性改造，用户明确要求“实现”。本轮未引入新的中间件，基于现有 MySQL/Redis/Kafka/Outbox/Agent 链路补齐故障恢复与一致性闭环。
+
+### 0. 结果总览
+
+| 优先级 | 项目 | 状态 | 核心落地 |
+|---|---|---|---|
+| P0 | 客服任务异常恢复 | 已完成 | `agent_turn_tasks` + 执行租约 + 定时扫描 + 流式恢复；写阶段恢复先查真实写回执，不盲目重放 |
+| P0 | 同一会话并发控制 | 已完成 | 会话行锁 + 活动任务互斥；同会话新消息返回“正在处理”；不同会话并行 |
+| P0 | 客服 HITL 唯一确认 | 已完成 | 前端携带 `approvalId`，后端绑定 pending 卡片 `id + action_id`；过期/无卡片文本确认/重复确认均拒绝 |
+| P0 | Outbox 租约安全 | 已完成 | `outbox_event.lease_token`；批量续租剩余事件；`markSent/markRetry/markFailed` 条件校验令牌 |
+| P1 | 秒杀动态熔断 | 已完成 | Kafka lag + Redis Stream pending 独立探测线程；失败阈值/冷却/恢复次数滞回；关闭新受理入口 |
+| P1 | Agent 全链路超时 | 已完成 | Python 在 `resolve_run` 前建立绝对 deadline 并覆盖路由/checkpoint/LLM/工具/最终校验；Java SSE 读取空闲超时 + 兜底落库 |
+| P1 | 死信恢复闭环 | 已完成 | `dead_letter_event` 统一登记 Outbox FAILED / Kafka DLT；一致性校验、人工重放、审计、告警、管理端“故障恢复”页 |
+| P2 | 语义记忆可靠写入 | 已完成 | `user_memory.vector_*` 状态；Python 内联回调；Java 定时扫描 claim + 指数退避重试 Milvus 向量补齐 |
+| P2 | 故障注入与回归测试 | 已完成 | 新增 Java 集成/单元测试与 Python 超时/记忆/写操作回归 |
+
+### 1. 数据库迁移
+
+新增并已在本地 MySQL 执行：[`docs/sql/stability_hardening.sql`](C:/SalesWithAgent/SalesWIthAgent/docs/sql/stability_hardening.sql)
+
+- 新表 `agent_turn_tasks`：任务状态 `PENDING/PROCESSING/SUCCEEDED/FAILED/NEEDS_REVIEW`、租约令牌/到期时间、执行次数、HITL `approval_id/approval_action_id`、`write_started/write_action/write_action_id`、`last_error`；
+- `outbox_event` 新增 `lease_token CHAR(36)`；
+- `user_memory` 新增 `vector_status`（默认 `PENDING`）、`vector_attempts`、`vector_last_error`、`vector_next_retry_at`、`vector_synced_at` 及重试索引；
+- 新表 `dead_letter_event`（`OUTBOX` / `KAFKA_DLT` 统一登记、状态/重放次数/原始 topic 等）；
+- 新表 `dead_letter_replay_audit`（重放人、`request_id` 唯一、结果与详情）。
+
+### 2. P0 客服任务恢复 / 同会话并发 / HITL 绑定
+
+涉及文件：
+- `Repository/SupportRepository.java`
+- `Service/Impl/SupportServiceImpl.java`、`Service/Impl/AgentTurnRecoveryService.java`
+- `Service/SupportService.java`、`Controller/SupportController.java`、`DTO/MessageRequest.java`
+- `Agent/PythonAgentStream.java`
+- 前端 `static/js/components/SupportView.js`
+
+行为：
+1. `beginTurn` 在会话行锁内完成：校验幂等键 → 复用已完成回复 → 创建/领取任务 → 插入用户消息；任务与用户消息同一事务提交。
+2. 活动任务（`PENDING/PROCESSING`）存在时，同会话新消息直接返回业务异常“当前会话有消息正在处理，请稍后再试”；同幂等键重试返回 pending/已有回复；不同会话不受影响。
+3. 任务租约默认 90 秒（`app.support.task.lease-seconds`）；流式执行每 20 秒续租；回复落库时校验租约令牌，旧 worker 被接管后拒绝写回复（fencing）。
+4. `AgentTurnRecoveryService` 独立线程池 + 定时扫描超时 PENDING/过期 PROCESSING，重新领取后复用流式 Agent 通道执行；超最大尝试次数落失败兜底文案。
+5. 写操作安全：Python `write_executor` 的 `tool_start` 事件新增 `action_id`，`PythonAgentStream` 记录 `write_started`；恢复任务看到写标记时不重跑 Agent，先查 `agent_write_requests` 的真实状态（`SUCCEEDED/IN_PROGRESS/缺失`），写入“需人工核对/未自动重试”回复并置 `NEEDS_REVIEW`，防止退款、取消订单等重复执行。
+6. HITL：审批卡片 `extra.approval` 的 pending 状态由后端绑定；`bindApproval` 校验 `approvalId + created_at TTL(900s) + pending + action_id`，在事务内改为 `approved/rejected`，确认消息写入任务；前端 `resolveApproval`/`sendContent` 透传 `approvalId`；无 `approvalId` 的确认文本、过期卡片、已处理卡片重复确认均被拒绝。
+
+### 3. P0 Outbox 租约安全
+
+涉及：`Outbox/OutboxRepository.java`、`Outbox/OutboxRelay.java`、`Outbox/OutboxEvent.java`。
+
+- 每次 `claimBatch` 生成唯一 `lease_token` 写入批量事件；
+- `OutboxRelay` 在串行投递的每条事件前对“当前及剩余事件”批量续租，避免 Kafka 慢响应导致后续事件未处理就过期；
+- `markSent/markRetry/markFailed` 全部增加 `lease_token = ?` 条件，旧持有者无法改写新持有者状态；租约丢失只记录指标/日志，不重复投递状态；
+- 失败进入 DLT 前登记 `dead_letter_event`（来源 `OUTBOX`）。
+
+### 4. P1 秒杀动态熔断
+
+涉及：`Service/SeckillCircuitBreaker.java`、`Mq/SeckillCircuitMonitor.java`、`Mq/SeckillKafkaLagInspector.java`、`Service/Impl/SeckillAdmissionServiceImpl.java`、`VO/SeckillMonitorOverviewVO.java`、`Service/Impl/SeckillMonitorServiceImpl.java`。
+
+- Kafka 模式启动独立单线程 `SeckillCircuitMonitor`（避免阻塞其它 @Scheduled），探测：
+  - Kafka consumer group lag（broker/topic 不可达、lag 超阈值）；
+  - Redis Stream relay pending 总数（`NOGROUP` 视为 0，Redis 异常视为不健康）；
+- 熔断参数：失败阈值 2、冷却 15s、恢复连续成功 2 次、Kafka lag 阈值 1000、Stream pending 阈值 500（全部可通过 `app.seckill.circuit.*` / 环境变量覆盖）；
+- 熔断打开时 `SeckillAdmissionService.isAdmissionEnabled()` 返回 false，新提交返回 `SYSTEM_BUSY`；目录展示同步显示暂不可用；已在途资格继续按原链路落单/释放；
+- 监控概览增加 `seckillCircuitOpen/Reason/KafkaLag/StreamPending` 字段与熔断告警。
+
+### 5. P1 Agent 全链路超时 + Java SSE 空闲超时
+
+Python：
+- `routes/stream.py` 的 `sse_events` 在 `resolve_run/prepare_run` **之前**建立绝对 `deadline`，并用 `asyncio.wait_for(remaining)` 包裹意图路由与 checkpoint 读取；
+- 后续 LLM、工具、最终校验共用同一 deadline（主循环在每个心跳/队列等待周期检查并在 finally 取消 pump）；
+- `AgentDispatcher.resolve_run` 接收 `deadline` 参数；超时统一记录 `timeout` 指标并输出 error 帧，Java 落兜底。
+
+Java：
+- `PythonAgentStream` 增加读取空闲超时（`app.agent.stream.idle-timeout-seconds`，默认 45s；Python 心跳 15s），独立 watchdog 关闭上游 InputStream，随后走现有 `failGracefully` 落兜底回复，保留 tool/progress/ping 透传；
+- 同时 `PythonAgentStream` 负责任务租约续期与 fencing 落库。
+
+### 6. P1 死信恢复闭环
+
+- `Repository/FailureEventRepository.java`：统一登记 Outbox FAILED / Kafka DLT，分页查询、状态流转、重放审计；
+- `Outbox/KafkaDltAuditListener.java` + `KafkaOutboxConfig.dltAuditKafkaListenerContainerFactory`：消费 `order-events.DLT`、`user-behavior-events.DLT`、`seckill.qualified.dlq.v1` 登记失败事件（独立容器工厂，失败不死循环）；
+- `Service/Impl/FailureRecoveryServiceImpl.java`：
+  - `list`：按状态/来源分页；
+  - `consistency`：按事件类型计算期望消费者集合（`OutboxConsumer` 注册表）与 `consume_log` 对比，附加订单/秒杀资格存在性证据，输出 `CONSISTENT/INCONSISTENT/UNKNOWN` 与详情；
+  - `replay`：Outbox FAILED 重置为 NEW；Kafka DLT 重新发布到原始 topic；`request_id` 幂等，全部写 `dead_letter_replay_audit`；已处理/已发送事件不重复重放并标记闭环；
+- 管理接口：`GET /api/admin/failures`、`GET /api/admin/failures/{id}/consistency`、`GET /api/admin/failures/{id}/audits`、`POST /api/admin/failures/{id}/replay`；
+- 管理端新增“故障恢复”页面（`static/admin/components/failures.js`，菜单/API 已接入）；
+- 监控概览 `openFailures` 纳入告警（原有告警历史/飞书链路复用）。
+
+### 7. P2 语义记忆可靠写入
+
+- `user_memory` 向量同步状态机：`PENDING → SYNCING → SYNCED/FAILED`，原子 `claimVectorSync`，`SYNCING` 超过 120s 可回收；
+- Python `semantic_memory.write_semantic_memory` 内联 Milvus upsert 成功后回调 Java `/internal/profile/memories/{id}/vector-synced`；失败/回调丢失停留在 PENDING；
+- Java `UserMemoryVectorSyncService` 定时扫描（`app.memory.vector-sync.*`，默认每 15s、batch 20）调用 Python `/internal/profile/memory/vector-sync`，按 5/10/20…最高 300s 指数退避重试，成功后标记 `SYNCED`；
+- Python 新增 `sync_memory_vector` 幂等补齐函数；`SemanticMemoryClient` 新增 `syncMemoryVector` 客户端；内部接口新增向量同步端点。
+
+### 8. 验证结果
+
+Java 全量测试：
+
+```text
+116 tests, 0 failures, 0 errors, 1 skipped
+31 test classes
+skipped: ProductSearchElasticsearchIntegrationTest（本地未启动 Elasticsearch，Assumptions 跳过）
+```
+
+新增/修改回归测试：
+- `SupportTaskRecoveryIntegrationTest`（4）：同会话串行/幂等/fencing、过期租约恢复、写阶段不盲目重放且查真实回执、HITL 绑定/过期/重复确认；
+- `OutboxLeaseIntegrationTest`（3）：错误令牌不能续租/改状态、claimBatch 发放令牌、FAILED 事件按 eventId 重入队；
+- `SeckillCircuitBreakerTest`（3）：失败阈值/恢复滞回、Kafka/Redis pending 探测、熔断关闭受理入口；
+- `FailureRecoveryIntegrationTest`（3）：Outbox 失败查询/一致性/重放/审计幂等、已处理失败事件闭环、Kafka DLT 登记与一致性；
+- `UserMemoryVectorSyncTest`（1）+ `UserMemoryVectorSyncIntegrationTest`（1）：向量失败退避重试与成功标记、MySQL 状态机；
+- `PythonAgentStreamTest`（9）：新增 SSE 上游静默时空闲超时兜底落库；
+- Python：`test_budget_timeout.py`（新增 resolve_run 路由/checkpoint 超时与 deadline 透传）、`test_sse.py`、`test_agent_subgraphs.py`、`test_semantic_memory.py`（新增向量重试 helper）、`test_ui_action_writes.py` 均通过；
+- 前端静态检查：`SupportView.js`、`admin/components/failures.js`、`admin/api.js`、`admin/app.js` `node --check` 通过；SupportView / AdminFailures 模板 Vue 编译通过。
+
+### 9. 配置与运行注意
+
+- 新增 `application.yaml` 配置：`app.agent.stream.idle-timeout-seconds`、`app.support.approval-ttl-seconds`、`app.support.task.*`、`app.seckill.circuit.*`、`app.memory.vector-sync.*`、`app.kafka.dlt-consumer-group`；
+- 本地已执行 `docs/sql/stability_hardening.sql`；其他环境升级前必须执行；
+- 测试环境已禁用后台任务恢复/向量同步（`src/test/resources/application.properties`），故障测试直接调用服务方法；
+- 当前 Kafka 模式 DLT 审计/重放需要真实 Kafka；in-process 模式下仅支持 Outbox FAILED 查询/重放；
+- 写阶段恢复采用“人工核对”安全策略，不自动重做退款/取消订单等写操作；
+- 运行中的 Java/Python 服务需要重启以加载新代码；ES live 测试因本地 ES 未运行被跳过，不影响本轮稳定性测试结果。

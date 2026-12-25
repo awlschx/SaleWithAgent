@@ -1,6 +1,8 @@
 package com.chx.saleswithagent.Service.Impl;
 
 import com.chx.saleswithagent.Outbox.OutboxRepository;
+import com.chx.saleswithagent.Repository.FailureEventRepository;
+import com.chx.saleswithagent.Service.SeckillCircuitBreaker;
 import com.chx.saleswithagent.Service.SeckillMetrics;
 import com.chx.saleswithagent.Service.SeckillMonitorService;
 import com.chx.saleswithagent.VO.SeckillAlertItemVO;
@@ -45,6 +47,12 @@ public class SeckillMonitorServiceImpl implements SeckillMonitorService {
     @Resource
     private OutboxRepository outboxRepository;
 
+    @Resource
+    private FailureEventRepository failureEventRepository;
+
+    @Resource
+    private SeckillCircuitBreaker seckillCircuitBreaker;
+
     @Override
     public SeckillMonitorOverviewVO overview() {
         SeckillMonitorOverviewVO vo = new SeckillMonitorOverviewVO();
@@ -61,6 +69,18 @@ public class SeckillMonitorServiceImpl implements SeckillMonitorService {
             outboxBacklog = -1L;
         }
         vo.setOutboxBacklog(outboxBacklog);
+        long openFailures;
+        try {
+            openFailures = failureEventRepository.countOpen();
+        } catch (Exception e) {
+            openFailures = -1L;
+        }
+        vo.setOpenFailures(openFailures);
+        SeckillCircuitBreaker.Snapshot circuit = seckillCircuitBreaker.snapshot();
+        vo.setSeckillCircuitOpen(circuit.open());
+        vo.setSeckillCircuitReason(circuit.reason());
+        vo.setSeckillCircuitKafkaLag(circuit.kafkaLag());
+        vo.setSeckillCircuitStreamPending(circuit.streamPending());
 
         Map<String, Double> counters = new TreeMap<>();
         for (Meter meter : meterRegistry.getMeters()) {
@@ -100,6 +120,18 @@ public class SeckillMonitorServiceImpl implements SeckillMonitorService {
             alerts.add(message);
             alertItems.add(alertItem("outbox_backlog", "OUTBOX_BACKLOG", "WARNING", message,
                     vo.getOutboxBacklog(), OUTBOX_BACKLOG_ALERT_THRESHOLD));
+        }
+        if (vo.isSeckillCircuitOpen()) {
+            String message = "秒杀受理动态熔断已打开：" + vo.getSeckillCircuitReason();
+            alerts.add(message);
+            alertItems.add(alertItem("seckill_circuit_open", "CIRCUIT_OPEN", "WARNING", message,
+                    vo.getSeckillCircuitKafkaLag(), 0));
+        }
+        if (vo.getOpenFailures() > 0) {
+            String message = "存在 " + vo.getOpenFailures() + " 条未闭环的失败事件（Outbox FAILED / Kafka DLT）";
+            alerts.add(message);
+            alertItems.add(alertItem("dead_letter_open", "DEAD_LETTER", "CRITICAL", message,
+                    vo.getOpenFailures(), 0));
         }
         for (Map.Entry<String, Double> entry : counters.entrySet()) {
             String name = entry.getKey();

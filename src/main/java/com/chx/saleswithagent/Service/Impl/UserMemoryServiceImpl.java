@@ -81,6 +81,19 @@ public class UserMemoryServiceImpl implements UserMemoryService {
         return memoryRepository.findActiveByIds(userId, ids);
     }
 
+    @Override
+    @Transactional
+    public boolean markVectorSynced(long userId, long memoryId) {
+        if (userId <= 0 || memoryId <= 0) {
+            return false;
+        }
+        boolean ok = memoryRepository.markVectorSynced(userId, memoryId);
+        if (ok) {
+            meterRegistry.counter("profile.semantic.memory.vector_synced").increment();
+        }
+        return ok;
+    }
+
     private String trim(String value) {
         return value == null ? "" : value.trim();
     }

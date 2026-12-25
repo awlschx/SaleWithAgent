@@ -61,7 +61,7 @@ SET detail = CONCAT(
         '商品名称：', name, CHAR(10),
         '商品分类：', category, CHAR(10),
         '商品规格：', spec, CHAR(10),
-        '商品说明：拾光百货在售商品，价格、库存与活动信息以页面展示为准。'
+        '商品说明：深星空在售商品，价格、库存与活动信息以页面展示为准。'
     )
 WHERE detail IS NULL OR TRIM(detail) = '';
 

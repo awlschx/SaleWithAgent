@@ -64,6 +64,18 @@ public class SeckillKafkaLagInspector {
      * @return 消费组所有分区当前 lag 总和；无法确认时抛 IllegalStateException
      */
     public long consumerLag() throws Exception {
+        return consumerLag(true);
+    }
+
+    /**
+     * 熔断探测专用：broker/topic 不可达仍抛异常；但新消费组尚无已提交位点时，
+     * 以 committed=0 估算 lag（即 endOffset 总和），避免把“尚未消费过”误判为可用或不可用。
+     */
+    public long consumerLagForCircuit() throws Exception {
+        return consumerLag(false);
+    }
+
+    private long consumerLag(boolean strictMissingCommitted) throws Exception {
         AdminClient adminClient = admin();
         Map<String, TopicDescription> descriptions = adminClient
                 .describeTopics(List.of(topic))
@@ -84,8 +96,11 @@ public class SeckillKafkaLagInspector {
                 .listConsumerGroupOffsets(consumerGroup)
                 .partitionsToOffsetAndMetadata()
                 .get(5, TimeUnit.SECONDS);
-        if (committedOffsets == null || committedOffsets.isEmpty()) {
+        if (strictMissingCommitted && (committedOffsets == null || committedOffsets.isEmpty())) {
             throw new IllegalStateException("秒杀消费组尚无已提交位点: " + consumerGroup);
+        }
+        if (committedOffsets == null) {
+            committedOffsets = Map.of();
         }
 
         Map<TopicPartition, OffsetSpec> offsetRequest = new HashMap<>();
@@ -102,10 +117,11 @@ public class SeckillKafkaLagInspector {
             long endOffset = endInfo == null ? 0L : endInfo.offset();
             OffsetAndMetadata committed = committedOffsets.get(partition);
             if (committed == null) {
-                if (endOffset > 0) {
+                if (strictMissingCommitted && endOffset > 0) {
                     throw new IllegalStateException(
                             "秒杀消费组分区无已提交位点 topic=" + topic + " partition=" + partition.partition());
                 }
+                totalLag += Math.max(0L, endOffset);
                 continue;
             }
             totalLag += Math.max(0L, endOffset - committed.offset());

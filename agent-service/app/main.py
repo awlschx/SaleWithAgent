@@ -4,7 +4,7 @@ import asyncio
 import os
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 from app import observability
 from app.after_sale_rules import PolicyConfigError
@@ -13,6 +13,7 @@ from app.http_client import close_client
 from app.logging import log
 from app.milvus import close_milvus, preload_milvus
 from app.redis_client import init_redis, close_redis
+from app.routes.auth import verify_internal_token
 from app.routes.chat import chat_router
 from app.routes.internal import internal_router
 from app.routes.observability import observability_router
@@ -74,7 +75,13 @@ app.include_router(observability_router)
 app.include_router(internal_router)
 
 
-@app.get("/health/policy-index")
+@app.get("/health")
+async def health():
+    """无敏感信息的基础存活探针，供容器/负载均衡检查。"""
+    return {"status": "ok"}
+
+
+@app.get("/health/policy-index", dependencies=[Depends(verify_internal_token)])
 async def policy_index_health():
     """政策向量索引健康检查：返回当前政策版本、集合是否存在/已加载/是否含当前版本。
 

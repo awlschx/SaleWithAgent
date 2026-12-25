@@ -9,6 +9,7 @@ import os
 
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+from app.benchmark_timing import ModelTiming
 
 load_dotenv()
 
@@ -26,4 +27,6 @@ llm = ChatOpenAI(
     temperature=0.3,
     timeout=LLM_TIMEOUT_S,
     max_retries=LLM_MAX_RETRIES,
+    # The callback itself checks the opt-in flag and benchmark trace at call time.
+    callbacks=[ModelTiming()],
 )

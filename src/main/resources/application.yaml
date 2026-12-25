@@ -2,15 +2,15 @@ spring:
   application:
     name: SalesWIthAgent
   datasource:
-    url: jdbc:mysql://localhost:3306/saleswithagent?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
+    url: ${DB_URL:jdbc:mysql://localhost:3306/saleswithagent?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai}
     username: ${DB_USERNAME:root}
-    password: ${DB_PASSWORD:123456}
+    password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
   data:
     redis:
-      host: 127.0.0.1
-      port: 6379
-      password: 123456
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
       database: 0
       timeout: 3000ms
 
@@ -46,7 +46,26 @@ logging:
 
 app:
   agent:
-    base_url: http://127.0.0.1:8000
+    base_url: ${AGENT_BASE_URL:http://127.0.0.1:8000}
+    stream:
+      # Java SSE 转发层的读取空闲超时（Python 心跳 15s，空闲 45s 判定上游卡死并兜底落库）
+      idle-timeout-seconds: ${AGENT_STREAM_IDLE_TIMEOUT_SECONDS:45}
+
+  # 官方客服平台级身份配置：头像由后端随会话列表下发（前端 api.js 映射 agentAvatar）
+  support:
+    agent-avatar: ${SUPPORT_AGENT_AVATAR:img/support-avatar.png}
+    # HITL 审批卡片有效期：过期确认拒绝，必须重新发起
+    approval-ttl-seconds: ${SUPPORT_APPROVAL_TTL_SECONDS:900}
+    task:
+      # 客服轮次任务租约/恢复：租约需大于同步 Agent 60s 超时；流式执行期间会每 20s 续租
+      lease-seconds: ${SUPPORT_TASK_LEASE_SECONDS:90}
+      pending-grace-seconds: ${SUPPORT_TASK_PENDING_GRACE_SECONDS:20}
+      recovery-enabled: ${SUPPORT_TASK_RECOVERY_ENABLED:true}
+      recovery-scan-ms: ${SUPPORT_TASK_RECOVERY_SCAN_MS:15000}
+      recovery-initial-delay-ms: ${SUPPORT_TASK_RECOVERY_INITIAL_DELAY_MS:30000}
+      recovery-batch-size: ${SUPPORT_TASK_RECOVERY_BATCH_SIZE:20}
+      recovery-max-attempts: ${SUPPORT_TASK_RECOVERY_MAX_ATTEMPTS:5}
+      recovery-threads: ${SUPPORT_TASK_RECOVERY_THREADS:2}
 
   # 商品搜索：Elasticsearch 为主搜索索引，MySQL LIKE 作为降级路径；
   # 默认开启并带短超时/冷却，ES 未启动时自动回退，不影响商品列表与详情。
@@ -73,13 +92,22 @@ app:
   profile:
     max-entries: ${PROFILE_MAX_ENTRIES:60}
 
-  internal:
-    token: "kfcvivo50"
+  # 语义记忆向量同步重试：Python 后台写入失败/回调丢失时由 Java 定时补齐 Milvus
+  memory:
+    vector-sync:
+      enabled: ${MEMORY_VECTOR_SYNC_ENABLED:true}
+      batch-size: ${MEMORY_VECTOR_SYNC_BATCH_SIZE:20}
+      scan-ms: ${MEMORY_VECTOR_SYNC_SCAN_MS:15000}
+      initial-delay-ms: ${MEMORY_VECTOR_SYNC_INITIAL_DELAY_MS:30000}
 
-  # 秒杀支付回调共享密钥（当前无真实支付模块，先用它作为回调入口鉴权；
+  internal:
+    # 必须通过环境变量 INTERNAL_TOKEN 注入；未配置时 InternalTokenService fail-closed 拒绝所有内部请求
+    token: ${INTERNAL_TOKEN:}
+
+  # 秒杀支付回调共享密钥（必须通过环境变量 PAYMENT_CALLBACK_TOKEN 注入；未配置时回调入口 fail-closed 拒绝；
   # 正式接入支付渠道后应替换为渠道签名验签 + 时间戳防重放）
   payment:
-    callback-token: ${PAYMENT_CALLBACK_TOKEN:dev-seckill-payment-callback-token}
+    callback-token: ${PAYMENT_CALLBACK_TOKEN:}
   # 飞书群机器人告警：不配置 webhook-url 时自动跳过（不影响本地开发/测试）
   alert:
     # 活跃告警未被确认/静默时，两次飞书提醒的间隔（分钟）；首次触发立即发送
@@ -108,6 +136,7 @@ app:
     profile-topic: ${KAFKA_PROFILE_TOPIC:user-behavior-events}
     profile-dlt-topic: ${KAFKA_PROFILE_DLT_TOPIC:user-behavior-events.DLT}
     profile-consumer-group: ${KAFKA_PROFILE_CONSUMER_GROUP:profile-consumers}
+    dlt-consumer-group: ${KAFKA_DLT_CONSUMER_GROUP:dlt-auditors}
     partitions: 3
     replicas: 1
 
@@ -140,10 +169,22 @@ app:
     maintenance-initial-delay-ms: ${SECKILL_MAINTENANCE_INITIAL_DELAY_MS:15000}
     # 告警巡检间隔：仅状态变化时输出日志
     alert-scan-ms: ${SECKILL_ALERT_SCAN_MS:30000}
+    # Kafka 模式动态熔断：Kafka 故障/消费 lag/Redis Stream pending 超阈值时关闭新受理入口
+    circuit:
+      enabled: ${SECKILL_CIRCUIT_ENABLED:true}
+      failure-threshold: ${SECKILL_CIRCUIT_FAILURE_THRESHOLD:2}
+      recovery-successes: ${SECKILL_CIRCUIT_RECOVERY_SUCCESSES:2}
+      cooldown-seconds: ${SECKILL_CIRCUIT_COOLDOWN_SECONDS:15}
+      kafka-lag-threshold: ${SECKILL_CIRCUIT_KAFKA_LAG_THRESHOLD:1000}
+      stream-pending-threshold: ${SECKILL_CIRCUIT_STREAM_PENDING_THRESHOLD:500}
+      scan-ms: ${SECKILL_CIRCUIT_SCAN_MS:5000}
+      initial-delay-ms: ${SECKILL_CIRCUIT_INITIAL_DELAY_MS:15000}
 
   jwt:
-    secret: "${JWT_SECRET:vIug98JVSsiSnLWva30E4rpzvziBYqJV20LsXUtofws=}"
-    ttl-seconds: 7200000
+    # 必须通过环境变量 JWT_SECRET 注入（Base64 编码的 >=256-bit HMAC 密钥）
+    secret: ${JWT_SECRET}
+    # JWT 有效期（单位：秒），默认 7200 秒（2 小时）
+    ttl-seconds: ${JWT_TTL_SECONDS:7200}
 
 # 秒杀指标告警：暴露 /actuator/metrics（Micrometer 指标查看入口）
 management:

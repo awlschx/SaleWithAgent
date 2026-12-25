@@ -14,6 +14,7 @@
 .s-a :focus-visible{outline:2px solid var(--seal);outline-offset:3px}
 .s-a .btn.is-focus,.s-a .chip.is-focus{outline:2px solid var(--seal);outline-offset:3px}
 .s-a .tabs.is-focus a:nth-child(2),.s-a .cks.is-focus .ck:first-child{outline:2px solid var(--seal);outline-offset:3px}
+.s-a{scrollbar-color:var(--ink-3) var(--paper)}
 .s-a .st,.s-a .cv{color:var(--ink-3)}
 .s-a a{color:inherit;text-decoration:none}
 .s-a h1,.s-a h2,.s-a h3{margin:0;font-family:var(--serif);font-weight:600;letter-spacing:.01em;text-wrap:balance}
@@ -204,12 +205,12 @@
 .s-a .a-search{width:100%;max-width:620px;justify-self:center}
 .s-a .a-hot{display:flex;gap:12px;margin-top:8px;font-size:12px;color:var(--ink-3)}
 .s-a .a-hot a:hover{color:var(--seal);text-decoration:underline;text-underline-offset:3px}
-.s-a .a-cart{gap:10px}
+.s-a .a-cart{position:relative;gap:10px}
 .s-a .wrap>.hr.dbl{margin-bottom:6px}
 .s-a .a-hero{--out:max(0px,calc((100cqw - var(--max))/2));display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);column-gap:40px;align-items:start;padding-top:28px}
 .s-a .a-media{position:relative;margin:0 0 0 calc(-1*var(--out))}
 .s-a .ph-hero{aspect-ratio:16/10;display:grid;place-items:center;border:1px solid var(--ink);border-top-width:2px;background:var(--paper-2)}
-.s-a .ph-hero b{font:900 clamp(72px,10cqw,150px)/1 var(--serif);color:color-mix(in srgb,var(--sc) 28%,var(--ink))}
+.s-a .ph-hero b{font:900 clamp(72px,10cqw,150px)/1 var(--serif);color:color-mix(in srgb,var(--sc) 16%,var(--ink))}
 .s-a .ph-hero i{right:12px;bottom:10px;font-size:11px}
 .s-a .a-ar{position:absolute;top:50%;border:1px solid var(--ink);background:var(--paper);transform:translateY(-50%)}
 .s-a .a-ar.l{left:12px}.s-a .a-ar.r{right:12px}
@@ -217,11 +218,17 @@
 .s-a .a-dots{position:absolute;left:12px;bottom:12px;display:flex;gap:6px}
 .s-a .a-dots i{width:8px;height:8px;border:1px solid var(--ink);background:var(--paper);cursor:pointer}
 .s-a .a-dots i.on{background:var(--ink)}
-.s-a .a-flash{margin-top:24px;padding-left:var(--out)}
+/* 限时秒杀：首屏下方一条四栏的价目表，只列名称、价格与进度 */
+.s-a .a-flash{margin-top:48px;border-top:2px solid var(--ink);padding-top:10px}
 .s-a .a-sh{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-bottom:10px}
 .s-a .a-sh h2{font-size:17px}
 .s-a .a-sh small{font-size:12px;color:var(--ink-3)}
-.s-a .a-fls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px}
+.s-a .a-fls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:24px}
+.s-a .a-fls .fl{border-top:0;padding:12px 0 16px}
+.s-a .a-fls .fl+.fl{border-left:1px solid var(--rule);padding-left:24px}
+.s-a .a-fls .fl .ph{display:none}
+.s-a .a-fls .fl .nm{margin-top:0;min-height:2.9em}
+.s-a .a-fls .fl .pr{margin-top:8px}
 .s-a .a-cats{display:flex;flex-wrap:wrap;padding:6px 0;border-block:1px solid var(--rule)}
 .s-a .a-h1{margin-top:22px;font-size:44px}
 .s-a .a-dek{margin-top:8px;font-size:15px;line-height:1.8;color:var(--ink-2)}
@@ -251,8 +258,9 @@
 @container frame (max-width:899px){
   .s-a .a-hero{grid-template-columns:1fr;row-gap:32px}
   .s-a .a-media{margin-inline:calc(-1*var(--gut))}
-  .s-a .a-flash{padding-left:0}
   .s-a .a-h1{font-size:32px}
+  .s-a .a-fls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .s-a .a-fls .fl:nth-child(n+3){border-top:1px solid var(--rule)}
 }
 @container frame (max-width:767px){
   .s-a.page{--gut:16px}
@@ -265,11 +273,10 @@
   .s-a .a-cart>span:not(.badge){display:none}
   .s-a .a-cart .badge{position:absolute;top:-8px;right:-8px}
   .s-a .a-h1{font-size:28px}
-  .s-a .a-fls{column-gap:12px}
-  .s-a .fl .ph b{font-size:32px}
-  .s-a .fl .pct{display:none}
-  .s-a .a-grid{column-gap:16px}
-  .s-a .a-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .s-a .a-fls{column-gap:0}
+  .s-a .a-fls .fl+.fl{padding-left:16px}
+  .s-a .a-fls .fl:nth-child(n+3){border-top:1px solid var(--rule)}
+  .s-a .a-grid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
   .s-a .card{padding-top:14px}
   .s-a .card .nm{min-height:2.9em;font-size:14px}
   .s-a .card .pr{font-size:18px}

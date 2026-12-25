@@ -58,13 +58,14 @@ Comps.SeckillView = {
     },
     activityState(a) {
       if (a.status === 2) return 'ENDED';
+      if (a.admissionEnabled === false) return 'UNAVAILABLE';
       if (a.frozen === 1) return 'FROZEN';
       if (this.now < a.startAt) return 'NOT_STARTED';
       if (this.now >= a.endAt) return 'ENDED';
       return 'ACTIVE';
     },
     activityStateText(a) {
-      return { ENDED: '已结束', FROZEN: '活动已停止', NOT_STARTED: '即将开始', ACTIVE: '进行中' }[this.activityState(a)];
+      return { UNAVAILABLE: '暂未开放', ENDED: '已结束', FROZEN: '活动已停止', NOT_STARTED: '即将开始', ACTIVE: '进行中' }[this.activityState(a)];
     },
     activityTimeText(a) {
       const st = this.activityState(a);

@@ -8,7 +8,7 @@ const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
 
-const JAVA_ROOT = 'C:/SalesWithAgent/SalesWIthAgent/src/main/resources/static/js';
+const JAVA_ROOT = path.resolve(__dirname, '../../src/main/resources/static/js');
 const API_JS = path.join(JAVA_ROOT, 'api.js');
 const VIEW_JS = path.join(JAVA_ROOT, 'components/SupportView.js');
 
@@ -188,7 +188,7 @@ async function testViewResetAndError() {
   assert.deepStrictEqual(toasts2, ['网络断了']);
   console.log('OK SupportView meta 前失败：用户消息 FAILED + toast');
 
-  /* meta 已回、用户消息已落库后断流：用户消息保持 SENT，补一条助手失败气泡 */
+  /* 已收到 meta 后断流，可通过原消息标识取回结果。 */
   const toasts3 = [];
   const comp3 = loadSupportView({
     async streamSupportMessage(id, payload, { onEvent }) {
@@ -201,13 +201,78 @@ async function testViewResetAndError() {
   await st3.dispatchMessage('1', st3.messagesById['1'][0]);
   const rows3 = st3.messagesById['1'];
   assert.strictEqual(rows3.length, 2);
-  assert.strictEqual(rows3[0].status, 'SENT');
+  assert.strictEqual(rows3[0].status, 'AWAITING_REPLY');
   assert.strictEqual(rows3[1].content, '半截');
   assert.ok(!rows3[1].streaming);
   console.log('OK SupportView meta 后断流：保留已展示内容并收尾');
 }
 
+async function testVerifiedAnswerProgress() {
+  let state;
+  const comp = loadSupportView({
+    async streamSupportMessage(id, payload, { onEvent }) {
+      onEvent('meta', { userMessage: mappedUser() });
+      onEvent('start', {});
+      const placeholder = () => state.messagesById['1'][1];
+      assert.strictEqual(placeholder().streamingStatus, '正在思考…');
+      for (const [name, hint] of [
+        ['list_my_orders', '正在查询订单…'],
+        ['preview_order', '正在核算订单金额…'],
+        ['precheck_after_sale', '正在核对售后资格…'],
+        ['write:order_cancel', '正在处理操作…'],
+      ]) {
+        onEvent('tool', { name });
+        assert.strictEqual(placeholder().streamingStatus, hint);
+        assert.strictEqual(placeholder().content, '');
+      }
+      onEvent('progress', { stage: 'verifying' });
+      assert.strictEqual(placeholder().streamingStatus, '正在核对回复…');
+      assert.strictEqual(placeholder().content, '');
+      // Java 落库回执缺失时，也能通过 done 展示通过校验的正文。
+      onEvent('done', { content: '订单金额为199元。', status: 'SENT' });
+      assert.strictEqual(placeholder().content, '订单金额为199元。');
+      assert.strictEqual(placeholder().streaming, false);
+    },
+  }, []);
+  state = makeThis(comp);
+  await state.dispatchMessage('1', state.messagesById['1'][0]);
+  assert.strictEqual(state.messagesById['1'].length, 2);
+  console.log('OK 查询、售后与操作进度实时展示，正文仅在 done 后展示');
+}
+
+async function testRetryReplaysOneReply() {
+  const keys = [];
+  const comp = loadSupportView({
+    async streamSupportMessage(id, payload, { onEvent }) {
+      keys.push(payload.clientMessageId);
+      onEvent('meta', { userMessage: mappedUser() });
+      if (keys.length === 1) {
+        onEvent('token', { text: '半截' });
+        throw new Error('连接中断');
+      }
+      if (keys.length === 2) {
+        onEvent('done', { status: 'AWAITING_REPLY' });
+        return;
+      }
+      onEvent('persisted', { reply: mappedReply('完整回复') });
+      onEvent('done', { status: 'SENT', content: '完整回复' });
+    },
+  }, []);
+  const state = makeThis(comp);
+  const rows = state.messagesById['1'];
+  await state.dispatchMessage('1', rows[0]);
+  await comp.methods.retry.call(state, rows[0]);
+  assert.strictEqual(rows[0].status, 'AWAITING_REPLY');
+  await comp.methods.retry.call(state, rows[0]);
+  assert.deepStrictEqual(keys, ['c1', 'c1', 'c1']);
+  assert.deepStrictEqual(rows.map(m => m.id), ['9', '10']);
+  assert.strictEqual(rows[1].content, '完整回复');
+  assert.strictEqual(rows[0].status, 'SENT');
+}
+
 (async () => {
+  await testRetryReplaysOneReply();
+  await testVerifiedAnswerProgress();
   await testApiParser();
   await testViewNormal();
   await testViewResetAndError();

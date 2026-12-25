@@ -244,7 +244,9 @@ _General = AgentConfig(
         "goal 只能取 chitchat/other；不要规划商品/订单/售后工具；需要办理业务时 clarification.needed=true 请用户说明。"
     ),
     planner_addon=(
-        "不调用任何业务只读工具；仅可输出闲聊/帮助类答复或 help_report/help_feedback UI 卡片；"
+        "不调用任何业务只读工具；只输出闲聊/帮助类答复。"
+        "只有本轮 policy 明确列出用户请求的 UI action 时才允许输出对应帮助中心卡片；"
+        "没有明确 action 请求时 ui_action 必须留空，按闲聊回答；"
         "如果用户提出具体业务需求，不要编造数据，交由澄清/后续路由处理。"
     ),
     responder_addon="当前由闲聊/其他 Agent 回答；不编造商品、订单、售后或账户数据。",
@@ -306,7 +308,8 @@ def filter_focus_for_agent(agent_id: str | None, focus: dict | None) -> dict | N
     return dict(focus)
 
 
-def build_agent_planner_policy(cfg: AgentConfig) -> str:
+def build_agent_planner_policy(cfg: AgentConfig, *,
+                               requested_actions: frozenset[str] | set[str] | None = None) -> str:
     tools = "、".join(sorted(cfg.allowed_tools)) if cfg.allowed_tools else "无"
     actions = "、".join(sorted(cfg.allowed_actions)) if cfg.allowed_actions else "无"
     args_lines = []
@@ -314,12 +317,21 @@ def build_agent_planner_policy(cfg: AgentConfig) -> str:
         allowed = "、".join(sorted(cfg.tool_args[tool])) or "无"
         args_lines.append(f"  - {tool}: {allowed}")
     args_text = "\n".join(args_lines) if args_lines else "  无"
+    if requested_actions is not None:
+        effective = "、".join(sorted(requested_actions)) or "无"
+        action_rule = (
+            f"- 本轮用户明确请求的 UI action（只有这些可用）：{effective}\n"
+            "- 没有明确用户请求的 action 本轮禁止输出；如果本轮没有任何明确 action，"
+            "按普通闲聊/咨询正常回答，ui_action 必须留空。"
+        )
+    else:
+        action_rule = f"- 只允许输出的 UI action：{actions}"
     return (
         f"[当前 Agent：{cfg.label}（{cfg.agent_id}）]\n"
         f"- 服务范围：{cfg.description}\n"
         f"- 只允许使用的只读工具：{tools}\n"
         f"- 工具参数白名单（只能传这些参数，多余/未知参数会被 validator 硬拒绝）：\n{args_text}\n"
-        f"- 只允许输出的 UI action：{actions}\n"
+        f"{action_rule}\n"
         f"- 下方通用 prompt 中未列出的工具/卡片在本 Agent 不可用；禁止规划。\n"
         f"- 本 Agent 说明：{cfg.planner_addon}"
     )

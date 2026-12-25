@@ -16,6 +16,7 @@
 .s-c :focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 .s-c .btn.is-focus,.s-c .chip.is-focus{outline:3px solid var(--ink);outline-offset:3px}
 .s-c .tabs.is-focus a:nth-child(2),.s-c .cks.is-focus .ck:first-child{outline:3px solid var(--ink);outline-offset:2px}
+.s-c{scrollbar-color:var(--blue) var(--paper)}
 .s-c .st,.s-c .cv{color:var(--ink-3)}
 .s-c a{color:inherit;text-decoration:none}
 .s-c h1,.s-c h2,.s-c h3{margin:0;font-family:var(--disp);font-weight:400;text-wrap:balance}
@@ -209,7 +210,7 @@
 .s-c .c-links a:hover{background:rgba(255,255,255,.16)}
 .s-c .c-row2{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px}
 .s-c .c-head .inp.search{width:100%;max-width:760px;justify-self:center}
-.s-c .c-cart{position:relative;background:#fff;border-color:#fff}
+.s-c .btn.c-cart{position:relative;background:#fff;border-color:#fff}
 .s-c .c-cart:hover{background:var(--paper-2);border-color:var(--paper-2)}
 .s-c .c-cart .badge{position:absolute;top:-6px;right:-4px;border:2px solid var(--blue)}
 .s-c .c-hero{padding:56px 0 40px;background:#fff}
@@ -218,7 +219,7 @@
 .s-c .c-dek{margin-top:14px;font-size:16px;line-height:1.6;color:var(--ink-2)}
 .s-c .c-copy .btn{margin-top:24px}
 .s-c .c-media{position:relative;margin:0}
-.s-c .ph-hero{aspect-ratio:4/3;display:grid;place-items:center;border-radius:16px;background:var(--sc);background:hsl(from var(--sc) h s 62%)}
+.s-c .ph-hero{aspect-ratio:4/3;display:grid;place-items:center;border-radius:16px;background:var(--blue-2)}
 .s-c .ph-hero b{font:400 clamp(120px,13cqw,200px)/1 var(--disp);color:#fff}
 .s-c .a-ar{position:absolute;top:50%;border-color:#fff;background:#fff;transform:translateY(-50%)}
 .s-c .a-ar.l{left:14px}.s-c .a-ar.r{right:14px}

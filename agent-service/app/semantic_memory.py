@@ -249,6 +249,27 @@ def _valid_vector(vec) -> bool:
         return False
 
 
+async def sync_memory_vector(memory_id: str, user_id: int, memory_type: str,
+                             content: str, source_id: str) -> bool:
+    """Java 重试任务调用：为一条权威语义记忆补齐 Milvus 向量（幂等 upsert）。"""
+    try:
+        if not str(memory_id or "").strip() or not str(content or "").strip():
+            return False
+        vec = await asyncio.wait_for(embed_model.aembed_query(str(content)), timeout=5.0)
+        if not _valid_vector(vec):
+            log.warning("memory vector sync invalid dim memoryId=%s", memory_id)
+            return False
+        await asyncio.to_thread(
+            _upsert_memory_vector, str(memory_id), int(user_id), str(memory_type or "conversation_summary"),
+            str(content), str(source_id or f"memory:{memory_id}"), [float(x) for x in vec],
+        )
+        log.info("memory vector synced memoryId=%s userId=%s", memory_id, user_id)
+        return True
+    except Exception as e:
+        log.warning("memory vector sync failed memoryId=%s err=%r", memory_id, e)
+        return False
+
+
 async def write_semantic_memory(conversation_id: int, user_id: int, messages, turn_id: int | None) -> dict | None:
     """生成一条语义记忆：先 Java 落权威元数据，再把向量写入 Milvus（同一 memoryId）。"""
     token = user_id_var.set(int(user_id))
@@ -297,6 +318,14 @@ async def write_semantic_memory(conversation_id: int, user_id: int, messages, tu
         except Exception as e:
             log.warning("semantic memory vector upsert failed memoryId=%s err=%r", memory_id, e)
             return None
+        # 通知 Java 权威记录标记 SYNCED；回调失败不影响已写入的向量，Java 重试任务会幂等补齐。
+        try:
+            await _internal_json_request(
+                "POST", f"/internal/profile/memories/{memory_id}/vector-synced",
+                tool="memory_vector_sync", json_body={}, timeout=1.5,
+            )
+        except Exception as e:
+            log.warning("semantic memory vector sync ack failed memoryId=%s err=%r", memory_id, e)
         log.info("semantic memory written userId=%s memoryId=%s source=%s", user_id, memory_id, source_id)
         return {"id": memory_id, "memoryType": memory_type, "content": content, "sourceId": source_id}
     except Exception as e:

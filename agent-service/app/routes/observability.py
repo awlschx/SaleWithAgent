@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
-"""可观测性暴露端点：Prometheus /metrics 与进程内告警快照 /health/alerts。"""
-from fastapi import APIRouter
+"""可观测性暴露端点：Prometheus /metrics 与进程内告警快照 /health/alerts（均需 X-Internal-Token 鉴权）。"""
+from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
 from app import metrics, observability
 from app.alerts import get_alert_monitor
+from app.routes.auth import verify_internal_token
 
-observability_router = APIRouter()
+observability_router = APIRouter(dependencies=[Depends(verify_internal_token)])
 
 
 @observability_router.get("/metrics")

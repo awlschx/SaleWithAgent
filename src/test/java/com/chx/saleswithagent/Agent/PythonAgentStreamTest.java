@@ -12,6 +12,11 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.net.http.HttpClient;
+import java.net.http.HttpResponse;
+import static org.mockito.Mockito.*;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -104,6 +109,79 @@ class PythonAgentStreamTest {
             vo.setContent(content);
             return vo;
         }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void disconnectedKeyedTurnPersistsReplyAndReplaysWithoutSecondUpstreamRequest() throws Exception {
+        var repo = mock(SupportRepository.class);
+        var client = mock(HttpClient.class);
+        HttpResponse<InputStream> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        String done = "event: done\ndata: {\"status\":\"SENT\",\"content\":\"已查询\"}\n\n";
+        when(response.body()).thenReturn(new ByteArrayInputStream(done.getBytes(StandardCharsets.UTF_8)));
+        when(client.send(any(), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<InputStream>>any()))
+                .thenReturn(response);
+        var stream = new PythonAgentStream("http://localhost", mapper, repo, client);
+        var user = userMessage();
+        user.setExtra(mapper.createObjectNode().put("clientMessageId", "c1"));
+        var saved = new MessageVO();
+        saved.setId(99);
+        saved.setContent("已查询");
+        when(repo.completeTurn(1, user.getId(), "已查询", null)).thenReturn(saved);
+
+        stream.stream(1, user, user.getId(), "hi", 42).writeTo(new OutputStream() {
+            @Override
+            public void write(int b) throws IOException {
+                throw new IOException("client disconnected");
+            }
+        });
+        var output = new ByteArrayOutputStream();
+        stream.replay(user, null).writeTo(output);
+        assertTrue(output.toString(StandardCharsets.UTF_8).contains("AWAITING_REPLY"));
+        output.reset();
+        stream.replay(user, saved).writeTo(output);
+        String events = output.toString(StandardCharsets.UTF_8);
+        assertTrue(events.contains("event: persisted"));
+        assertTrue(events.contains("已查询"));
+        verify(repo).completeTurn(1, user.getId(), "已查询", null);
+        verify(client).send(any(), any());
+        verifyNoMoreInteractions(client);
+    }
+
+    @Test
+    void idleUpstreamReadTimeoutPersistsFallbackInsteadOfHanging() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/agent/chat/stream", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write("event: start\ndata: {\"conversation_id\":1}\n\n".getBytes(StandardCharsets.UTF_8));
+                os.flush();
+                Thread.sleep(1500); // 模拟上游不再发送心跳/token
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        server.start();
+        String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        var repo = mock(SupportRepository.class);
+        var saved = new MessageVO();
+        saved.setId(77);
+        saved.setRole("assistant");
+        saved.setContent("助手暂时不可用，请稍后再试。");
+        when(repo.insertReply(1, "助手暂时不可用，请稍后再试。", "assistant")).thenReturn(saved);
+
+        PythonAgentStream stream = new PythonAgentStream(base, mapper, repo,
+                HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build(), 0.2);
+        long started = System.nanoTime();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        stream.stream(1, userMessage(), 10L, "hi", 42L).writeTo(out);
+        long elapsedMs = (System.nanoTime() - started) / 1_000_000;
+        assertTrue(elapsedMs < 1300, "SSE 上游静默应被读取空闲超时中断，实际耗时 " + elapsedMs + "ms");
+        verify(repo).insertReply(1, "助手暂时不可用，请稍后再试。", "assistant");
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("event: error"),
+                "空闲超时应向前端发送 error 帧并落兜底回复");
     }
 
     @Test

@@ -26,6 +26,12 @@ from app.graph1.intent import Intent  # noqa: E402
 from app.graph1.node import make_parser_node  # noqa: E402
 from app.graph1.plan import Plan  # noqa: E402
 from app.graph1.router import RouteDecision, build_clarify_question  # noqa: E402
+from app.graph1.ui_action_registry import enabled_specs  # noqa: E402
+from app.graph1.ui_actions import UiActionProposal  # noqa: E402
+from app.graph1.ui_action_requests import (  # noqa: E402
+    action_explicitly_requested, action_request_patterns,
+)
+from app.graph1.intent import IntentConstraints  # noqa: E402
 from app.routes.stream import sse_events  # noqa: E402
 
 
@@ -246,7 +252,7 @@ def check_sse_dispatcher_context():
     class CapturingAgent:
         async def astream(self, run_input, stream_mode=None, context=None, config=None):
             captured.append((run_input, context, config))
-            yield "values", {"messages": [AIMessage(content="ok")], "final_status": "SENT"}
+            yield "values", {"messages": [AIMessage(content="ok")], "final_status": "SENT", "phase": "done"}
 
     class FakeDispatcher:
         async def resolve_run(self, **kwargs):
@@ -279,11 +285,81 @@ def check_sse_dispatcher_context():
     print("OK stream 接入：sse_events 识别 dispatcher，独立上下文与 conversation_focus 正确透传")
 
 
+def check_unrequested_action_dropped_as_chat():
+    # 注册表完整性：所有启用 action 都必须声明明确的用户请求模式
+    actions = {s.action for s in enabled_specs()}
+    assert actions <= action_request_patterns(), actions - action_request_patterns()
+    assert action_explicitly_requested("help_feedback", user_text="我家养有一条拉布拉多犬") is False
+    assert action_explicitly_requested("help_report", user_text="我家养有一条拉布拉多犬") is False
+    assert action_explicitly_requested("help_feedback", user_text="我要反馈问题") is True
+    assert action_explicitly_requested("help_report", user_text="我要举报") is True
+    assert action_explicitly_requested("unknown_action", user_text="随便") is False
+
+    class TextResponder:
+        def __init__(self, text):
+            self.text = text
+            self.calls = []
+
+        async def astream(self, messages):
+            self.calls.append(messages)
+            for i in range(0, len(self.text), 5):
+                yield AIMessageChunk(content=self.text[i:i + 5])
+
+    # 根因场景：general_agent planner 幻觉 help_feedback，但用户没有明确请求任何 action
+    parser = FakeStructured(Intent(
+        goal="other", normalized_query="",
+        explicit_preferences=[{
+            "attribute": "pet", "attribute_label": "宠物", "value": "拉布拉多犬",
+            "cardinality": "multi", "confidence": 0.9,
+            "evidence": "我家养有一条拉布拉多犬",
+        }],
+    ))
+    planner = FakeStructured(Plan(
+        steps=[], ui_action=UiActionProposal(action="help_feedback", params={})))
+    responder = TextResponder("好的，记住了，您家养有一只拉布拉多犬。")
+    graph = build_graph(
+        parser_llm=parser, planner_llm=planner, responder_llm=responder,
+        focus_store=FakeFocusStore(), fixed_agent="general_agent",
+        checkpointer=InMemorySaver(),
+    )
+    out = asyncio.run(graph.ainvoke(
+        {"messages": [HumanMessage(content="我家养有一条拉布拉多犬")]},
+        config=agent_thread_config(7, "general_agent"),
+        context={"turn_id": 1, "conversation_id": 7},
+    ))
+    assert out["final_status"] == "SENT", out
+    assert out["ui_action"] is None, "没有明确 action 时必须丢弃卡片，按普通对话回答"
+    assert "操作引导信息校验异常" not in out["messages"][-1].content
+    prompt = planner.calls[0][0].content
+    assert "help_feedback" not in prompt, "未请求的 help_feedback 不应出现在 planner 卡片目录"
+    assert "按普通闲聊/咨询正常回答" in prompt
+
+    # 用户明确请求反馈：保留 help_feedback，且回答必须按卡片引导并通过校验
+    parser2 = FakeStructured(Intent(goal="other", normalized_query="我要反馈问题"))
+    planner2 = FakeStructured(Plan(
+        steps=[], ui_action=UiActionProposal(action="help_feedback", params={})))
+    responder2 = TextResponder("请点击打开意见反馈页面，由您填写反馈内容后确认提交。")
+    graph2 = build_graph(
+        parser_llm=parser2, planner_llm=planner2, responder_llm=responder2,
+        focus_store=FakeFocusStore(), fixed_agent="general_agent",
+        checkpointer=InMemorySaver(),
+    )
+    out2 = asyncio.run(graph2.ainvoke(
+        {"messages": [HumanMessage(content="我要反馈问题")]},
+        config=agent_thread_config(8, "general_agent"),
+        context={"turn_id": 1, "conversation_id": 8},
+    ))
+    assert out2["final_status"] == "SENT", out2
+    assert out2["ui_action"] and out2["ui_action"]["action"] == "help_feedback"
+    print("OK 明确 action 门禁：未请求 action 确定性丢弃按闲聊回答；明确请求反馈才下发卡片")
+
+
 def main():
     check_slots_and_public_profile_extraction()
     check_independent_checkpoint_threads()
     check_dispatcher_and_focus_isolation()
     check_sse_dispatcher_context()
+    check_unrequested_action_dropped_as_chat()
     print("第二阶段 Agent 独立子图/独立上下文自检全部通过")
 
 

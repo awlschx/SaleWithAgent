@@ -198,6 +198,13 @@
     silenceAlert: (id, payload) => request(
       '/admin/alerts/' + encodeURIComponent(id) + '/silence', { method: 'POST', body: payload }),
 
+    /* 失败事件（Outbox FAILED / Kafka DLT）：查询、一致性校验、人工重放、审计 */
+    failures: params => request('/admin/failures' + qs(params)),
+    failureConsistency: id => request('/admin/failures/' + encodeURIComponent(id) + '/consistency'),
+    failureAudits: id => request('/admin/failures/' + encodeURIComponent(id) + '/audits'),
+    replayFailure: (id, requestId) => request(
+      '/admin/failures/' + encodeURIComponent(id) + '/replay', { method: 'POST', body: { requestId } }),
+
     /* 业务经营看板 */
     businessOverview: days => request('/admin/business/overview' + qs({ days })),
   };

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>拾光百货 · 视觉方向提案（四套可选方案）</title>
+<title>深星空 · 视觉方向提案（四套可选方案）</title>
 <!-- 由 build.mjs 生成：样式、脚本与字体子集全部内联，可离线打开 -->
 <!--FONTS-->
 <!--CSS-->
@@ -24,7 +24,7 @@
 </svg>
 
 <header class="bar">
-  <div class="bar-brand"><b>拾光百货</b><span>视觉方向提案</span></div>
+  <div class="bar-brand"><b>深星空</b><span>视觉方向提案</span></div>
   <nav class="bar-schemes" aria-label="切换方案"></nav>
   <nav class="bar-views" aria-label="切换视图">
     <button type="button" data-view="compare">对比总览</button>
@@ -45,7 +45,9 @@
     <div class="intro">
       <h1>同一个首页，四种视觉世界</h1>
       <p>四套方案使用同一批内容：项目内置的示例商品、分类、轮播与优惠券，保留现有首页的内容顺序和全部购物功能。四套都不延续现在的米白纸感、珊瑚橙、墨绿和圆角阴影卡片，彼此之间在版式、气质和细节处理上也刻意拉开。</p>
+      <p class="intro-note">操作提示：顶部切换方案与视图；“首页”可切换桌面、平板、手机视口，页面里的分类、轮播、加购、领券都可以直接点击。右下角 Tweaks 可叠加栅格、放大文字、减弱动效。</p>
       <p class="intro-note">商品图与活动图目前没有真实素材，统一用“分类首字 + 色相”的占位块表示（沿用现有 Thumb 组件的做法）。接入真实图片后，各方案的框体样式不变。</p>
+      <p class="intro-note">商品、分类与优惠券沿用项目内置的演示数据；销量、已抢进度与倒计时是用于展示样式的示意数值。</p>
     </div>
     <div class="ovs"></div>
 
@@ -59,7 +61,7 @@
       <tbody>
         <tr><th>一句话</th><td>一本可以下单的生活月刊</td><td>夜里亮着灯的百货橱窗</td><td>灯光明亮、价签醒目的卖场</td><td>在整齐的货架间快速拣货</td></tr>
         <tr><th>明暗</th><td>纯白浅色</td><td>墨绿黑深色（附浅色令牌）</td><td>白色为底，蓝 / 黄色带</td><td>浅钢灰 + 石墨黑页头</td></tr>
-        <tr><th>字体气质</th><td>宋体标题，克制文气</td><td>高对比衬线，宽字距，华丽</td><td>圆头粗黑体，直白热情</td><td>黑体 + 等宽数字，冷静</td></tr>
+        <tr><th>字体气质</th><td>宋体标题，克制文气</td><td>高对比衬线，宽字距，华丽</td><td>几何圆头黑体，直白热情</td><td>黑体 + 等宽数字，冷静</td></tr>
         <tr><th>圆角</th><td>全部直角</td><td>2px，容器切角</td><td>卡片 16px，按钮胶囊</td><td>统一 4px</td></tr>
         <tr><th>分区方式</th><td>发丝栏线与留白，无卡片阴影</td><td>黄铜双线框与四角角标</td><td>整条平涂色带</td><td>白面板 + 发丝线 + 价格轨</td></tr>
         <tr><th>首屏布局</th><td>左图右文，图片出血到左边缘</td><td>对称舞台，横向双栏</td><td>左文右图，大字标题</td><td>左通道导航 + 右侧货架</td></tr>
@@ -96,9 +98,9 @@
 
 <!-- ============ 首页模板 ============ -->
 <template id="page-a">
-  <div class="a-top"><div class="wrap"><span>欢迎来到拾光百货</span><nav><a href="#">登录 / 注册</a><a href="#">我的订单</a><a href="#">优惠券</a><a href="#">收货地址</a><a href="#">帮助中心</a></nav></div></div>
+  <div class="a-top"><div class="wrap"><span>欢迎来到深星空</span><nav><a href="#">登录 / 注册</a><a href="#">我的订单</a><a href="#">优惠券</a><a href="#">收货地址</a><a href="#">帮助中心</a></nav></div></div>
   <header class="a-head wrap">
-    <a class="a-brand" href="#"><b>拾光百货</b><small>SHIGUANG SELECT</small></a>
+    <a class="a-brand" href="#"><b>深星空</b><small>SHENXINGKONG SELECT</small></a>
     <div class="a-search">
       <label class="inp search"><svg class="ic"><use href="#i-search"/></svg><input type="search" placeholder="搜索商品，试试“耳机”"><button type="button" class="btn pri sm">搜索</button></label>
       <div class="a-hot"><span>热搜</span><a href="#">耳机</a><a href="#">T恤</a><a href="#">保温杯</a><a href="#">咖啡</a><a href="#">跑鞋</a><a href="#">台灯</a></div>
@@ -114,10 +116,6 @@
         <button type="button" class="btn ico a-ar r" data-act="next" aria-label="下一张"><svg class="ic"><use href="#i-right"/></svg></button>
         <div class="a-dots"><i class="on" data-act="slide" data-i="0"></i><i data-act="slide" data-i="1"></i><i data-act="slide" data-i="2"></i></div>
       </figure>
-      <div class="a-flash">
-        <div class="a-sh"><h2>限时秒杀</h2><a class="btn txt" href="#">全部活动</a></div>
-        <div class="a-fls" data-list="flash" data-n="3"></div>
-      </div>
     </div>
     <div class="a-side">
       <nav class="a-cats" data-list="cats" aria-label="商品分类"></nav>
@@ -130,11 +128,15 @@
       </div>
     </div>
   </section>
+  <section class="a-flash wrap">
+    <div class="a-sh"><h2>限时秒杀</h2><small>活动价格与倒计时以服务端数据为准</small></div>
+    <div class="a-fls" data-list="flash" data-n="4"></div>
+  </section>
   <section class="a-cat wrap">
     <div class="a-sec-hd"><h2>全部商品</h2><div class="tabs" data-act="sort"><a class="is-on" href="#">综合</a><a href="#">销量</a><a href="#">价格</a></div><span class="cnt num">共 16 件商品</span></div>
     <div class="a-grid" data-list="products"></div>
   </section>
-  <footer class="a-foot wrap">拾光百货 · 商品、订单与账户数据由服务端提供</footer>
+  <footer class="a-foot wrap">深星空 · 商品、订单与账户数据由服务端提供</footer>
   <nav class="bn" data-list="bn" aria-label="移动端主导航"></nav>
 </template>
 
@@ -142,8 +144,8 @@
   <div class="b-top"><nav><a href="#">登录 / 注册</a><a href="#">我的订单</a><a href="#">优惠券</a><a href="#">收藏夹</a><a href="#">收货地址</a><a href="#">帮助中心</a></nav></div>
   <header class="b-mast">
     <div class="b-tools"><button type="button" class="btn sec"><svg class="ic"><use href="#i-cart"/></svg><span>购物车</span><span class="badge" data-cart>3</span></button></div>
-    <div class="b-name"><i class="ln l"></i><h1 class="b-brand">拾光百货</h1><i class="ln r"></i></div>
-    <p class="b-latin">SHIGUANG SELECT</p>
+    <div class="b-name"><i class="ln l"></i><h1 class="b-brand">深星空</h1><i class="ln r"></i></div>
+    <p class="b-latin">SHENXINGKONG SELECT</p>
     <nav class="b-nav" data-list="cats" aria-label="商品分类"></nav>
     <div class="b-search"><label class="inp search"><svg class="ic"><use href="#i-search"/></svg><input type="search" placeholder="搜索商品，试试“耳机”"><button type="button" class="btn pri">搜索</button></label></div>
   </header>
@@ -175,13 +177,13 @@
       <div class="b-grid" data-list="products"></div>
     </section>
   </main>
-  <footer class="b-foot"><span>拾光百货</span>商品、订单与账户数据由服务端提供</footer>
+  <footer class="b-foot"><span>深星空</span>商品、订单与账户数据由服务端提供</footer>
   <nav class="bn" data-list="bn" aria-label="移动端主导航"></nav>
 </template>
 
 <template id="page-c">
   <header class="c-head band blue"><div class="wrap">
-    <div class="c-row1"><a class="c-brand" href="#">拾光百货</a><nav class="c-links"><a href="#">登录 / 注册</a><a href="#">我的订单</a><a href="#">优惠券</a><a href="#">收货地址</a><a href="#">帮助中心</a></nav></div>
+    <div class="c-row1"><a class="c-brand" href="#">深星空</a><nav class="c-links"><a href="#">登录 / 注册</a><a href="#">我的订单</a><a href="#">优惠券</a><a href="#">收货地址</a><a href="#">帮助中心</a></nav></div>
     <div class="c-row2">
       <label class="inp search"><svg class="ic"><use href="#i-search"/></svg><input type="search" placeholder="搜索商品，试试“耳机”"><button type="button" class="btn pri">搜索</button></label>
       <button type="button" class="btn sec c-cart"><svg class="ic"><use href="#i-cart"/></svg><span>购物车</span><span class="badge" data-cart>3</span></button>
@@ -215,14 +217,14 @@
     <div class="c-sh"><h2>全部商品</h2><div class="tabs seg" data-act="sort"><a class="is-on" href="#">综合</a><a href="#">销量</a><a href="#">价格</a></div></div>
     <div class="c-grid" data-list="products"></div>
   </div></section>
-  <footer class="c-foot">拾光百货 · 商品、订单与账户数据由服务端提供</footer>
+  <footer class="c-foot">深星空 · 商品、订单与账户数据由服务端提供</footer>
   <nav class="bn" data-list="bn" aria-label="移动端主导航"></nav>
 </template>
 
 <template id="page-d">
   <header class="d-head"><div class="wrap">
     <div class="d-row1">
-      <a class="d-brand" href="#"><i></i><b>拾光百货</b><small>SHIGUANG SELECT</small></a>
+      <a class="d-brand" href="#"><i></i><b>深星空</b><small>SHENXINGKONG SELECT</small></a>
       <label class="inp search"><svg class="ic"><use href="#i-search"/></svg><input type="search" placeholder="搜索商品，试试“耳机”"><button type="button" class="btn pri">搜索</button></label>
       <button type="button" class="btn sec d-cart"><svg class="ic"><use href="#i-cart"/></svg><span>购物车</span><span class="badge" data-cart>3</span></button>
     </div>
@@ -246,7 +248,7 @@
       <section class="panel"><div class="ph-hd"><b>全部商品</b><div class="tabs" data-act="sort"><a class="is-on" href="#">综合</a><a href="#">销量</a><a href="#">价格</a></div><span class="num">共 16 件</span></div><div class="d-shelf" data-list="products"></div></section>
     </main>
   </div>
-  <footer class="d-foot wrap">拾光百货 · 商品、订单与账户数据由服务端提供</footer>
+  <footer class="d-foot wrap">深星空 · 商品、订单与账户数据由服务端提供</footer>
   <nav class="bn" data-list="bn" aria-label="移动端主导航"></nav>
 </template>
 

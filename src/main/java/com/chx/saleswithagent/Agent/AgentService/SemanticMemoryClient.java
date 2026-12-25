@@ -1,15 +1,19 @@
 package com.chx.saleswithagent.Agent.AgentService;
 
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Java → Python 的语义记忆清理客户端：用户清除画像时，除清 MySQL 元数据外，
@@ -28,6 +32,44 @@ public class SemanticMemoryClient {
 
     @Value("${app.internal.token:}")
     private String internalToken;
+
+    @Resource
+    private ObjectMapper objectMapper;
+
+    public record VectorSyncResult(boolean ok, String error) {
+    }
+
+    /**
+     * Java 权威元数据 → Python：把一条 PENDING/FAILED 语义记忆补齐到 Milvus。
+     * 由 UserMemoryVectorSyncService 定时重试调用；HTTP 超时/非 200 均视为可重试失败。
+     */
+    public VectorSyncResult syncMemoryVector(long memoryId, long userId, String memoryType,
+                                             String content, String sourceId) {
+        try {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("memoryId", memoryId);
+            body.put("userId", userId);
+            body.put("memoryType", memoryType);
+            body.put("content", content);
+            body.put("sourceId", sourceId);
+            HttpRequest request = HttpRequest.newBuilder(
+                            URI.create(pythonBaseUrl + "/internal/profile/memory/vector-sync"))
+                    .timeout(Duration.ofSeconds(8))
+                    .header("Content-Type", "application/json")
+                    .header("X-Internal-Token", internalToken == null ? "" : internalToken)
+                    .header("X-User-Id", String.valueOf(userId))
+                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
+                    .build();
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 200) {
+                return new VectorSyncResult(true, null);
+            }
+            return new VectorSyncResult(false,
+                    "python vector-sync status=" + response.statusCode());
+        } catch (Exception e) {
+            return new VectorSyncResult(false, "python vector-sync error=" + e.getClass().getSimpleName());
+        }
+    }
 
     public void clearUserMemories(long userId) {
         try {

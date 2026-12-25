@@ -22,6 +22,20 @@ public class AgentWriteRepository {
         this.jdbc = jdbc;
     }
 
+    /** 恢复链路检查真实写结果（不锁定业务行，只读缓存状态）。 */
+    public AgentWriteRecord findRecord(long userId, String idempotencyKey) {
+        List<AgentWriteRecord> rows = jdbc.query(
+                "SELECT action, request_hash, status, CAST(response_json AS CHAR) AS response_json " +
+                        "FROM agent_write_requests WHERE user_id = ? AND idempotency_key = ?",
+                (rs, i) -> new AgentWriteRecord(
+                        rs.getString("action"),
+                        rs.getString("request_hash"),
+                        rs.getString("status"),
+                        rs.getString("response_json")),
+                userId, idempotencyKey);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
     public void insertInProgress(long userId, String idempotencyKey, String action, String requestHash) {
         jdbc.update(
                 "INSERT INTO agent_write_requests (user_id, idempotency_key, action, request_hash, status) " +

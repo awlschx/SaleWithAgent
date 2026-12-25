@@ -39,8 +39,10 @@ public class SupportController {
     *发送消息
      */
     @PostMapping("/conversations/{id}/messages")
-    public Result sendMessage(@PathVariable int id, @RequestBody MessageRequest  messageRequest){
-        return Result.ok(supportService.sendMessage(id,messageRequest.getContent()));
+    public Result sendMessage(@PathVariable int id, @RequestBody MessageRequest messageRequest,
+                              @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        return Result.ok(supportService.sendMessage(id, messageRequest.getContent(),
+                messageKey(messageRequest, key), messageRequest.getApprovalId()));
     }
 
     /*
@@ -58,12 +60,19 @@ public class SupportController {
      */
     @PostMapping(value = "/conversations/{id}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<StreamingResponseBody> sendMessageStream(@PathVariable int id,
-                                                                   @RequestBody MessageRequest messageRequest) {
-        StreamingResponseBody body = supportService.sendMessageStream(id, messageRequest.getContent());
+                                                                   @RequestBody MessageRequest messageRequest,
+                                                                   @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        StreamingResponseBody body = supportService.sendMessageStream(id, messageRequest.getContent(),
+                messageKey(messageRequest, key), messageRequest.getApprovalId());
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("text/event-stream;charset=UTF-8"))
                 .header("Cache-Control", "no-cache, no-transform")
                 .header("X-Accel-Buffering", "no")
                 .body(body);
+    }
+
+    private String messageKey(MessageRequest request, String header) {
+        String key = request.getClientMessageId();
+        return key == null || key.isBlank() ? header : key;
     }
 }

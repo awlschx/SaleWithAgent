@@ -7,10 +7,12 @@ from time import monotonic
 from typing import Callable, get_args
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.config import get_stream_writer
 from langgraph.runtime import get_runtime
 from langgraph.types import interrupt
 
 from app import observability
+from app.benchmark_timing import emit
 from app.graph1.failure_code import (
     SERVICE_GOALS,
     FailureCode,
@@ -27,6 +29,9 @@ from app.graph1.plan import PlanStep
 from app.graph1.state import State
 from app.graph1.ui_action_answer_guard import ui_action_answer_problems, write_result_answer_problems
 from app.graph1.ui_action_registry import get_spec
+from app.graph1.ui_action_requests import (
+    action_explicitly_requested, requested_ui_actions,
+)
 from app.graph1.ui_action_writes import build_confirmation_summary, execute_write_action
 from app.graph1.ui_actions import gate_ui_action, normalize_ui_action, render_planner_prompt
 from app.logging import log
@@ -659,6 +664,32 @@ def _validate_and_normalize_plan(raw_plan, intent: dict, focus: dict | None,
     return [step.model_dump() for step in seen.values()]
 
 
+def _last_human_text(state: State) -> str:
+    """取本轮最后一条用户消息（UI action 显式请求校验用）。"""
+    for m in reversed(state.get("messages") or []):
+        if isinstance(m, HumanMessage) or getattr(m, "type", None) == "human":
+            content = getattr(m, "content", "")
+            if isinstance(content, list):
+                content = "".join(
+                    str(b.get("text", "")) if isinstance(b, dict) else str(b) for b in content
+                )
+            return str(content or "").strip()
+    return ""
+
+
+def _requested_action_or_none(state: State, action: dict | None) -> dict | None:
+    """防线：没有明确用户请求的 UI action 一律丢弃，按普通对话处理。"""
+    if not action:
+        return None
+    action_id = action.get("action") if isinstance(action, dict) else None
+    if not action_explicitly_requested(
+        action_id, user_text=_last_human_text(state), intent=state.get("intent") or {},
+    ):
+        log.info("ui_action_dropped_unrequested action=%s", action_id)
+        return None
+    return action
+
+
 def _recent_dialogue(state: State, limit: int = 6, max_chars: int = 300) -> list[dict]:
     """planner 用的最近对话切片（只取用户/助手正文，不含 tool_calls/ToolMessage）。
 
@@ -707,12 +738,20 @@ def make_planner_node(structured_llm, focus_getter=None):
             "evidence": state.get("evidence") or [],
             "evidence_violations": state.get("evidence_violations") or [],
         }
+        user_text = _last_human_text(state)
+        requested_actions = None
+        if agent_cfg is not None:
+            requested_actions = requested_ui_actions(
+                agent_cfg.allowed_actions, user_text=user_text, intent=intent,
+            )
         planner_system = render_planner_prompt(
-            allowed_actions=agent_cfg.allowed_actions if agent_cfg else None,
+            allowed_actions=requested_actions if agent_cfg else None,
             allowed_tools=agent_cfg.allowed_tools if agent_cfg else None,
         )
         if agent_cfg is not None:
-            planner_system += "\n\n" + build_agent_planner_policy(agent_cfg)
+            planner_system += "\n\n" + build_agent_planner_policy(
+                agent_cfg, requested_actions=requested_actions,
+            )
         prompt_focus = dict(focus or {})
         prompt_focus["constraints"] = merge_constraints(
             (focus or {}).get("constraints"), (intent or {}).get("constraints")
@@ -742,6 +781,11 @@ def make_planner_node(structured_llm, focus_getter=None):
                 action_id = ui_action.get("action") if isinstance(ui_action, dict) else None
                 if action_id not in agent_cfg.allowed_actions:
                     raise ValueError(f"当前 Agent 不允许使用动作: {action_id}")
+                # 根因修复：没有明确用户请求的 action 不下发，按普通对话处理（不触发回答校验 fallback）
+                if action_id not in (requested_actions or frozenset()):
+                    log.info("ui_action_dropped_unrequested action=%s agent=%s",
+                             action_id, agent_cfg.agent_id)
+                    ui_action = None
         except Exception as e:
             reason = _plan_error_reason(e)
             observability.record_planner_invalid(goal=goal or "unknown", reason=reason)
@@ -1012,6 +1056,8 @@ async def write_executor(state: State) -> dict:
         }]
         return {"write_result": result, "ui_action": None, "evidence": new_evidence, "phase": "written"}
 
+    _emit_progress({"type": "tool_start", "name": f"write:{spec.action}",
+                    "action_id": action.get("action_id")})
     result = await execute_write_action(gated, evidence)
     post_evidence = result.pop("post_evidence", None) or []
     result["action_id"] = action.get("action_id") or result.get("action_id")
@@ -1294,12 +1340,22 @@ def _evidence_for(step, content):
     return _error_evidence(step, content, "unknown_tool")
 
 
+def _emit_progress(payload: dict) -> None:
+    """进度仅来自确定的执行节点；直接调用节点的单测没有 graph runtime。"""
+    try:
+        writer = get_stream_writer()
+    except (RuntimeError, KeyError):
+        return
+    writer(payload)
+
+
 async def _call_tool(step):
     tool_name = str(step.get("tool") or "unknown")
     tool = TOOL_BY_NAME.get(step.get("tool"))
     if tool is None:
         observability.record_tool_exception(tool=tool_name, duration_s=0.0)
         return False, "未知工具，未执行。"
+    _emit_progress({"type": "tool_start", "name": tool_name})
     started = monotonic()
     try:
         out = await tool.ainvoke(step.get("args") or {})
@@ -1457,7 +1513,8 @@ def verify_evidence(state: State) -> dict:
     if not plan:
         # 纯页面打开型卡片（举报/反馈/秒杀/收藏店铺管理等）允许 steps=[]；
         # 需要 evidence 的卡片在空证据下会被门禁拒绝，不会绕过校验。
-        gated_empty_plan_action = gate_ui_action(state.get("ui_action"), [])
+        gated_empty_plan_action = gate_ui_action(
+            _requested_action_or_none(state, state.get("ui_action")), [])
         if gated_empty_plan_action is not None:
             return {"evidence_violations": [], "phase": "verifying",
                     "ui_action": gated_empty_plan_action}
@@ -1500,7 +1557,8 @@ def verify_evidence(state: State) -> dict:
     violations.extend(_constraint_violations(intent, evidence))
 
     # 6) UI 操作入口门禁：只保留被只读 evidence 证明当前允许的 action；否则丢弃（最终确认永远在业务界面）
-    gated_ui_action = gate_ui_action(state.get("ui_action"), evidence)
+    gated_ui_action = gate_ui_action(
+        _requested_action_or_none(state, state.get("ui_action")), evidence)
 
     # 只写 evidence_violations（当前尝试覆盖）+ phase + 门禁后的 ui_action；不写 failure_code/final_status/messages
     return {"evidence_violations": violations, "phase": "verifying", "ui_action": gated_ui_action}
@@ -1594,7 +1652,8 @@ def make_responder_node(responder_llm, focus_getter=None):
 
         try:
             parts = []
-            # 用 astream：同步调用也只是在节点内聚合；自定义图/SSE 的 messages 流可捕获 token
+            _emit_progress({"type": "answer_progress", "stage": "responding"})
+            # 模型分段只在节点内聚合，SSE 等 verify_answer 和 finalize 完成才发送正文。
             async for chunk in responder_llm.astream(messages):
                 text = _chunk_text(chunk)
                 if text:
@@ -1721,8 +1780,10 @@ def check_answer(state: State, focus: dict | None) -> list[dict]:
 
 
 def verify_answer(state: State) -> dict:
+    _emit_progress({"type": "answer_progress", "stage": "verifying"})
     focus = _get_focus()
     violations = check_answer(state, focus)
+    emit("answer_check", violation_codes=[str(v.get("code", "unknown")) for v in violations])
     # 只写 answer_violations（当前尝试覆盖）+ phase；failure_code 由 fallback 归并
     return {"answer_violations": violations, "phase": "verifying"}
 
@@ -1787,23 +1848,6 @@ def make_finalize_node(focus_store=None, memory_store=None):
                     log.error("finalize 焦点处理异常 cid=%s err=%r", conversation_id, e)
                     # 焦点失败不影响回复状态
 
-            # 显式长期偏好：parser 已做过证据/白名单校验，这里只负责调用 Java 内部接口落库；
-            # 仅成功/澄清轮次写入，失败/审批等待不写；接口异常不影响当前回复。
-            explicit_prefs = intent.get("explicit_preferences") if isinstance(intent, dict) else None
-            if (explicit_prefs and status in ("SENT", "CLARIFIED")
-                    and turn_id is not None and conversation_id is not None):
-                user_id = user_id_var.get(None)
-                if user_id is not None:
-                    try:
-                        await save_explicit_preferences(
-                            f"conversation:{conversation_id}:turn:{turn_id}",
-                            explicit_prefs,
-                            timeout=2.0,
-                        )
-                    except Exception as e:
-                        log.warning("finalize 显式偏好写入异常 cid=%s turn=%s err=%r",
-                                    conversation_id, turn_id, e)
-
             # 语义记忆：成功回答后 best-effort 触发后台摘要/写入 Milvus；不阻塞当前回答
             if (memory_store is not None and status in ("SENT", "CLARIFIED")
                     and turn_id is not None and conversation_id is not None):
@@ -1819,6 +1863,25 @@ def make_finalize_node(focus_store=None, memory_store=None):
                     except Exception as e:
                         log.warning("finalize 语义记忆触发异常 cid=%s turn=%s err=%r",
                                     conversation_id, turn_id, e)
+
+        # 公共画像抽取独立于回答成败：即使本轮 FAILED（如卡片校验失败），
+        # parser 已通过证据/敏感校验的显式偏好也要落库，不能丢失用户明确说出的信息。
+        turn_id = _ctx_get("turn_id")
+        conversation_id = _ctx_get("conversation_id")
+        intent = state.get("intent") or {}
+        explicit_prefs = intent.get("explicit_preferences") if isinstance(intent, dict) else None
+        if explicit_prefs and turn_id is not None and conversation_id is not None:
+            user_id = user_id_var.get(None)
+            if user_id is not None:
+                try:
+                    await save_explicit_preferences(
+                        f"conversation:{conversation_id}:turn:{turn_id}",
+                        explicit_prefs,
+                        timeout=2.0,
+                    )
+                except Exception as e:
+                    log.warning("finalize 显式偏好写入异常 cid=%s turn=%s err=%r",
+                                conversation_id, turn_id, e)
 
         return {"final_status": status, "phase": "done", "ui_action": final_ui_action}
 

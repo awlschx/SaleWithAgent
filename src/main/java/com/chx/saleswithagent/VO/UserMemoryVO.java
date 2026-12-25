@@ -17,5 +17,7 @@ public class UserMemoryVO {
     private Long sourceConversationId;
     private Long sourceTurnId;
     private String status;
+    /** PENDING / SYNCING / SYNCED / FAILED（MySQL 权威记录，Milvus 向量同步状态） */
+    private String vectorStatus;
     private LocalDateTime createdAt;
 }

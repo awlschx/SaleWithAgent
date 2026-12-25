@@ -27,13 +27,21 @@ public class JwtTokenService {
     public static final String TOKEN_TYPE_ADMIN = "ADMIN";
 
     private final SecretKey secret;
-    private final long ttl;
+    /** JWT 有效期（单位：秒，对应 app.jwt.ttl-seconds） */
+    private final long ttlSeconds;
     private final StringRedisTemplate redis;
+
     public JwtTokenService(@Value("${app.jwt.secret}") String secret,
-                           @Value("${app.jwt.ttl-seconds}") long ttl,
+                           @Value("${app.jwt.ttl-seconds}") long ttlSeconds,
                            StringRedisTemplate redis) {
-        this.secret =Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret));
-        this.ttl = ttl;
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalArgumentException("app.jwt.secret must not be blank");
+        }
+        if (ttlSeconds <= 0) {
+            throw new IllegalArgumentException("app.jwt.ttl-seconds must be positive");
+        }
+        this.secret = Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret));
+        this.ttlSeconds = ttlSeconds;
         this.redis = redis;
     }
 
@@ -41,12 +49,13 @@ public class JwtTokenService {
     *生成token
      */
     public String generateToken(Long userId) {
+        long nowMillis = System.currentTimeMillis();
         return Jwts.builder()//入口
                 .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(userId))//token的主体
                 .claim(CLAIM_TYPE, TOKEN_TYPE_USER)
-                .issuedAt(new Date())//签发token的时间
-                .expiration(new Date(System.currentTimeMillis()+this.ttl))//有效时间
+                .issuedAt(new Date(nowMillis))//签发token的时间
+                .expiration(new Date(nowMillis + this.ttlSeconds * 1000L))//有效时间（秒转毫秒）
                 .signWith(secret)//校验用的密钥
                 .compact();
 
@@ -54,13 +63,14 @@ public class JwtTokenService {
 
     /** 管理员 token：subject 是 admin_user.id，与普通用户 users.id 隔离 */
     public String generateAdminToken(Long adminId, String roleCode) {
+        long nowMillis = System.currentTimeMillis();
         return Jwts.builder()
                 .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(adminId))
                 .claim(CLAIM_TYPE, TOKEN_TYPE_ADMIN)
                 .claim("role", roleCode == null ? "SUPER_ADMIN" : roleCode)
-                .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + this.ttl))
+                .issuedAt(new Date(nowMillis))
+                .expiration(new Date(nowMillis + this.ttlSeconds * 1000L))
                 .signWith(secret)
                 .compact();
     }

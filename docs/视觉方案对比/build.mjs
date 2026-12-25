@@ -19,7 +19,7 @@ let fonts = '';
 if (!noFonts) {
   const tmp = process.env.TEMP || process.env.TMP || '.';
   const py = process.env.SF_PY || path.join(tmp, 'sf-fontenv', 'Scripts', 'python.exe');
-  const fontsCss = path.join(src, 'fonts.css');
+  const fontsCss = path.join(tmp, 'sf-fonts-cache', 'fonts.css');
   execFileSync(py, [path.join(root, 'fonts.py'), src, path.join(tmp, 'sf-fonts'), fontsCss, path.join(tmp, 'sf-fonts-cache')], { stdio: 'inherit' });
   fonts = fs.readFileSync(fontsCss, 'utf8');
 }

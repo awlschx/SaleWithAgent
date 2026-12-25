@@ -194,10 +194,27 @@ def check_finalize_persists_explicit_preferences():
         )
         assert out["final_status"] == "SENT"
         assert calls == [], calls
+
+        # 回答失败也不能丢失已通过证据校验的显式偏好（公共 profile_extract 与回答成败解耦）
+        calls.clear()
+        intent_fail = Intent(
+            goal="order", normalized_query="查订单",
+            explicit_preferences=[
+                ProfilePreference(attribute="flavor", value="中度烘焙", confidence=0.9,
+                                  evidence="我平时喜欢中度烘焙咖啡豆"),
+            ],
+        )
+        out_fail, _, _, _ = th.run_graph(
+            intent=intent_fail, plan=Plan(steps=[]), answer="好的。",
+            fakes={}, user_message="我平时喜欢中度烘焙咖啡豆",
+        )
+        assert out_fail["final_status"] == "FAILED", out_fail
+        assert calls, "失败轮次也必须保存已校验的显式偏好"
+        assert calls[-1][1][0]["value"] == "中度烘焙", calls
     finally:
         node_mod.save_explicit_preferences = old_save
         user_id_var.reset(token)
-    print("OK 显式偏好落库：finalize 在成功/澄清轮次调用 Java 内部接口，失败轮/无证据不写；焦点仍保存")
+    print("OK 显式偏好落库：成功/澄清/失败轮次都保存已校验偏好；无证据不写；焦点仍保存")
 
 
 def check_profile_rendering():

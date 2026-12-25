@@ -7,5 +7,7 @@ import com.chx.saleswithagent.VO.SeckillSubmitVO;
  */
 public interface SeckillAdmissionService {
 
+    boolean isAdmissionEnabled();
+
     SeckillSubmitVO submit(long activityId, long productId, long userId, Long addressId);
 }

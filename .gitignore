@@ -35,8 +35,13 @@ build/
 ### 工具缓存 ###
 .impeccable/
 
-### Python (agent-service) ###
+### Local secrets & runtime logs ###
 .env
+.env.*
+!.env.example
+run.log
+
+### Python (agent-service) ###
 .venv/
 __pycache__/
 *.pyc

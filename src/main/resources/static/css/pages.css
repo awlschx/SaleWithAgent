@@ -481,6 +481,7 @@
 .support-conversation.on { border-color: rgba(223,90,52,.15); background: var(--pr2); }
 .support-conversation.on strong { color: var(--pr); }
 .support-avatar { position: relative; display: grid; place-items: center; flex: none; width: 42px; height: 42px; border: 1px solid rgba(35,70,59,.1); border-radius: 13px; background: var(--card); color: var(--green); font-size: 14px; font-weight: 750; box-shadow: 0 2px 7px rgba(49,40,28,.035); }
+.support-avatar-img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; background: var(--card); }
 .support-presence { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--mu); }
 .support-avatar > .support-presence { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border: 2px solid var(--card); }
 .support-presence.ONLINE { background: #388663; }
@@ -529,7 +530,7 @@
 .support-demo-banner { flex: none; padding: 7px 18px; border-bottom: 1px solid rgba(223,90,52,.12); background: var(--pr2); color: var(--pr); font-size: 11px; text-align: center; }
 
 .support-chat-body { position: relative; display: flex; flex: 1; min-height: 0; }
-.support-messages { flex: 1; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 22px clamp(18px, 3vw, 38px) 28px; scroll-behavior: auto; overscroll-behavior: contain; }
+.support-messages { flex: 1; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 22px clamp(18px, 3vw, 38px) 28px; scroll-behavior: auto; overscroll-behavior: contain; background-color: var(--card); background-image: url('../img/support-chat-bg.webp'); background-repeat: no-repeat; background-position: center; background-size: cover; background-attachment: scroll; }
 .support-history-note { margin-bottom: 20px; color: var(--mu); font-size: 10px; text-align: center; }
 .support-day { display: flex; justify-content: center; margin: 18px 0; }
 .support-day span { padding: 3px 10px; border-radius: 7px; background: var(--surface); color: var(--mu); font-size: 10px; }
@@ -754,6 +755,16 @@
   --n-shadow: 0 2px 8px rgba(0, 0, 0, .16);
   --n-shadow-deep: 0 12px 32px rgba(0, 0, 0, .24);
 }
+/* 深色模式下给聊天背景压暗，保证空态/提示文字对比度，同时保留背景图案 */
+:root[data-theme="dark"] .support-messages {
+  background-image: linear-gradient(rgba(21,23,20,.82), rgba(21,23,20,.82)), url('../img/support-chat-bg.webp');
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .support-messages {
+    background-image: linear-gradient(rgba(21,23,20,.82), rgba(21,23,20,.82)), url('../img/support-chat-bg.webp');
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .pdp {
     --n-paper: #1e211d;

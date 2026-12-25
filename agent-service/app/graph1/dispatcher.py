@@ -59,7 +59,8 @@ class AgentDispatcher:
 
     async def resolve_run(self, *, messages: list, user_message: str,
                           conversation_id: int | None, focus: dict | None = None,
-                          profile: dict | None = None, memories: list | None = None):
+                          profile: dict | None = None, memories: list | None = None,
+                          deadline: float | None = None):
         """返回 DispatchPlan（由 stream.sse_events 调用，兼容旧 FakeAgent 路径）。"""
         # 1) 先检查挂起的 HITL interrupt：不能在等待确认时重新走意图路由
         pending_agent = None

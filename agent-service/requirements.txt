@@ -1,20 +1,20 @@
-fastapi
-uvicorn[standard]
-pydantic
-httpx
-python-dotenv
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+httpx==0.29.0
+python-dotenv==1.2.4
+redis==8.2.0
 # 售后政策规则文件（YAML）加载
-pyyaml
-# —— 接 LLM 与工具时（M2/M3）再取消注释 ——
-langchain
-langgraph
-langchain-openai
+PyYAML==6.0.4
+# LLM 与图编排
+langchain==1.5.2
+langgraph==1.2.24
+langchain-openai==1.8.5
 # checkpoints 持久化：独立 Postgres（psycopg[binary] 提供 libpq 驱动）
-langgraph-checkpoint-postgres
-psycopg[binary]
-
-
-pymilvus
-milvus-lite
+langgraph-checkpoint-postgres==3.3.0
+psycopg[binary]==3.3.10
+# 向量检索与语义记忆
+pymilvus==3.0.4
+milvus-lite==3.2.2
 # 指标导出（/metrics Prometheus exposition；告警规则见 ops/observability/prometheus）
-prometheus-client
+prometheus-client==0.27.0
