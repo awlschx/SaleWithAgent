@@ -247,6 +247,8 @@ async def sse_events(
             if mode == "custom":
                 if isinstance(payload, dict) and payload.get("type") == "tool_start":
                     tool_payload = {"name": payload["name"]}
+                    if payload.get("task_id"):
+                        tool_payload.update(task_id=payload["task_id"], agent=payload["agent"])
                     if payload.get("action_id"):
                         tool_payload["action_id"] = payload["action_id"]
                     yield frame("tool", tool_payload, ids.next())

@@ -20,6 +20,7 @@ from langgraph.types import Command
 from app.graph1.agents import ALL_AGENTS
 from app.graph1.agent_slots import build_agent_parse_model
 from app.graph1.dispatcher import AgentDispatcher
+from app.graph1.coordinator import LIST_TASKS, build_list_coordinator
 from app.graph1.graph import build_clarify_graph, build_graph
 from app.graph1.intent import Intent
 from app.graph1.plan import Plan
@@ -147,6 +148,8 @@ async def init_runtime():
             router=_router,
             agent_graphs=agent_graphs,
             clarify_graph=clarify_graph,
+            list_coordinator=None if approval_tools.intersection(LIST_TASKS) else build_list_coordinator(
+                focus_store=default_focus_store, memory_store=default_memory_store),
         )
         # 兼容旧 get_graph()/测试入口：保留第一阶段统一图（生产流式路径已使用 _dispatcher）
         _graph = build_graph(

@@ -20,6 +20,8 @@ from langgraph.types import Command
 from app import observability
 from app.graph1.agents import filter_focus_for_agent, get_agent
 from app.graph1.router import RouteDecision, build_clarify_question
+from app.graph1.list_queries import list_query_tools
+from app.graph1.coordinator import LIST_TASKS
 from app.logging import log
 
 
@@ -44,10 +46,11 @@ class DispatchPlan:
 
 
 class AgentDispatcher:
-    def __init__(self, *, router, agent_graphs: dict[str, Any], clarify_graph):
+    def __init__(self, *, router, agent_graphs: dict[str, Any], clarify_graph, list_coordinator=None):
         self.router = router
         self.agent_graphs = dict(agent_graphs)
         self.clarify_graph = clarify_graph
+        self.list_coordinator = list_coordinator
 
     async def _snapshot(self, graph, config):
         try:
@@ -89,6 +92,17 @@ class AgentDispatcher:
             )
             self._record("pending_interrupt", pending_agent, "resume", 1.0, 0.0)
             return plan
+
+        tools = list_query_tools(user_message)
+        if self.list_coordinator is not None and len(tools) > 1 and all(tool in LIST_TASKS for tool in tools):
+            self._record("rule", "coordinator", "route", 1.0, 0.0)
+            return DispatchPlan(
+                graph=self.list_coordinator,
+                run_input={"messages": messages, "intent": {"goal": "cart"},
+                           "plan": [{"tool": tool, "step_id": LIST_TASKS[tool][1]} for tool in tools]},
+                run_config={}, context={"focus": focus, "conversation_focus": focus},
+                agent="coordinator", layer="rule",
+            )
 
         # 2) 三层意图路由
         started = monotonic()
@@ -160,6 +174,7 @@ class AgentDispatcher:
 
     def _record(self, layer: str, agent: str, outcome: str, confidence: float,
                 duration_s: float) -> None:
+        log.info("dispatch layer=%s agent=%s outcome=%s", layer, agent, outcome)
         try:
             observability.record_intent_route(
                 layer=layer, agent=agent, outcome=outcome,
