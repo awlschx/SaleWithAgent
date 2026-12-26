@@ -1,6 +1,5 @@
 package com.chx.saleswithagent.Agent.AgentService;
 
-import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -14,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Java → Python 的语义记忆清理客户端：用户清除画像时，除清 MySQL 元数据外，
@@ -24,6 +24,7 @@ import java.util.Map;
 public class SemanticMemoryClient {
 
     private final HttpClient httpClient = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofMillis(300))
             .build();
 
@@ -64,11 +65,32 @@ public class SemanticMemoryClient {
             if (response.statusCode() == 200) {
                 return new VectorSyncResult(true, null);
             }
+            if (response.statusCode() == 422) {
+                return new VectorSyncResult(false, validationError(response.body()));
+            }
             return new VectorSyncResult(false,
                     "python vector-sync status=" + response.statusCode());
         } catch (Exception e) {
             return new VectorSyncResult(false, "python vector-sync error=" + e.getClass().getSimpleName());
         }
+    }
+
+    // FastAPI 的 detail 可能包含原始记忆正文。只取校验位置，不记录响应或输入值。
+    private String validationError(String body) {
+        String prefix = "python vector-sync status=422";
+        try {
+            var location = objectMapper.readTree(body).path("detail").path(0).path("loc");
+            if ("body".equals(location.path(0).asText(""))) {
+                String field = location.path(1).asText("");
+                if (Set.of("memoryId", "userId", "memoryType", "content", "sourceId").contains(field)) {
+                    return prefix + " field=" + field;
+                }
+                return prefix + " location=body";
+            }
+        } catch (RuntimeException ignored) {
+            // 非标准响应仅保留状态码。
+        }
+        return prefix;
     }
 
     public void clearUserMemories(long userId) {

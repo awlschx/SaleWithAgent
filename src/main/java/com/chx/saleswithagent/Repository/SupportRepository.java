@@ -37,6 +37,7 @@ import java.util.UUID;
 public class SupportRepository {
 
     private static final int  LASTMESSAGE_LENGTH = 20;
+    private static final int MAX_CONVERSATIONS = 8;
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
     private final String leaseOwner = "support-" + UUID.randomUUID();
@@ -112,14 +113,54 @@ public class SupportRepository {
         return mvo;
     };
 
+    private int conversationCount(long userId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM agent_conversations WHERE user_id = ?", Integer.class, userId);
+    }
+
+    private void lockConversationOwner(long userId) {
+        // 锁定始终存在的用户行，空会话列表也能串行初始化。
+        jdbc.queryForObject("SELECT id FROM users WHERE id = ? FOR UPDATE", Long.class, userId);
+    }
+
+    private long insertConversation(long userId, String title) {
+        var params = new MapSqlParameterSource("userId", userId).addValue("title", title);
+        var key = new GeneratedKeyHolder();
+        namedJdbc.update("INSERT INTO agent_conversations (user_id, title, last_message, last_at) " +
+                "VALUES (:userId, :title, '', NOW())", params, key, new String[]{"id"});
+        return Objects.requireNonNull(key.getKey()).longValue();
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public int ensureDefaultConversation(long userId) {
+        lockConversationOwner(userId);
+        int count = conversationCount(userId);
+        if (count == 0) {
+            insertConversation(userId, "官方客服");
+            return 1;
+        }
+        return count;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public long createConversation() {
+        long userId = UserContext.requireUserId();
+        int count = ensureDefaultConversation(userId);
+        if (count >= MAX_CONVERSATIONS) {
+            throw new BizException(ErrorCode.SUPPORT_CONVERSATION_LIMIT);
+        }
+        return insertConversation(userId, "客服对话 " + (count + 1));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PageResult<SupportVO> getConversations(int page, int size) {
-        long userId = UserContext.getUserId();
+        long userId = UserContext.requireUserId();
+        int total = conversationCount(userId);
+        if (total == 0) total = ensureDefaultConversation(userId);
         int offset = (page - 1)* size;
         String sql = "select id,title,last_message,last_at from agent_conversations where user_id = :userId " +
                 "order by last_at desc ,id desc " +
                 "limit :size offset :offset ";
 
-        String countSql = "select count(*) from agent_conversations where user_id = ? ";
         MapSqlParameterSource p = new MapSqlParameterSource();
         p.addValue("userId", userId);
         p.addValue("offset", offset);
@@ -133,9 +174,6 @@ public class SupportRepository {
             svo.setLastAt(lastAt == null? null:lastAt.toLocalDateTime());
             return svo;
         });
-        long total = Objects.requireNonNullElse(
-                jdbc.queryForObject(countSql,long.class, userId),0L
-        );
         return PageResult.<SupportVO>of(svos,total,page,size);
 
     }

@@ -49,6 +49,11 @@ public class SupportServiceImpl implements SupportService {
     }
 
     @Override
+    public long createConversation() {
+        return supportRepository.createConversation();
+    }
+
+    @Override
     public SliceResult<MessageVO> getMessages(int conversationId, int limit, Long cursor) {
         return supportRepository.getMessages(conversationId,limit,cursor);
     }

@@ -25,7 +25,8 @@ from app.graph1.after_sale_answer_guard import after_sale_answer_problems
 from app.graph1.agents import build_agent_planner_policy, get_agent
 from app.graph1.agent_slots import render_slot_prompt
 from app.graph1.intent import Intent, ProfilePreference
-from app.graph1.plan import PlanStep
+from app.graph1.plan import Plan, PlanStep
+from app.graph1.list_queries import list_query_tools, list_query_answer
 from app.graph1.state import State
 from app.graph1.ui_action_answer_guard import ui_action_answer_problems, write_result_answer_problems
 from app.graph1.ui_action_registry import get_spec
@@ -87,6 +88,7 @@ def prepare(state:State)->dict:
         "evidence": [],
         "evidence_violations": [],
         "answer_violations": [],
+        "answer_retried": False,
         "replan_count": 0,
         "final_status": "PENDING" if ok else "FAILED",
         "failure_code": None if ok else FailureCode.INTERNAL_ERROR.value,
@@ -390,6 +392,14 @@ def make_parser_node(structured_llm)->Callable:
         """parser 节点：LLM 结构化输出 Intent；失败写 failure_code=parser_invalid。"""
         focus = _get_focus()
         agent_cfg = get_agent(state.get("agent"))
+        text = _last_human_text(state)
+        reads = list_query_tools(text)
+        if reads and agent_cfg and set(reads) <= agent_cfg.allowed_tools:
+            goal = "cart" if "get_cart" in reads else ("order" if "list_my_orders" in reads else "coupon")
+            if goal in agent_cfg.goals:
+                intent = Intent(goal=goal, normalized_query=text, confidence=1).model_dump()
+                intent["list_query_tools"] = reads
+                return {"intent": intent, "phase": "parsing", "failure_code": None}
         system = PARSER_PROMPT
         if agent_cfg is not None:
             system = system + "\n\n" + agent_cfg.parser_addon
@@ -770,7 +780,10 @@ def make_planner_node(structured_llm, focus_getter=None):
             HumanMessage(content=json.dumps(payload, ensure_ascii=False, default=str)),
         ]
         try:
-            raw_plan = await structured_llm.ainvoke(messages)
+            if intent.get("list_query_tools"):
+                raw_plan = Plan(steps=[PlanStep(step_id=tool, tool=tool) for tool in intent["list_query_tools"]])
+            else:
+                raw_plan = await structured_llm.ainvoke(messages)
             steps = _validate_and_normalize_plan(
                 raw_plan, intent, focus,
                 allowed_tools=agent_cfg.allowed_tools if agent_cfg else None,
@@ -1349,13 +1362,16 @@ def _emit_progress(payload: dict) -> None:
     writer(payload)
 
 
-async def _call_tool(step):
+async def _call_tool(step, *, agent=None):
     tool_name = str(step.get("tool") or "unknown")
     tool = TOOL_BY_NAME.get(step.get("tool"))
     if tool is None:
         observability.record_tool_exception(tool=tool_name, duration_s=0.0)
         return False, "未知工具，未执行。"
-    _emit_progress({"type": "tool_start", "name": tool_name})
+    progress = {"type": "tool_start", "name": tool_name}
+    if agent:
+        progress.update(agent=agent, task_id=step["step_id"])
+    _emit_progress(progress)
     started = monotonic()
     try:
         out = await tool.ainvoke(step.get("args") or {})
@@ -1609,9 +1625,17 @@ def make_responder_node(responder_llm, focus_getter=None):
     """工厂注入：responder_llm 是普通 ChatOpenAI（不绑工具，非 structured output）。"""
 
     async def respond(state: State) -> dict:
+        if (state.get("intent") or {}).get("list_query_tools"):
+            try:
+                answer = list_query_answer(state["evidence"])
+            except (TypeError, KeyError):
+                return {"phase": "responder_failed", "failure_code": FailureCode.TOOL_ERROR.value}
+            return {"messages": [AIMessage(content=answer)], "phase": "responding", "failure_code": None}
         focus = focus_getter() if focus_getter else _get_focus()
 
         system_text = RESPONDER_PROMPT
+        if state.get("answer_violations"):
+            system_text += "\n上次草稿提到了不存在的操作卡片。请根据本轮证据直接回答，不提按钮或卡片。"
         agent_cfg = get_agent(state.get("agent"))
         if agent_cfg is not None:
             system_text += "\n\n" + agent_cfg.responder_addon
@@ -1648,6 +1672,9 @@ def make_responder_node(responder_llm, focus_getter=None):
             and not getattr(m, "tool_calls", None)
         ][-6:]
 
+        draft_id = None
+        if state.get("answer_violations") and history and isinstance(history[-1], AIMessage):
+            draft_id = history.pop().id
         messages = [SystemMessage(content=system_text), *history]
 
         try:
@@ -1667,7 +1694,7 @@ def make_responder_node(responder_llm, focus_getter=None):
             return {"phase": "responder_failed", "failure_code": code.value}
 
         return {
-            "messages": [AIMessage(content=answer)],
+            "messages": [AIMessage(content=answer, id=draft_id)],
             "phase": "responding",
             "failure_code": None,
         }
@@ -1783,13 +1810,24 @@ def verify_answer(state: State) -> dict:
     _emit_progress({"type": "answer_progress", "stage": "verifying"})
     focus = _get_focus()
     violations = check_answer(state, focus)
-    emit("answer_check", violation_codes=[str(v.get("code", "unknown")) for v in violations])
+    action_checks = [v["detail"].split(":", 1)[0] for v in violations
+                     if v["code"] == "ui_action_answer_invalid"]
+    if action_checks:
+        log.info("answer_check action_reasons=%s", action_checks)
+    emit("answer_check", violation_codes=[str(v.get("code", "unknown")) for v in violations],
+         action_reasons=action_checks)
     # 只写 answer_violations（当前尝试覆盖）+ phase；failure_code 由 fallback 归并
-    return {"answer_violations": violations, "phase": "verifying"}
+    return {"answer_violations": violations, "phase": "verifying",
+            "answer_retried": bool(state.get("answer_violations"))}
 
 def route_after_verify_answer(state: State) -> str:
+    violations = state.get("answer_violations") or []
+    if (violations and not state.get("answer_retried")
+            and not any(state.get(key) for key in ("ui_action", "approval", "write_result"))
+            and all(v.get("detail") == "action_card_missing" for v in violations)):
+        return "responder"
     if state.get("answer_violations"):
-        return "fallback"           # 不重答，直接兜底
+        return "fallback"
     return "finalize"
 
 

@@ -339,7 +339,7 @@ const API = (() => {
   /* 官方客服：组件只消费统一的视图模型，接口字段与传输细节集中在这里。 */
   const mapSupportConversation = c => ({
     id: String(c.id ?? c.conversationId ?? ''),
-    name: c.agentName ?? c.agent?.name ?? '官方客服',
+    name: c.title || c.agentName || c.agent?.name || '官方客服',
     role: c.agentRole ?? c.agent?.role ?? '综合咨询',
     status: String(c.agentStatus ?? c.agent?.status ?? 'OFFLINE').toUpperCase(),
     avatar: c.agentAvatar ?? c.agent?.avatar ?? '',
@@ -392,6 +392,9 @@ const API = (() => {
 
     /* 帮助中心：客服联系方式（旧弹窗保留）；官方客服聊天使用独立会话接口。 */
     async getSupportContact() { return request('/support/contact'); },
+    async createSupportConversation() {
+      return String(await request('/support/conversations', { method: 'POST' }));
+    },
     async getSupportConversations(params = {}) {
       const data = await request('/support/conversations' + qs(params));
       const rows = Array.isArray(data) ? data : (data?.items || data?.records || []);

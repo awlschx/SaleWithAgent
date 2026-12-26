@@ -256,63 +256,96 @@ Comps.SeckillView = {
     },
   },
   template: `<div class="w pg sk-page">
-    <div class="sk-head"><div><h2>限时秒杀</h2><div class="sp">资格由服务端 Redis 原子预扣，订单提交后请在 15 分钟内确认支付</div></div><button class="od-refresh" :disabled="loading" @click="loadActivities">{{ loading ? '刷新中…' : '刷新活动' }}</button></div>
+    <nav class="crumb"><a @click="go('#/')">首页</a> / <span>限时秒杀专区</span></nav>
+
+    <div class="sk-banner">
+      <div class="sk-banner-main">
+        <span class="sk-eyebrow"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>FLASH SALE · 限时专场</span>
+        <h2>深星空限时秒杀</h2>
+        <p>资格由服务端 Redis 原子预扣并异步建单，提交成功后请在 15 分钟内完成确认支付</p>
+      </div>
+      <button class="od-refresh sk-refresh-btn" type="button" :disabled="loading" @click="loadActivities">
+        <svg :class="{spinning:loading}" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4v7h-7"/></svg>
+        <span>{{ loading ? '刷新中…' : '刷新场次' }}</span>
+      </button>
+    </div>
 
     <div class="sk-address">
-      <span class="sp">收货地址</span>
+      <span class="sk-addr-label"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 1 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>收货地址</span>
       <select v-model="aid" aria-label="选择收货地址">
-        <option v-if="!addrs.length" value="">暂无收货地址</option>
-        <option v-for="a in addrs" :key="a.id" :value="a.id">{{ a.name }} {{ a.phone }} · {{ a.region }}{{ a.detail }}</option>
+        <option v-if="!addrs.length" value="">暂无收货地址，请先添加</option>
+        <option v-for="a in addrs" :key="a.id" :value="a.id">{{ a.name }} {{ a.phone }} · {{ a.region }}{{ a.detail }}{{ a.def ? '（默认）' : '' }}</option>
       </select>
-      <a class="rvlink" @click="go('#/me/address')">{{ addrs.length ? '管理地址' : '去添加地址' }}</a>
+      <a class="rvlink" @click="go('#/me/address')">{{ addrs.length ? '管理地址 ›' : '+ 添加收货地址' }}</a>
     </div>
 
     <div class="sk-attempt" v-if="attempt" :class="'sk-attempt-' + attempt.state">
       <div class="sk-attempt-hd">
-        <b v-if="attempt.state === 'SUCCESS' && attempt.existingOrder">已抢购过</b>
-        <b v-else-if="attempt.state === 'SUCCESS'">抢购成功</b>
-        <b v-else-if="attempt.state === 'PROCESSING'">处理中</b>
-        <b v-else>抢购失败</b>
-        <button class="sk-x" @click="clearAttempt" aria-label="清除本次结果">×</button>
+        <div class="sk-attempt-title">
+          <span class="sk-attempt-dot" aria-hidden="true"></span>
+          <b v-if="attempt.state === 'SUCCESS' && attempt.existingOrder">已抢购过该商品</b>
+          <b v-else-if="attempt.state === 'SUCCESS'">抢购成功 · 待支付锁定</b>
+          <b v-else-if="attempt.state === 'PROCESSING'">资格已受理 · 正在出单</b>
+          <b v-else>本次抢购未成功</b>
+        </div>
+        <button class="sk-x" type="button" @click="clearAttempt" aria-label="清除本次结果">×</button>
       </div>
       <div class="sp" v-if="attempt.productName">{{ attempt.productName }}<template v-if="attempt.spec"> · {{ attempt.spec }}</template></div>
       <template v-if="attempt.state === 'SUCCESS'">
         <div class="sp" v-if="attempt.existingOrder">{{ attempt.message || '您已抢购过该商品，已有成功订单，请勿重复抢购' }}</div>
-        <div>订单号 {{ attempt.orderNo }}</div>
-        <div class="sp" v-if="attempt.orderStatus">订单状态：{{ attempt.orderStatus }}</div>
-        <div class="sp" v-if="!attempt.existingOrder && attempt.exp">请在 {{ fmtTime(attempt.exp) }} 前完成支付（{{ attemptPayText() }}）</div>
-        <div class="sp" v-else-if="attempt.existingOrder && attempt.orderStatus === '待支付' && attempt.exp">请在 {{ fmtTime(attempt.exp) }} 前完成支付（{{ attemptPayText() }}）</div>
+        <div class="sk-order-chip">订单号 <code>{{ attempt.orderNo }}</code><span v-if="attempt.orderStatus" class="as-tag">{{ attempt.orderStatus }}</span></div>
+        <div class="sp" v-if="!attempt.existingOrder && attempt.exp">请在 {{ fmtTime(attempt.exp) }} 前完成支付（<b>{{ attemptPayText() }}</b>）</div>
+        <div class="sp" v-else-if="attempt.existingOrder && attempt.orderStatus === '待支付' && attempt.exp">请在 {{ fmtTime(attempt.exp) }} 前完成支付（<b>{{ attemptPayText() }}</b>）</div>
         <div class="sp" v-else-if="attempt.existingOrder && attempt.orderStatus && attempt.orderStatus !== '待支付'">该订单已支付或已进入后续流程，请直接查看订单。</div>
-        <div class="sk-attempt-actions"><button class="go" @click="goOrder">{{ attempt.existingOrder ? '查看已有订单' : '查看订单 / 去支付' }}</button></div>
+        <div class="sk-attempt-actions"><button class="go" type="button" @click="goOrder">{{ attempt.existingOrder ? '查看已有订单' : '查看订单 / 去支付' }} →</button></div>
       </template>
       <template v-else-if="attempt.state === 'PROCESSING'">
-        <div class="sp">{{ attempt.manualRequired ? '处理中，请稍后查看（可手动查询结果）' : (attempt.message || '已受理，处理中') }}</div>
-        <div class="sk-attempt-actions"><button class="go" :disabled="polling" @click="refreshResult">{{ polling ? '查询中…' : '查询结果' }}</button></div>
+        <div class="sp">{{ attempt.manualRequired ? '订单仍在排队创建中，可点击下方按钮复查结果' : (attempt.message || '资格已预扣，正在为您创建订单…') }}</div>
+        <div class="sk-attempt-actions"><button class="go" type="button" :disabled="polling" @click="refreshResult">{{ polling ? '查询中…' : '查询出单结果' }}</button></div>
       </template>
       <template v-else>
-        <div>{{ attempt.message || '系统繁忙' }}</div>
+        <div>{{ attempt.message || '系统繁忙，请稍后再试' }}</div>
         <div class="sp" v-if="attempt.reason">原因码：{{ attempt.reason }}</div>
       </template>
       <div class="sp sk-err" v-if="pollError">{{ pollError }}</div>
     </div>
 
-    <div class="empty" v-if="loading && !activities.length">秒杀活动加载中…</div>
-    <div class="empty" v-else-if="error">秒杀活动加载失败：{{ error }} <a @click="loadActivities">重试</a></div>
-    <div class="empty" v-else-if="!activities.length">当前没有进行中或即将开始的秒杀活动</div>
+    <div v-if="loading && !activities.length" aria-label="秒杀活动加载中">
+      <div class="skel-row" v-for="n in 3" :key="'skr-'+n">
+        <span class="skel" style="width:64px;height:64px;border-radius:12px"></span>
+        <div style="display:grid;gap:8px"><span class="skel skel-line" style="width:48%"></span><span class="skel skel-line sm" style="width:72%"></span></div>
+        <span class="skel" style="height:38px;border-radius:999px"></span>
+      </div>
+    </div>
+    <div class="state-box box" v-else-if="error" style="margin-top:0">
+      <span class="state-ico err"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01" stroke-linecap="round"/></svg></span>
+      <div class="state-title">秒杀活动加载失败</div>
+      <div class="state-sub">{{ error }}</div>
+      <button class="state-btn" type="button" @click="loadActivities">重试加载</button>
+    </div>
+    <div class="state-box box" v-else-if="!activities.length" style="margin-top:0">
+      <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" stroke-linecap="round"/></svg></span>
+      <div class="state-title">当前暂无秒杀场次</div>
+      <div class="state-sub">当前没有进行中或即将开始的秒杀活动，您可以先浏览精选好物</div>
+      <button class="state-btn" type="button" @click="go('#/')">逛逛精选商品</button>
+    </div>
 
     <div class="sk-act" v-for="a in activities" :key="a.id">
       <div class="sk-act-hd">
-        <div><h3>{{ a.name }}</h3><div class="sp">{{ fmtTime(a.startAt) }} - {{ fmtTime(a.endAt) }}</div></div>
-        <div class="sk-act-state"><b :class="'sk-' + activityState(a)">{{ activityStateText(a) }}</b><span class="sp">{{ activityTimeText(a) }}</span></div>
+        <div>
+          <div class="sk-act-title-row"><h3>{{ a.name }}</h3><span class="sk-pill" :class="'sk-' + activityState(a)">{{ activityStateText(a) }}</span></div>
+          <div class="sp">{{ fmtTime(a.startAt) }} — {{ fmtTime(a.endAt) }}</div>
+        </div>
+        <div class="sk-act-state"><span class="sk-countdown-chip">{{ activityTimeText(a) }}</span></div>
       </div>
       <div class="sk-product" v-for="p in a.products" :key="p.productId" :class="{ 'sk-focus': focusKey === (a.id + ':' + p.productId) }">
         <thumb :p="{ h: p.hue, c: p.category, img: p.img }"></thumb>
         <div class="sk-pinfo">
           <a class="sk-pname" @click="go('#/item/' + p.productId)">{{ p.name }}</a>
-          <div class="sp">{{ p.spec }}<template v-if="p.limit"> · 每人限购 {{ p.limit }} 件</template></div>
-          <div class="sk-pprice"><b>¥{{ p.price }}</b><s v-if="p.originalPrice != null && p.originalPrice > p.price">¥{{ p.originalPrice }}</s><span class="sp">{{ productStockText(p) }}</span></div>
+          <div class="sp">{{ p.spec || '标准规格' }}<template v-if="p.limit"> · 每人限购 {{ p.limit }} 件</template></div>
+          <div class="sk-pprice"><b><small>¥</small>{{ p.price }}</b><s v-if="p.originalPrice != null && p.originalPrice > p.price">¥{{ p.originalPrice }}</s><span class="sk-stock-pill" :class="{out: p.stock != null && p.stock <= 0}">{{ productStockText(p) }}</span></div>
         </div>
-        <button class="go sk-buy" :disabled="!canSubmit(a, p)" @click="submit(a, p)">{{ productBtnText(a, p) }}</button>
+        <button class="go sk-buy" type="button" :disabled="!canSubmit(a, p)" @click="submit(a, p)">{{ productBtnText(a, p) }}</button>
       </div>
     </div>
   </div>`,

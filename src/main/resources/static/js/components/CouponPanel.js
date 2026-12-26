@@ -30,11 +30,31 @@ Comps.CouponPanel = {
       });
     },
   },
-  template: `<div><div class="chips"><a v-for="t in [['ok','可使用'],['dead','已使用 / 已过期'],['pool','领券中心']]" :key="t[0]" :class="{on:f===t[0]}" @click="f=t[0]">{{ t[1] }}</a></div>
-    <div class="cpl two" v-if="f==='ok'"><coupon-card v-for="c in ok" :key="c.uid" :c="c"></coupon-card></div>
-    <div class="empty" v-if="f==='ok'&&!ok.length">暂无可用优惠券，<a @click="f='pool'">去领券中心看看</a></div>
-    <div class="cpl two" v-if="f==='dead'"><coupon-card v-for="c in dead" :key="c.uid" :c="c" dead></coupon-card></div>
-    <div class="empty" v-if="f==='dead'&&!dead.length">没有已使用或已过期的优惠券</div>
-    <div class="cpl two" v-if="f==='pool'"><coupon-card :class="{focus: focusCouponId && String(c.id)===focusCouponId}" v-for="c in pool" :key="c.id" :c="c"><button :disabled="S.pending.coupon||Coupons.owned(c)" @click="Coupons.claim(c)">{{ Coupons.owned(c) ? '已领取' : '立即领取' }}</button></coupon-card></div>
-    <div class="empty" v-if="f==='pool'&&!pool.length">暂无可以领取的优惠券</div></div>`,
+  template: `<div>
+    <div class="chips">
+      <a v-for="t in [['ok','可使用 ('+ok.length+')'],['dead','已使用 / 已过期 ('+dead.length+')'],['pool','领券中心 ('+pool.length+')']]" :key="t[0]" :class="{on:f===t[0]}" @click="f=t[0]">{{ t[1] }}</a>
+    </div>
+
+    <div class="cpl two" v-if="f==='ok' && ok.length"><coupon-card v-for="c in ok" :key="c.uid" :c="c"><button type="button" @click="go('#/')">去使用</button></coupon-card></div>
+    <div class="state-box" v-if="f==='ok'&&!ok.length">
+      <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7Z"/><path d="M9 9h.01M15 15h.01M9.5 14.5l5-5" stroke-linecap="round"/></svg></span>
+      <div class="state-title">暂无可使用优惠券</div>
+      <div class="state-sub">前往领券中心看看是否有最新满减优惠</div>
+      <button class="state-btn" type="button" @click="f='pool'">前往领券中心</button>
+    </div>
+
+    <div class="cpl two" v-if="f==='dead' && dead.length"><coupon-card v-for="c in dead" :key="c.uid" :c="c" dead></coupon-card></div>
+    <div class="state-box" v-if="f==='dead'&&!dead.length">
+      <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <div class="state-title">没有已使用或过期的优惠券</div>
+      <div class="state-sub">历史核销与过期券会自动归档于此</div>
+    </div>
+
+    <div class="cpl two" v-if="f==='pool' && pool.length"><coupon-card :class="{focus: focusCouponId && String(c.id)===focusCouponId}" v-for="c in pool" :key="c.id" :c="c"><button type="button" :disabled="S.pending.coupon||Coupons.owned(c)" @click="Coupons.claim(c)">{{ Coupons.owned(c) ? '已领取' : '立即领取' }}</button></coupon-card></div>
+    <div class="state-box" v-if="f==='pool'&&!pool.length">
+      <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7Z"/></svg></span>
+      <div class="state-title">当前暂无可领取的优惠券</div>
+      <div class="state-sub">敬请留意首页与活动专场的新券发放</div>
+    </div>
+  </div>`,
 };

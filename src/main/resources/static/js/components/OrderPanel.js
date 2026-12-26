@@ -21,6 +21,10 @@ Comps.OrderPanel = {
   mounted() { this.timer = setInterval(() => this.tick(), 1000); },
   beforeUnmount() { clearInterval(this.timer); },
   methods: {
+    countBy(status) {
+      if (status === '全部') return Store.orders.length;
+      return Store.orders.filter(o => o.st === status).length;
+    },
     tick() {
       this.now = Date.now();
       if (this.detailNo) return;
@@ -29,7 +33,6 @@ Comps.OrderPanel = {
       this.refreshing = true;
       this.lastExpiryRefresh = this.now;
       this.expiryAttempts++;
-      /* 超时后后台关单任务有扫描间隔，前端只在倒计时归零后温和重试，最多 8 次避免长轮询 */
       Orders.load().catch(() => {}).finally(() => { this.refreshing = false; });
     },
     async refreshOrders() {
@@ -42,12 +45,9 @@ Comps.OrderPanel = {
     },
     isExpired(o) { return o.st === '待支付' && o.exp > 0 && o.exp <= this.now; },
     isUrgent(o) { return o.st === '待支付' && o.exp > 0 && o.exp - this.now <= 60000; },
-    /* 秒杀单已支付进入待发货后不支持普通取消，避免展示必然失败的按钮；
-       存在进行中的售后单时也不能取消（服务端同样会拒绝 40017） */
     canCancelOrder(o) {
       return !o.afterSaleActive && (o.st === '待支付' || (o.st === '待发货' && o.ot !== 1));
     },
-    /* 例：待发货订单存在进行中的售后时，不能确认收货（服务端同样受保护） */
     canReceiveOrder(o) { return o.st === '待收货' && !o.afterSaleActive; },
     countdownText(o) {
       if (o.st !== '待支付' || !o.exp) return '';
@@ -71,7 +71,6 @@ Comps.OrderPanel = {
       catch (e) { errorMessage('取消订单', e); }
       finally { this.busy = ''; }
     },
-    /* 模拟支付：点击确认后由后端按支付成功入账（不接真实支付渠道） */
     async pay(o) {
       if (this.busy) return;
       this.busy = o.no;
@@ -93,8 +92,6 @@ Comps.OrderPanel = {
       catch (e) { errorMessage('再次购买', e); }
       finally { this.busy = ''; }
     },
-    /* 打开评价弹窗：一个订单项对应一条评价
-       spec 必须原样带回（不要兜底成“默认”），否则数据库里 spec 为 NULL/空串的订单项会定位不到 */
     openReview(o, i) {
       if (this.busy || i.reviewed) return;
       if (!Auth.require()) return;
@@ -109,17 +106,51 @@ Comps.OrderPanel = {
   template: `<div>
     <order-detail v-if="detailNo" :order-no="detailNo"></order-detail>
     <div v-else>
-      <div class="chips"><a v-for="s in ['全部','待支付','待发货','待收货','已完成','已取消']" :key="s" :class="{on:f===s}" @click="f=s">{{ s }}</a></div>
-      <div class="empty" v-if="!list.length">暂无订单，<a @click="go('#/')">去逛逛</a></div>
+      <div class="chips od-filter-bar">
+        <a v-for="s in ['全部','待支付','待发货','待收货','已完成','已取消']" :key="s" :class="{on:f===s}" @click="f=s">
+          {{ s }}<em class="chip-cnt" v-if="s!=='全部' && countBy(s)">{{ countBy(s) }}</em>
+        </a>
+        <button type="button" class="od-refresh" style="margin-left:auto" :disabled="refreshing" @click="refreshOrders">{{ refreshing ? '同步中…' : '刷新列表' }}</button>
+      </div>
+
+      <div class="state-box" v-if="!list.length">
+        <span class="state-ico"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 8.5v7a2 2 0 0 1-1 1.73l-6 3.5a2 2 0 0 1-2 0l-6-3.5A2 2 0 0 1 5 15.5v-7a2 2 0 0 1 1-1.73l6-3.5a2 2 0 0 1 2 0l6 3.5a2 2 0 0 1 1 1.73z" stroke-linejoin="round"/><path d="M5.3 7.3 12 11.2l6.7-3.9M12 22V11.2"/></svg></span>
+        <div class="state-title">{{ f === '全部' ? '您还没有任何订单' : '暂无「' + f + '」状态的订单' }}</div>
+        <div class="state-sub">{{ f === '全部' ? '去挑选喜欢的好物，下单后可在此跟踪履约与售后进度' : '您可以切换其他状态筛选，或前往首页继续选购' }}</div>
+        <button class="state-btn" type="button" @click="f==='全部' ? go('#/') : (f='全部')">{{ f === '全部' ? '去逛逛好物' : '查看全部订单' }}</button>
+      </div>
+
       <div class="od" v-for="o in list" :key="o.no">
-        <div class="oh"><span>{{ fmtTime(o.t) }}　订单号 {{ o.no }}<span class="otag" v-if="o.ot===1">秒杀</span></span><span class="oh-r"><span v-if="o.st==='待支付' && o.exp" class="pcount" :class="{urgent:isUrgent(o)}">{{ countdownText(o) }}</span><span v-if="o.afterSaleStatusText" class="as-tag" :class="'ast-'+o.afterSaleStatus">{{ o.afterSaleStatusText }}</span><b :class="'st-'+o.st">{{ o.st }}</b></span></div>
-        <div class="oi" v-for="i in o.items" :key="i.id+i.spec" @click="go('#/item/'+i.id)"><thumb :p="byId(i.id)||{h:0,c:'商品'}"></thumb><div><div>{{ i.n || byId(i.id)?.n || '商品 '+i.id }}</div><div class="sp">{{ i.spec }}</div><a v-if="o.st==='已完成'" class="rvlink" :class="{off:i.reviewed}" @click.stop="openReview(o,i)">{{ i.reviewed ? '已评价' : '评价' }}</a></div><div>¥{{ i.price }}<br><span class="sp">× {{ i.qty }}</span></div></div>
-        <div class="of"><span>{{ o.addr.name }} {{ o.addr.phone }} {{ o.addr.region }}{{ o.addr.detail }}</span><span>运费 ¥{{ o.ship }} · 优惠 ¥{{ o.off }}　实付 <b>¥{{ o.pay }}</b></span></div>
-        <div class="ob"><button :disabled="!!busy" @click="openDetail(o)">查看详情</button>
-          <button :disabled="!!busy" v-if="o.st==='待支付'" class="pri" @click="pay(o)">确认支付</button>
-          <button :disabled="!!busy" v-if="canCancelOrder(o)" @click="cancel(o)">取消订单</button>
-          <button :disabled="refreshing" v-if="isExpired(o)" @click="refreshOrders">刷新状态</button>
-          <button :disabled="!!busy" v-if="canReceiveOrder(o)" class="pri" @click="receive(o)">确认收货</button><button :disabled="!!busy" v-if="o.st==='已完成'||o.st==='已取消'" @click="again(o)">再次购买</button></div></div>
+        <div class="oh">
+          <span>{{ fmtTime(o.t) }}　订单号 <b>{{ o.no }}</b><span class="otag" v-if="o.ot===1">秒杀</span></span>
+          <span class="oh-r">
+            <span v-if="o.st==='待支付' && o.exp" class="pcount" :class="{urgent:isUrgent(o)}">{{ countdownText(o) }}</span>
+            <span v-if="o.afterSaleStatusText" class="as-tag" :class="'ast-'+o.afterSaleStatus">{{ o.afterSaleStatusText }}</span>
+            <b class="st-pill" :class="'st-'+o.st">{{ o.st }}</b>
+          </span>
+        </div>
+        <div class="oi" v-for="i in o.items" :key="i.id+i.spec" @click="go('#/item/'+i.id)">
+          <thumb :p="byId(i.id)||{h:0,c:'商品'}"></thumb>
+          <div>
+            <div style="font-weight:600">{{ i.n || byId(i.id)?.n || '商品 '+i.id }}</div>
+            <div class="sp">{{ i.spec || '默认规格' }}</div>
+            <a v-if="o.st==='已完成'" class="rvlink" :class="{off:i.reviewed}" @click.stop="openReview(o,i)">{{ i.reviewed ? '已评价' : '撰写评价 ›' }}</a>
+          </div>
+          <div><b>¥{{ i.price }}</b><br><span class="sp">× {{ i.qty }}</span></div>
+        </div>
+        <div class="of">
+          <span>{{ o.addr.name }} {{ o.addr.phone }} · {{ o.addr.region }}{{ o.addr.detail }}</span>
+          <span>运费 ¥{{ o.ship }} · 优惠 ¥{{ o.off }}　实付 <b>¥{{ o.pay }}</b></span>
+        </div>
+        <div class="ob">
+          <button type="button" :disabled="!!busy" @click="openDetail(o)">订单详情</button>
+          <button type="button" :disabled="!!busy" v-if="o.st==='待支付'" class="pri" @click="pay(o)">确认支付</button>
+          <button type="button" :disabled="!!busy" v-if="canCancelOrder(o)" @click="cancel(o)">取消订单</button>
+          <button type="button" :disabled="refreshing" v-if="isExpired(o)" @click="refreshOrders">刷新状态</button>
+          <button type="button" :disabled="!!busy" v-if="canReceiveOrder(o)" class="pri" @click="receive(o)">确认收货</button>
+          <button type="button" :disabled="!!busy" v-if="o.st==='已完成'||o.st==='已取消'" @click="again(o)">再次购买</button>
+        </div>
+      </div>
     </div>
   </div>`,
 };

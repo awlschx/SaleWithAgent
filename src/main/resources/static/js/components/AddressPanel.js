@@ -34,9 +34,30 @@ Comps.AddressPanel = {
     del(id) { return Addr.del(id); },
     setDef(a) { return Addr.setDefault(a.id); },
   },
-  template: `<div><div class="empty" v-if="!S.addrs.length&&!editing">还没有收货地址，添加一个吧</div>
-    <div class="ads"><div class="ad" :class="{def:a.def, focus: focusAddressId===String(a.id)}" :data-address-id="a.id" v-for="a in S.addrs" :key="a.id"><div><b>{{ a.name }}</b> {{ a.phone }}<em v-if="a.def">默认</em></div><div>{{ a.region }} {{ a.detail }}</div>
-      <div class="ab"><a @click="editing=a">编辑</a><a @click="del(a.id)">删除</a><a v-if="!a.def" @click="setDef(a)">设为默认</a></div></div></div>
-    <addr-form v-if="editing" :key="editing.id||'new'" :value="editing" @save="save" @cancel="editing=null"></addr-form>
-    <button class="b2" style="padding:8px 24px;border-radius:4px" :disabled="S.pending.address" v-else @click="editing={}">新增收货地址</button></div>`,
+  template: `<div>
+    <div class="state-box" v-if="!S.addrs.length&&!editing">
+      <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s-7-5.6-7-11a7 7 0 1 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></span>
+      <div class="state-title">尚未添加收货地址</div>
+      <div class="state-sub">添加常用收货地址后，普通下单与限时秒杀均可一键选用</div>
+      <button class="state-btn" type="button" :disabled="S.pending.address" @click="editing={}">+ 新增收货地址</button>
+    </div>
+
+    <div class="ads" v-if="S.addrs.length">
+      <div class="ad" :class="{def:a.def, focus: focusAddressId===String(a.id)}" :data-address-id="a.id" v-for="a in S.addrs" :key="a.id">
+        <div class="ad-top"><b>{{ a.name }}</b> <span class="sp">{{ a.phone }}</span><em v-if="a.def">默认</em></div>
+        <div class="ad-addr">{{ a.region }} {{ a.detail }}</div>
+        <div class="ab">
+          <a @click="editing=a">编辑</a>
+          <a @click="del(a.id)">删除</a>
+          <a v-if="!a.def" @click="setDef(a)">设为默认</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="ad-form-card" v-if="editing">
+      <h4>{{ editing.id ? '编辑收货地址' : '新增收货地址' }}</h4>
+      <addr-form :key="editing.id||'new'" :value="editing" @save="save" @cancel="editing=null"></addr-form>
+    </div>
+    <button class="go" type="button" v-else-if="S.addrs.length" :disabled="S.pending.address" @click="editing={}">+ 新增收货地址</button>
+  </div>`,
 };

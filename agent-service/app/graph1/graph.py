@@ -136,7 +136,7 @@ def build_graph(
     )
     builder.add_conditional_edges(
         "verify_answer", route_after_verify_answer,
-        {"finalize": "finalize", "fallback": "fallback"},
+        {"finalize": "finalize", "responder": "responder", "fallback": "fallback"},
     )
 
     builder.add_edge("clarify", "finalize")

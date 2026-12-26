@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """第二阶段自检：Agent 独立子图/slots 槽位/独立 checkpoint thread/调度器/clarify 轻量图/stream 接入。"""
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -21,11 +23,12 @@ from langgraph.types import Command  # noqa: E402
 from app.graph1.agent_slots import build_agent_parse_model  # noqa: E402
 from app.graph1.agents import AGENTS, filter_focus_for_agent  # noqa: E402
 from app.graph1.dispatcher import AgentDispatcher, agent_thread_config  # noqa: E402
+from app.graph1.coordinator import build_list_coordinator  # noqa: E402
 from app.graph1.graph import build_clarify_graph, build_graph  # noqa: E402
 from app.graph1.intent import Intent  # noqa: E402
-from app.graph1.node import make_parser_node  # noqa: E402
+from app.graph1.node import TOOL_BY_NAME, make_parser_node  # noqa: E402
 from app.graph1.plan import Plan  # noqa: E402
-from app.graph1.router import RouteDecision, build_clarify_question  # noqa: E402
+from app.graph1.router import RouteDecision, build_clarify_question, match_rule  # noqa: E402
 from app.graph1.ui_action_registry import enabled_specs  # noqa: E402
 from app.graph1.ui_actions import UiActionProposal  # noqa: E402
 from app.graph1.ui_action_requests import (  # noqa: E402
@@ -354,7 +357,128 @@ def check_unrequested_action_dropped_as_chat():
     print("OK 明确 action 门禁：未请求 action 确定性丢弃按闲聊回答；明确请求反馈才下发卡片")
 
 
+async def check_cart_and_coupon_queries():
+    cart = "查看我购物车里的商品"
+    coupons = "看看现在有什么可领的优惠券"
+    cart_result = {"items": [{"name": "咖啡豆", "quantity": 2}]}
+    coupon_result = [{"title": "咖啡券", "remainingStock": 3, "minAmount": 50, "offAmount": 5},
+                     {"title": "售罄券", "remainingStock": 0}]
+    for text, expected in [(cart, ["get_cart"]), (coupons, ["list_available_coupons"]),
+                           (cart + coupons, ["get_cart", "list_available_coupons"]),
+                           (coupons + "，再" + cart, ["list_available_coupons", "get_cart"])]:
+        assert not action_explicitly_requested("coupon_claim", user_text=text)
+        agent = match_rule(text).agent
+        model = FakeStructured(None)
+        graph = build_graph(parser_llm=model, planner_llm=model, responder_llm=None,
+                            fixed_agent=agent, focus_store=FakeFocusStore())
+        tools = {name: SimpleNamespace(ainvoke=AsyncMock(return_value=json.dumps({"ok": True, "data": data})))
+                 for name, data in [("get_cart", cart_result), ("list_available_coupons", coupon_result)]}
+        with patch.dict(TOOL_BY_NAME, tools):
+            out = await graph.ainvoke({"messages": [HumanMessage(content=text)]},
+                                      context={"turn_id": 1, "conversation_id": 7})
+        assert [step["tool"] for step in out["plan"]] == expected
+        for name, tool in tools.items():
+            assert tool.ainvoke.await_count == int(name in expected)
+        assert out["final_status"] == "SENT" and not model.calls
+        assert out["ui_action"] is None and out["write_result"] is None
+        answer = out["messages"][-1].content
+        assert ("咖啡豆 × 2" in answer) == ("get_cart" in expected)
+        assert ("咖啡券" in answer) == ("list_available_coupons" in expected)
+        assert "售罄券" not in answer
+    assert action_explicitly_requested("coupon_claim", user_text="帮我领取满300减50的优惠券")
+    for text in ["优惠券怎么领取", "不要领取优惠券", "帮我看看最近有哪些券可以领取"]:
+        assert not action_explicitly_requested("coupon_claim", user_text=text)
+    print("OK 购物车和可领券快捷查询：单问、合问、反向合问均只执行对应读工具")
+
+
+async def check_missing_card_repair():
+    bad = "请点击下方操作卡片"
+    for second, status in [("您好，我可以帮您查询商城信息。", "SENT"), (bad, "FAILED")]:
+        class Responder:
+            calls = 0
+
+            async def astream(self, messages):
+                self.calls += 1
+                yield AIMessageChunk(content=bad if self.calls == 1 else second)
+
+        responder = Responder()
+        planner = FakeStructured(Plan(steps=[]))
+        graph = build_graph(parser_llm=FakeStructured(Intent(goal="chitchat")), planner_llm=planner,
+                            responder_llm=responder, fixed_agent="general_agent", focus_store=FakeFocusStore())
+        out = await graph.ainvoke({"messages": [HumanMessage(content="你好")]},
+                                  context={"turn_id": 1, "conversation_id": 7})
+        assert responder.calls == 2 and len(planner.calls) == 1
+        assert out["final_status"] == status and out["write_result"] is None
+        if status == "SENT":
+            assert all(m.content != bad for m in out["messages"])
+
+
+async def check_coordinator_stream():
+    from test_sse import parse
+    text = "查看我购物车里的商品，看看现在有什么可领的优惠券"
+    for mode in ("success", "timeout", "both_failed", "cart_and_orders"):
+        if mode == "cart_and_orders":
+            text = "查看我购物车里的商品帮我查一下最近的订单状态"
+        focus_store, memory_store = AsyncMock(return_value=True), AsyncMock()
+        coordinator = build_list_coordinator(focus_store=focus_store, memory_store=memory_store, timeout_s=0.3)
+        agents = {name: FakeGraph(name) for name in ("account_agent", "coupon_agent", "order_agent")}
+        dispatcher = AgentDispatcher(agent_graphs=agents, clarify_graph=None, list_coordinator=coordinator,
+                                     router=FakeRouter(match_rule("我的购物车")))
+        single = await dispatcher.resolve_run(messages=[], user_message="我的购物车", conversation_id=1)
+        assert single.graph is agents["account_agent"]
+        started = asyncio.Event()
+
+        async def cart(args):
+            await started.wait()  # 必须并行启动另一个分支。
+            if mode == "both_failed":
+                return '{"ok":false,"error_code":"upstream_error"}'
+            return json.dumps({"ok": True, "data": {"items": [{"name": "咖啡豆", "quantity": 2}]}})
+
+        async def coupons(args):
+            started.set()
+            if mode == "timeout":
+                await asyncio.Event().wait()
+            if mode == "both_failed":
+                return '{"ok":false,"error_code":"upstream_error"}'
+            return '{"ok":true,"data":[]}'
+
+        tools = {name: SimpleNamespace(ainvoke=AsyncMock(side_effect=func))
+                 for name, func in [("get_cart", cart), ("list_available_coupons", coupons)]}
+        async def orders(args):
+            started.set()
+            return json.dumps({"ok": True, "data": {"items": [{"orderNo": "SG1", "status": "待发货"}]}})
+        tools["list_my_orders"] = SimpleNamespace(ainvoke=AsyncMock(side_effect=orders))
+        write = AsyncMock(side_effect=AssertionError("read-only turn"))
+        with patch.dict(TOOL_BY_NAME, tools), patch("app.graph1.node.execute_write_action", write):
+            events = parse([f async for f in sse_events(
+                agent_obj=dispatcher, messages=[("user", text)], focus=None, redis=None, key="k",
+                turn_id=1, user_message=text, conversation_id=1, user_id=1, max_seconds=3)])
+        assert {(p["task_id"], p["agent"]) for e, p in events if e == "tool"} == {
+            ("cart", "account_agent"), ("orders", "order_agent") if mode == "cart_and_orders" else ("coupon_templates", "coupon_agent")}
+        done, = [p for e, p in events if e == "done"]
+        assert not done.get("ui_action") and not done.get("write_result")
+        write.assert_not_awaited()
+        for name, tool in tools.items():
+            if name == ("list_available_coupons" if mode == "cart_and_orders" else "list_my_orders"):
+                tool.ainvoke.assert_not_awaited()
+            else:
+                tool.ainvoke.assert_awaited_once_with({})
+        if mode == "both_failed":
+            assert done["status"] == "FAILED"
+            focus_store.assert_not_awaited()
+        else:
+            assert done["status"] == "SENT" and "咖啡豆" in done["content"]
+            expected = {"timeout": "查询超时", "success": "没有可领", "cart_and_orders": "SG1：待发货"}
+            assert expected[mode] in done["content"]
+            focus_store.assert_awaited_once()
+            memory_store.assert_awaited_once()
+    print("OK 协调器 SSE：双 Agent 并行、单侧超时保留结果、全失败、一次收尾及零写操作")
+
+
 def main():
+    asyncio.run(check_coordinator_stream())
+    asyncio.run(check_cart_and_coupon_queries())
+    asyncio.run(check_missing_card_repair())
     check_slots_and_public_profile_extraction()
     check_independent_checkpoint_threads()
     check_dispatcher_and_focus_isolation()

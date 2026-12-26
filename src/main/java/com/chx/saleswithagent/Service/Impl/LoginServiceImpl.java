@@ -4,12 +4,14 @@ import com.chx.saleswithagent.Common.UserContext;
 import com.chx.saleswithagent.DTO.LoginDTO;
 import com.chx.saleswithagent.DTO.RegisterDTO;
 import com.chx.saleswithagent.Repository.LoginRepository;
+import com.chx.saleswithagent.Repository.SupportRepository;
 import com.chx.saleswithagent.Service.LoginService;
 import com.chx.saleswithagent.VO.LoginVO;
 import com.chx.saleswithagent.VO.UserVO;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -20,9 +22,15 @@ public class LoginServiceImpl implements LoginService {
 
     @Resource
     private LoginRepository loginRepository;
+    @Resource
+    private SupportRepository supportRepository;
+
     @Override
+    @Transactional
     public UserVO register(RegisterDTO registerDTO) {
-        return loginRepository.register(registerDTO);
+        UserVO user = loginRepository.register(registerDTO);
+        supportRepository.ensureDefaultConversation(user.getLogin().getId());
+        return user;
     }
 
     @Override

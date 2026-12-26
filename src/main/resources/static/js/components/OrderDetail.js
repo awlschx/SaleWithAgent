@@ -18,11 +18,9 @@ Comps.OrderDetail = {
       if (this.d && this.d.afterSaleActive) return true;
       return this.afterSales.some(t => ['PENDING_REVIEW', 'APPROVED', 'RETURNING'].includes(t.status));
     },
-    /* 前端只做展示层显隐；资格、7×24h 边界、类型矩阵仍以服务端判定为准 */
     canApplyAfterSale() {
       const d = this.d;
       if (!d || this.hasActiveAfterSale) return false;
-      /* 秒杀订单已支付后支持整单仅退款；未支付/已取消/已退款不显示 */
       if (d.ot === 1 && !d.paidAt) return false;
       if (d.st === '待发货' || d.st === '待收货') return true;
       if (d.st === '已完成') return !!(d.receiveT && this.now <= d.receiveT + 7 * 24 * 3600 * 1000);
@@ -33,6 +31,20 @@ Comps.OrderDetail = {
     },
     canReorder() {
       return !!this.d && (this.d.st === '已完成' || this.d.st === '已取消');
+    },
+    /* 仅用于展示当前服务端返回的进度节点，不自行推导任何状态变更 */
+    stepIndex() {
+      const st = this.d?.st;
+      return { '待支付': 1, '待发货': 2, '待收货': 3, '已完成': 4 }[st] || 0;
+    },
+    steps() {
+      const d = this.d || {};
+      return [
+        { k: 1, t: '提交订单', at: d.t ? fmtTime(d.t) : '' },
+        { k: 2, t: '付款确认', at: d.paidAt ? fmtTime(d.paidAt) : '' },
+        { k: 3, t: '商家发货', at: d.shipT ? fmtTime(d.shipT) : '' },
+        { k: 4, t: '确认收货', at: d.receiveT ? fmtTime(d.receiveT) : '' },
+      ];
     },
   },
   watch: {
@@ -89,7 +101,6 @@ Comps.OrderDetail = {
       this.lastPoll = this.now;
       this.pollAttempts++;
       this.refreshing = true;
-      /* 后台超时关单任务有扫描间隔（默认 10s），倒计时归零后最多轮询 8 次，每次 2s */
       this.load(this.orderNo, false).finally(() => { this.refreshing = false; });
     },
     async refresh() {
@@ -203,64 +214,90 @@ Comps.OrderDetail = {
     back() { go('#/me/orders'); },
   },
   template: `<div class="od-detail">
-    <div class="od-bar"><a @click="back">← 返回订单列表</a><button class="od-refresh" :disabled="refreshing" @click="refresh">{{ refreshing ? '刷新中…' : '刷新状态' }}</button></div>
-    <div class="empty" v-if="loading && !d">订单加载中…</div>
-    <div class="empty" v-else-if="error && !d">订单加载失败：{{ error }} <a @click="refresh">重试</a></div>
+    <div class="od-bar">
+      <a @click="back">← 返回订单列表</a>
+      <button class="od-refresh" type="button" :disabled="refreshing" @click="refresh">{{ refreshing ? '同步中…' : '刷新状态' }}</button>
+    </div>
+
+    <div v-if="loading && !d" aria-label="订单详情加载中">
+      <div class="skel-card" style="padding:20px;margin-bottom:14px"><span class="skel skel-line lg" style="width:28%"></span><span class="skel skel-line sm" style="width:52%"></span></div>
+      <div class="skel-row"><span class="skel" style="width:64px;height:64px;border-radius:12px"></span><div style="display:grid;gap:8px"><span class="skel skel-line" style="width:60%"></span><span class="skel skel-line sm" style="width:35%"></span></div><span class="skel skel-line" style="width:60%"></span></div>
+    </div>
+    <div class="state-box" v-else-if="error && !d">
+      <span class="state-ico err"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01" stroke-linecap="round"/></svg></span>
+      <div class="state-title">订单详情加载失败</div>
+      <div class="state-sub">{{ error }}</div>
+      <button class="state-btn" type="button" @click="refresh">重新加载</button>
+    </div>
     <template v-else-if="d">
       <div class="od-hero">
         <div>
-          <span class="otag" v-if="d.ot===1">秒杀订单</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="otag" style="margin-left:0" v-if="d.ot===1">秒杀订单</span>
+            <span v-if="d.afterSaleStatusText" class="as-tag" :class="'ast-'+d.afterSaleStatus">{{ d.afterSaleStatusText }}</span>
+          </div>
           <h3 class="od-title" :class="'st-'+d.st">{{ d.st }}</h3>
-          <div class="od-as" v-if="d.afterSaleStatusText"><span class="as-tag" :class="'ast-'+d.afterSaleStatus">{{ d.afterSaleStatusText }}</span></div>
-          <div class="sp">订单号 {{ d.no }} · 下单时间 {{ fmtTime(d.t) }}</div>
+          <div class="sp">订单号 <b>{{ d.no }}</b> · 下单时间 {{ fmtTime(d.t) }}</div>
           <div class="paybox" v-if="d.st==='待支付' && d.exp" :class="{urgent:urgent,expired:expired}">
-            <template v-if="!expired"><span>支付剩余</span><b>{{ fmtCountdown(d.exp - now) }}</b></template>
+            <template v-if="!expired"><span>剩余支付时间</span><b>{{ fmtCountdown(d.exp - now) }}</b></template>
             <template v-else><span class="pay-expired">支付已超时</span><b>{{ pollAttempts >= 8 ? '请稍后刷新状态' : '正在确认关单结果…' }}</b></template>
             <div class="sp">请在 {{ fmtTime(d.exp) }} 前完成支付，超时后订单将自动关闭。</div>
           </div>
           <div class="sp" v-if="error">状态刷新失败：{{ error }}，可点击右上角刷新重试。</div>
         </div>
         <div class="od-actions">
-          <button v-if="d.st==='待支付'" class="pri" :disabled="busy" @click="pay">确认支付</button>
-          <button v-if="canCancel" class="pri" :disabled="busy || hasActiveAfterSale" :title="hasActiveAfterSale ? '存在进行中的售后，暂不能取消订单' : ''" @click="cancel">{{ busy ? '处理中…' : '取消订单' }}</button>
-          <button v-if="canReceive" class="pri" :disabled="busy" @click="receive">{{ busy ? '处理中…' : '确认收货' }}</button>
-          <button v-if="canReorder" class="pri" :disabled="busy" @click="again">再次购买</button>
-          <button v-if="canApplyAfterSale" class="pri" :disabled="busy || applyOpen" @click="applyOpen=true">申请售后</button>
+          <button type="button" v-if="d.st==='待支付'" class="pri" :disabled="busy" @click="pay">确认支付</button>
+          <button type="button" v-if="canCancel" :disabled="busy || hasActiveAfterSale" :title="hasActiveAfterSale ? '存在进行中的售后，暂不能取消订单' : ''" @click="cancel">{{ busy ? '处理中…' : '取消订单' }}</button>
+          <button type="button" v-if="canReceive" class="pri" :disabled="busy" @click="receive">{{ busy ? '处理中…' : '确认收货' }}</button>
+          <button type="button" v-if="canReorder" :disabled="busy" @click="again">再次购买</button>
+          <button type="button" v-if="canApplyAfterSale" class="pri" :disabled="busy || applyOpen" @click="applyOpen=true">申请售后</button>
+        </div>
+      </div>
+
+      <div class="od-steps" v-if="stepIndex > 0" aria-label="订单进度">
+        <div class="od-step" v-for="s in steps" :key="s.k" :class="{done: stepIndex >= s.k, cur: stepIndex === s.k}">
+          <span class="od-step-dot">{{ stepIndex > s.k ? '✓' : s.k }}</span>
+          <div class="od-step-tx"><b>{{ s.t }}</b><small>{{ s.at || (stepIndex === s.k ? '当前阶段' : '待推进') }}</small></div>
         </div>
       </div>
 
       <div class="od-section">
         <h4>商品清单</h4>
-        <div class="oi" v-for="i in d.items" :key="i.orderItemId || (i.id+i.spec)">
+        <div class="oi" v-for="i in d.items" :key="i.orderItemId || (i.id+i.spec)" @click="go('#/item/'+i.id)">
           <thumb :p="byId(i.id)||{h:0,c:'商品'}"></thumb>
-          <div><div>{{ i.n || byId(i.id)?.n || '商品 '+i.id }}</div><div class="sp">{{ i.spec }}<a v-if="d.st==='已完成' && !i.reviewed" class="rvlink" style="margin-left:8px" @click.stop="openReview(i)">评价</a></div></div>
-          <div>¥{{ i.price }}<br><span class="sp">× {{ i.qty }}</span></div>
+          <div>
+            <div style="font-weight:600">{{ i.n || byId(i.id)?.n || '商品 '+i.id }}</div>
+            <div class="sp">{{ i.spec || '默认规格' }}<a v-if="d.st==='已完成' && !i.reviewed" class="rvlink" style="margin-left:10px" @click.stop="openReview(i)">撰写评价 ›</a></div>
+          </div>
+          <div><b>¥{{ i.price }}</b><br><span class="sp">× {{ i.qty }}</span></div>
         </div>
       </div>
 
       <div class="od-section">
-        <h4>收货信息</h4>
-        <div>{{ d.addr.name }} {{ d.addr.phone }}</div>
-        <div class="sp">{{ d.addr.region }} {{ d.addr.detail }}</div>
+        <h4>收货人信息</h4>
+        <div style="font-weight:600">{{ d.addr.name }} <span class="sp">{{ d.addr.phone }}</span></div>
+        <div class="sp" style="margin-top:3px">{{ d.addr.region }} {{ d.addr.detail }}</div>
       </div>
 
       <div class="od-section">
-        <h4>订单金额</h4>
-        <div class="sm t"><span>商品金额</span><b>¥{{ d.sub }}</b></div>
+        <h4>结算明细</h4>
+        <div class="sm t"><span>商品总额</span><b>¥{{ d.sub }}</b></div>
         <div class="sm t"><span>运费</span><b>{{ d.ship > 0 ? '¥' + d.ship : '包邮' }}</b></div>
-        <div class="sm t" v-if="d.off > 0"><span>优惠</span><b>-¥{{ d.off }}</b></div>
-        <div class="sm t"><span>实付</span><b>¥{{ d.pay }}</b></div>
+        <div class="sm t" v-if="d.off > 0"><span>优惠抵扣</span><b>-¥{{ d.off }}</b></div>
+        <div class="sm t"><span>实付金额</span><b>¥{{ d.pay }}</b></div>
       </div>
+
       <div class="od-section" v-if="afterSales.length">
-        <h4>售后记录</h4>
+        <h4>关联售后记录</h4>
         <div class="as-mini" v-for="t in afterSales" :key="t.ticketNo">
           <div class="as-hd"><span>{{ t.typeText }} · {{ fmtTime(t.createdAt) }}</span><b :class="'ast-'+t.status">{{ t.statusText }}</b></div>
-          <div class="sp">{{ t.items.map(i => i.name + (i.spec ? ' · ' + i.spec : '') + ' ×' + i.qty).join('、') }}</div>
+          <div class="sp" style="margin-top:6px">{{ t.items.map(i => i.name + (i.spec ? ' · ' + i.spec : '') + ' ×' + i.qty).join('、') }}</div>
           <div class="sp">申请金额 ¥{{ t.applyAmount }}<template v-if="t.refundAmount != null"> · 退款金额 ¥{{ t.refundAmount }}</template></div>
           <div class="sp" v-if="t.reviewRemark">审核备注：{{ t.reviewRemark }}</div>
         </div>
-        <a class="rvlink" @click="go('#/me/aftersales')">查看全部售后记录 / 处理退货物流</a>
+        <a class="rvlink" style="margin-top:8px" @click="go('#/me/aftersales')">查看全部售后记录 / 填写退货物流 ›</a>
       </div>
+
       <div class="od-times">
         <span v-if="d.t">下单 {{ fmtTime(d.t) }}</span>
         <span v-if="d.paidAt">支付 {{ fmtTime(d.paidAt) }}</span>

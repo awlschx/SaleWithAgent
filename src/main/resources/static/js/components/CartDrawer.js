@@ -43,16 +43,41 @@ Comps.CartDrawer = {
     },
   },
   template: `<div><div class="ov" v-if="S.cartOpen" @click="S.cartOpen=false"></div>
-  <aside class="dw" :class="{on:S.cartOpen}">
-    <div class="dh"><span>购物车（{{ Cart.count() }}）</span><button @click="S.cartOpen=false" style="font-size:22px">×</button></div>
-    <div class="dl"><div class="empty" v-if="!S.cart.length">购物车还是空的<br><a @click="S.cartOpen=false;go('#/')">去逛逛</a></div>
-      <div class="ci" :class="{focus: focusKey===it.k}" :data-cart-key="it.k" v-for="it in S.cart" :key="it.rid"><input type="checkbox" :checked="it.on" :disabled="S.pending.cart" @change="change(it,{selected:$event.target.checked})"><thumb :p="byId(it.id)||{h:0,c:'商品'}"></thumb>
-        <div><div class="nm" @click="S.cartOpen=false;go('#/item/'+it.id)">{{ it.n || byId(it.id)?.n || '商品 '+it.id }}</div><div class="sp">规格：{{ it.spec }}</div>
-          <div class="ln"><b style="color:var(--pr)">¥{{ it.price }}</b>
-            <div class="stp"><button :disabled="S.pending.cart||it.qty<=1" @click="change(it,{quantity:it.qty-1})">-</button><span>{{ it.qty }}</span><button :disabled="S.pending.cart||(it.stock!=null&&it.qty>=it.stock)" @click="change(it,{quantity:it.qty+1})">+</button></div>
-            <button class="rm" :disabled="S.pending.cart" @click="del(it)">删除</button></div></div></div></div>
-    <div class="df" v-if="S.cart.length"><label><input type="checkbox" v-model="allOn" :disabled="S.pending.cart">全选</label><button class="rm" :disabled="S.pending.cart" @click="delSel" style="color:var(--mu)">删除选中</button>
-      <div class="tt"><div style="font-size:12px;color:var(--mu)">已选 {{ selCount }} 件</div>合计 <b>¥{{ total }}</b></div>
-      <button class="go" :disabled="!selCount||S.pending.cart" @click="checkout">结算</button></div>
+  <aside class="dw" :class="{on:S.cartOpen}" aria-label="我的购物车">
+    <div class="dh">
+      <span class="dh-title">我的购物车<span class="dh-badge" v-if="Cart.count()">{{ Cart.count() }}</span></span>
+      <button type="button" @click="S.cartOpen=false" aria-label="关闭购物车">×</button>
+    </div>
+    <div class="dl">
+      <div class="state-box" v-if="!S.cart.length" style="min-height:320px">
+        <span class="state-ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 7h12l-1 12H7L6 7z" stroke-linejoin="round"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/></svg></span>
+        <div class="state-title">购物车还是空的</div>
+        <div class="state-sub">挑选心仪好物加入购物车，结算时可自动核验满减优惠券</div>
+        <button class="state-btn" type="button" @click="S.cartOpen=false;go('#/')">去逛逛好物</button>
+      </div>
+      <div class="ci" :class="{focus: focusKey===it.k}" :data-cart-key="it.k" v-for="it in S.cart" :key="it.rid">
+        <input type="checkbox" :checked="it.on" :disabled="S.pending.cart" :aria-label="'选择 '+(it.n||'商品')" @change="change(it,{selected:$event.target.checked})">
+        <thumb :p="byId(it.id)||{h:0,c:'商品'}"></thumb>
+        <div>
+          <div class="nm" @click="S.cartOpen=false;go('#/item/'+it.id)">{{ it.n || byId(it.id)?.n || '商品 '+it.id }}</div>
+          <div class="sp">{{ it.spec || '默认规格' }}</div>
+          <div class="ln">
+            <b class="ci-price">¥{{ it.price }}</b>
+            <div class="stp">
+              <button type="button" :disabled="S.pending.cart||it.qty<=1" aria-label="减少数量" @click="change(it,{quantity:it.qty-1})">−</button>
+              <span>{{ it.qty }}</span>
+              <button type="button" :disabled="S.pending.cart||(it.stock!=null&&it.qty>=it.stock)" aria-label="增加数量" @click="change(it,{quantity:it.qty+1})">+</button>
+            </div>
+            <button class="rm" type="button" :disabled="S.pending.cart" @click="del(it)">移除</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="df" v-if="S.cart.length">
+      <label><input type="checkbox" v-model="allOn" :disabled="S.pending.cart">全选</label>
+      <button class="rm" type="button" :disabled="S.pending.cart || !selCount" @click="delSel" style="color:var(--mu)">删除选中</button>
+      <div class="tt"><div style="font-size:11.5px;color:var(--mu)">已选 {{ selCount }} 件</div>合计 <b>¥{{ total }}</b></div>
+      <button class="go" type="button" :disabled="!selCount||S.pending.cart" @click="checkout">去结算<template v-if="selCount"> ({{ selCount }})</template></button>
+    </div>
   </aside></div>`,
 };

@@ -1,5 +1,87 @@
 /* 官方客服：独立会话页。真实接口不可用时，仅以明确标注的本地演示数据预览交互。 */
 const SUPPORT_AGENT_AVATAR = 'img/support-avatar.png';
+
+const SUPPORT_QUICK_PROMPTS = [
+  { tag: '智能导购', label: '推荐 300 元内耳机', text: '推荐一款 300 元以内的蓝牙耳机' },
+  { tag: '订单查询', label: '查最近订单状态', text: '帮我查一下最近的订单状态' },
+  { tag: '售后政策', label: '退货退款时效规则', text: '签收后多久可以申请退货退款？' },
+  { tag: '领券助手', label: '查看可领优惠券', text: '看看现在有什么可领的优惠券' },
+  { tag: '购物车', label: '查看我的购物车', text: '查看我购物车里的商品' },
+];
+
+/* 纯前端无依赖安全富文本渲染：先全量转义 HTML，再识别【引用】、列表、加粗与单号代码片段 */
+function escapeSupportHtml(raw) {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatInlineSupportHtml(escapedLine) {
+  return escapedLine
+    .replace(/`([^`\n]+)`/g, '<code class="sb-code">$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+}
+
+function renderSupportBubbleHtml(rawText) {
+  if (!rawText) return '';
+  const normalized = String(rawText).replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  const out = [];
+  let idx = 0;
+
+  if (lines.length && lines[0].startsWith('【引用】')) {
+    const quoteBody = escapeSupportHtml(lines[0].slice(4).trim());
+    if (quoteBody) {
+      out.push('<div class="sb-quote"><span>引用</span>' + quoteBody + '</div>');
+    }
+    idx = 1;
+  }
+
+  let listType = '';
+  const closeList = () => {
+    if (listType) {
+      out.push('</' + listType + '>');
+      listType = '';
+    }
+  };
+
+  for (; idx < lines.length; idx++) {
+    const rawLine = lines[idx];
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      closeList();
+      continue;
+    }
+    const escaped = escapeSupportHtml(rawLine);
+    const headingMatch = escaped.match(/^\s*#{1,4}\s+(.+)$/);
+    if (headingMatch) {
+      closeList();
+      out.push('<div class="sb-h">' + formatInlineSupportHtml(headingMatch[1]) + '</div>');
+      continue;
+    }
+    const ulMatch = escaped.match(/^\s*[-*•]\s+(.+)$/);
+    if (ulMatch) {
+      if (listType !== 'ul') { closeList(); listType = 'ul'; out.push('<ul class="sb-list">'); }
+      out.push('<li>' + formatInlineSupportHtml(ulMatch[1]) + '</li>');
+      continue;
+    }
+    const olMatch = escaped.match(/^\s*\d+[.)、]\s+(.+)$/);
+    if (olMatch) {
+      if (listType !== 'ol') { closeList(); listType = 'ol'; out.push('<ol class="sb-list sb-ol">'); }
+      out.push('<li>' + formatInlineSupportHtml(olMatch[1]) + '</li>');
+      continue;
+    }
+    closeList();
+    out.push('<p class="sb-p">' + formatInlineSupportHtml(escaped) + '</p>');
+  }
+  closeList();
+  return out.join('');
+}
+
+const SUPPORT_CONVERSATION_LIMIT = 8;
 const SupportDemo = (() => {
   const now = Date.now();
   const conversations = [
@@ -7,16 +89,6 @@ const SupportDemo = (() => {
       id: 'demo-official', name: '官方客服小星', role: '综合咨询', status: 'ONLINE',
       avatar: '', unread: 0, updatedAt: now - 1000 * 60 * 3,
       lastMessage: '您好，请问有什么可以帮您？',
-    },
-    {
-      id: 'demo-order', name: '订单客服', role: '订单与配送', status: 'BUSY',
-      avatar: '', unread: 2, updatedAt: now - 1000 * 60 * 42,
-      lastMessage: '您可以直接描述订单或配送问题。',
-    },
-    {
-      id: 'demo-after-sale', name: '售后客服', role: '退换与售后', status: 'OFFLINE',
-      avatar: '', unread: 0, updatedAt: now - 1000 * 60 * 60 * 25,
-      lastMessage: '您的售后问题可以在这里继续咨询。',
     },
   ];
   const messages = {
@@ -26,14 +98,6 @@ const SupportDemo = (() => {
       { id: 'demo-m3', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '可以的。您可以直接描述遇到的问题，我会为您整理处理思路。', createdAt: now - 1000 * 60 * 15, status: 'READ' },
       { id: 'demo-m4', clientMessageId: '', senderType: 'USER', contentType: 'TEXT', content: '好的，谢谢你。', createdAt: now - 1000 * 60 * 5, status: 'READ' },
       { id: 'demo-m5', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '不客气。您好，请问有什么可以帮您？', createdAt: now - 1000 * 60 * 3, status: 'READ' },
-    ],
-    'demo-order': [
-      { id: 'demo-o1', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '这里是官方订单客服，负责订单与配送相关咨询。', createdAt: now - 1000 * 60 * 48, status: 'READ' },
-      { id: 'demo-o2', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '您可以直接描述订单或配送问题。', createdAt: now - 1000 * 60 * 42, status: 'SENT' },
-    ],
-    'demo-after-sale': [
-      { id: 'demo-a1', clientMessageId: '', senderType: 'USER', contentType: 'TEXT', content: '我想咨询退换货流程。', createdAt: now - 1000 * 60 * 60 * 26, status: 'READ' },
-      { id: 'demo-a2', clientMessageId: '', senderType: 'AGENT', contentType: 'TEXT', content: '您的售后问题可以在这里继续咨询。', createdAt: now - 1000 * 60 * 60 * 25, status: 'READ' },
     ],
   };
   const clone = value => JSON.parse(JSON.stringify(value));
@@ -45,6 +109,14 @@ const SupportDemo = (() => {
     conversation.updatedAt = message.createdAt;
   };
   return {
+    async createSupportConversation() {
+      if (conversations.length >= SUPPORT_CONVERSATION_LIMIT) throw new Error('最多可同时拥有 8 个客服对话');
+      const number = conversations.length + 1;
+      const id = 'demo-conversation-' + number;
+      conversations.unshift({ id, name: '客服对话 ' + number, role: '综合咨询', status: 'ONLINE',
+        avatar: '', unread: 0, updatedAt: Date.now(), lastMessage: '' });
+      return wait(id);
+    },
     getSupportConversations(params = {}) {
       const page = Math.max(1, Number(params.page) || 1);
       const size = Math.max(1, Number(params.size) || 20);
@@ -210,6 +282,7 @@ function openAfterSale(p, kind) {
 Comps.SupportView = {
   data() {
     return {
+      quickPrompts: SUPPORT_QUICK_PROMPTS,
       conversations: [],
       activeId: '',
       messagesById: {},
@@ -219,6 +292,8 @@ Comps.SupportView = {
       collapsed: false,
       mobileListOpen: false,
       loadingConversations: true,
+      creatingConversation: false,
+      conversationLimit: SUPPORT_CONVERSATION_LIMIT,
       conversationError: '',
       conversationsPage: 1,
       hasMoreConversations: false,
@@ -230,13 +305,10 @@ Comps.SupportView = {
       listRequest: 0,
       messageRequest: 0,
       previousTitle: '',
-      /* 历史消息分页：每个会话各自维护游标，互不干扰 */
       olderCursor: {},
       hasMoreById: {},
       olderLoading: false,
-      /* 引用：把某条消息带进输入框，发送时以"【引用】原文"前缀并入正文 */
       quoteTarget: null,
-      /* 右键菜单：{ message, x, y }，为 null 时不渲染 */
       ctxMenu: null,
     };
   },
@@ -261,7 +333,6 @@ Comps.SupportView = {
     this.previousTitle = document.title;
     document.title = '官方客服 - 深星空';
     try { this.collapsed = localStorage.getItem('sg_support_sidebar') === 'collapsed'; } catch (e) {}
-    /* 右键菜单点空白、按 Esc、滚动都要关掉，否则会浮在页面上 */
     this.onGlobalClose = () => this.closeMessageMenu();
     this.onGlobalKeydown = (event) => { if (event.key === 'Escape') this.closeMessageMenu(); };
     this.onOperationCardRemoved = (event) => this.removeCardMessage(event && event.detail);
@@ -285,10 +356,43 @@ Comps.SupportView = {
     document.title = this.previousTitle || '深星空';
   },
   methods: {
+    formatBubble(text) {
+      return renderSupportBubbleHtml(text);
+    },
+    streamStageTag(status) {
+      const s = String(status || '');
+      if (s.includes('确认')) return '等待确认';
+      if (s.includes('核对回复') || s.includes('整理') || s.includes('重新')) return '安全校验';
+      if (s.includes('处理操作')) return '执行操作';
+      if (s.includes('检索') || s.includes('查询') || s.includes('核算') || s.includes('核对') || s.includes('工具')) return '工具调用';
+      return '智能路由';
+    },
+    pickPrompt(promptText, sendNow = false) {
+      if (!this.activeConversation || this.sending || this.messagesLoading) return;
+      this.currentDraft = promptText;
+      this.$nextTick(() => {
+        this.resizeComposer();
+        if (sendNow) this.send();
+        else this.$refs.composer?.focus();
+      });
+    },
     canUseDemo(error) {
       return !error || error.status == null || error.status === 404 || error.status === 405;
     },
-    async loadConversations(reset = true) {
+    async createConversation() {
+      if (this.creatingConversation || this.loadingConversations || this.conversations.length >= this.conversationLimit) return;
+      this.creatingConversation = true;
+      try {
+        const id = await (this.demo ? SupportDemo : API).createSupportConversation();
+        await this.loadConversations(true, id);
+      } catch (error) {
+        toast(error.message || '创建对话失败，请重试');
+        if (error.code === 40018) await this.loadConversations();
+      } finally {
+        this.creatingConversation = false;
+      }
+    },
+    async loadConversations(reset = true, preferredId = this.activeId) {
       if (!reset && (this.loadingConversations || !this.hasMoreConversations)) return;
       const requestId = ++this.listRequest;
       if (reset) { this.conversationsPage = 1; this.conversations = []; }
@@ -309,10 +413,9 @@ Comps.SupportView = {
         const rows = res.items || [];
         this.conversations = reset ? rows : this.mergeConversations(this.conversations, rows);
         this.hasMoreConversations = !!res.hasMore && rows.length > 0;
-        const activeStillExists = this.conversations.some(item => item.id === this.activeId);
-        const nextId = activeStillExists ? this.activeId : (this.conversations[0]?.id || '');
+        const activeStillExists = this.conversations.some(item => item.id === preferredId);
+        const nextId = activeStillExists ? preferredId : (this.conversations[0]?.id || '');
         this.activeId = nextId;
-        /* 首次进入才强制加载消息；追加分页时不打断当前会话 */
         if (nextId && (reset || !this.loadedById[nextId])) await this.selectConversation(nextId, reset);
         else if (!nextId) this.messagesError = '';
       } catch (error) {
@@ -323,12 +426,10 @@ Comps.SupportView = {
         if (requestId === this.listRequest) this.loadingConversations = false;
       }
     },
-    /* 会话按 id 去重：分页期间有新消息会改变排序，容易重复 */
     mergeConversations(list, rows) {
       const seen = new Set(list.map(item => item.id));
       return [...list, ...rows.filter(item => !seen.has(item.id))];
     },
-    /* 左栏滚到底自动加载下一页 */
     onConversationsScroll(event) {
       const el = event.target;
       if (!el || !this.hasMoreConversations || this.loadingConversations) return;
@@ -351,7 +452,6 @@ Comps.SupportView = {
     async loadMessages(id, force = false) {
       if (!id) return;
       if (!force && this.loadedById[id]) {
-        /* 切回已缓存会话时，同时使上一个会话尚未完成的请求失效。 */
         this.messageRequest += 1;
         this.messagesLoading = false;
         this.messagesError = '';
@@ -368,7 +468,6 @@ Comps.SupportView = {
         if (requestId !== this.messageRequest || this.activeId !== id) return;
         this.messagesById[id] = data.items || [];
         this.loadedById[id] = true;
-        /* 记下历史分页游标，供向上加载使用 */
         this.olderCursor[id] = data.nextCursor || '';
         this.hasMoreById[id] = !!data.hasMore;
         this.stickToBottom = true;
@@ -390,9 +489,7 @@ Comps.SupportView = {
         const service = this.demo ? SupportDemo : API;
         await service.markSupportConversationRead(id, { lastReadMessageId });
         conversation.unread = 0;
-      } catch (e) {
-        /* 已读回执失败不阻断聊天，下次进入会话时会再次尝试。 */
-      }
+      } catch (e) {}
     },
     toggleSidebar() {
       this.collapsed = !this.collapsed;
@@ -420,7 +517,6 @@ Comps.SupportView = {
     },
     async send() {
       if (!this.canSend) return;
-      /* 有引用时把被引用内容并进正文前缀：后端契约不变，模型也能看到上下文 */
       const quoted = this.quoteTarget && this.quoteTarget.content
         ? '【引用】' + this.shortText(this.quoteTarget.content, 50) + '\n'
         : '';
@@ -478,7 +574,6 @@ Comps.SupportView = {
       try {
         const ok = await handler(action.params || {}, action);
         if (ok === false) return;
-        /* 记录“已点击、待业务写操作完成”的卡片上下文；业务写成功后由 store.js 监听写成功事件移除卡片。 */
         const cards = Array.isArray(Store.operationCards) ? Store.operationCards.slice() : [];
         const messageId = message && message.id != null ? String(message.id) : '';
         const next = cards.filter(card => !(messageId && card.messageId === messageId));
@@ -509,7 +604,6 @@ Comps.SupportView = {
       message.status = 'SENDING';
       const boundApprovalId = approvalId || message.approvalId || '';
       const demoMode = this.demo;
-      /* 所有读写都走 messagesById[conversationId] 的当前数组：向上翻历史会把数组换新 */
       const getRows = () => (
         this.messagesById[conversationId] || (this.messagesById[conversationId] = [])
       );
@@ -565,7 +659,6 @@ Comps.SupportView = {
           if (!resolution || !resolution.id) return;
           const row = getRows().find(item => item.approval && String(item.approval.id) === String(resolution.id));
           if (!row) return;
-          /* 只移除审批卡片，Agent 回复正文保留；服务端 PythonAgentStream 也会移除，二者幂等。 */
           row.approval = null;
           row._approvalSubmitting = '';
           const realId = row.id != null && !String(row.id).startsWith('stream-') && !String(row.id).startsWith('local-');
@@ -607,9 +700,14 @@ Comps.SupportView = {
               get_after_sale_detail: '正在查询售后详情…',
               get_my_coupons: '正在查询优惠券…',
               list_available_coupons: '正在查询可领取优惠券…',
+              get_cart: '正在查询购物车…',
             };
             reply.streamingStatus = String(data.name || '').startsWith('write:')
               ? '正在处理操作…' : (hints[data.name] || '正在调用工具…');
+            if (data.task_id) {
+              reply.taskHints = { ...reply.taskHints, [data.task_id]: reply.streamingStatus };
+              reply.streamingStatus = Object.values(reply.taskHints).join(' ');
+            }
             scrollIfNeeded();
           } else if (name === 'progress') {
             const reply = ensureReply();
@@ -623,7 +721,6 @@ Comps.SupportView = {
               scrollIfNeeded();
             }
           } else if (name === 'reset') {
-            /* 后端编造校验兜底：清空已流式展示的内容，等 persisted/done 给最终文案 */
             const reply = ensureReply();
             reply.content = '';
             reply.streamingStatus = '正在重新生成…';
@@ -696,7 +793,6 @@ Comps.SupportView = {
 
         const user = getRows().find(item => item.clientMessageId === message.clientMessageId);
         if (!persistedReply && user?.status === 'SENDING') user.status = 'FAILED';
-        /* 流正常结束（EOF）但没等到 done：把仍在流式的占位收尾，避免光标一直闪 */
         const leftover = findPlaceholder();
         if (leftover && leftover.streaming) {
           leftover.streaming = false;
@@ -721,9 +817,7 @@ Comps.SupportView = {
         supportStreams.delete(conversationId);
       }
     },
-    /* ===== 消息操作：复制 / 引用 / 右键菜单 ===== */
 
-    /* 摘要：多余空白压成一个，超长截断，用于引用条和引用前缀 */
     shortText(text, max = 60) {
       if (!text) return '';
       const trimmed = String(text).replace(/\s+/g, ' ').trim();
@@ -733,7 +827,6 @@ Comps.SupportView = {
       if (this.isUser(message)) return '我';
       return this.activeConversation ? this.activeConversation.name : '官方客服';
     },
-    /* 复制：优先 Clipboard API，不支持时退回 textarea + execCommand */
     async copyMessage(message) {
       const text = message && message.content ? String(message.content) : '';
       if (!text) return;
@@ -751,13 +844,12 @@ Comps.SupportView = {
           document.execCommand('copy');
           document.body.removeChild(holder);
         }
-        toast('已复制');
+        toast('已复制到剪贴板');
       } catch (e) {
         toast('复制失败，请手动选中文字');
       }
       this.closeMessageMenu();
     },
-    /* 引用：记住被引用的内容，发送时拼进正文前缀 */
     quoteMessage(message) {
       if (!message || !message.content) return;
       this.quoteTarget = { content: String(message.content), name: this.messageSenderName(message) };
@@ -769,9 +861,8 @@ Comps.SupportView = {
     },
     openMessageMenu(event, message) {
       if (!message || !message.content) return;
-      /* 贴边时向内侧收，避免菜单超出视口 */
-      const width = 118;
-      const height = 78;
+      const width = 124;
+      const height = 82;
       const x = Math.min(event.clientX, window.innerWidth - width - 8);
       const y = Math.min(event.clientY, window.innerHeight - height - 8);
       this.ctxMenu = { message, x: Math.max(8, x), y: Math.max(8, y) };
@@ -788,7 +879,7 @@ Comps.SupportView = {
       const input = this.$refs.composer;
       if (!input) return;
       input.style.height = 'auto';
-      input.style.height = Math.min(input.scrollHeight, 112) + 'px';
+      input.style.height = Math.min(input.scrollHeight, 118) + 'px';
     },
     onMessagesScroll() {
       const element = this.$refs.chatScroll;
@@ -796,12 +887,10 @@ Comps.SupportView = {
       const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
       this.stickToBottom = distance < 72;
       this.showLatest = distance >= 160;
-      /* 滚到顶部附近自动加载更早的历史 */
       if (element.scrollTop < 48 && this.hasMoreById[this.activeId] && !this.olderLoading) {
         this.loadOlder();
       }
     },
-    /* 向上加载更早的消息，加载完把可视位置顶回去，避免内容跳动 */
     async loadOlder() {
       const id = this.activeId;
       const cursor = this.olderCursor[id];
@@ -845,16 +934,15 @@ Comps.SupportView = {
     agentAvatar(conversation) {
       return (conversation && conversation.avatar) || SUPPORT_AGENT_AVATAR;
     },
-    statusText(status) { return ({ ONLINE: '在线', BUSY: '忙碌', OFFLINE: '离线' })[status] || '离线'; },
+    statusText(status) { return ({ ONLINE: '在线服务中', BUSY: '繁忙', OFFLINE: '离线' })[status] || '离线'; },
     messageStatus(message) {
-      return ({ SENDING: '发送中', FAILED: '发送失败', AWAITING_REPLY: '已发送，回复待确认', DEMO: '仅本地演示', READ: '已读', SENT: '已发送' })[message.status] || '已发送';
+      return ({ SENDING: '发送中', FAILED: '发送失败', AWAITING_REPLY: '已发送，回复待确认', DEMO: '仅本地演示', READ: '已读', SENT: '已送达' })[message.status] || '已送达';
     },
     formatTime(timestamp) {
       if (!timestamp) return '';
       const date = new Date(timestamp);
       return Number.isNaN(date.getTime()) ? '' : `${pad(date.getHours())}:${pad(date.getMinutes())}`;
     },
-    /* 完整时间，放在 title 里，鼠标悬停能看到日期 */
     formatFullTime(timestamp) {
       if (!timestamp) return '';
       const date = new Date(timestamp);
@@ -872,13 +960,12 @@ Comps.SupportView = {
     },
     showDay(index) {
       const current = this.messages[index];
-      if (!current || !current.createdAt) return false;      // 没有时间就不画日期分隔
+      if (!current || !current.createdAt) return false;
       if (index === 0) return true;
       const previous = this.messages[index - 1];
       if (!previous || !previous.createdAt) return true;
       return new Date(current.createdAt).toDateString() !== new Date(previous.createdAt).toDateString();
     },
-    /* 日期分隔线：显示这一段最早一条消息的 月-日 时:分 */
     dayLabel(timestamp) {
       if (!timestamp) return '';
       const date = new Date(timestamp);
@@ -888,20 +975,23 @@ Comps.SupportView = {
     },
   },
   template: `<div class="w pg support-page">
-  <div class="crumb"><a @click="go('#/')">首页</a> / 帮助中心 / <span>官方客服</span></div>
+  <div class="crumb"><a @click="go('#/')">首页</a> / 帮助中心 / <span>官方智能客服</span></div>
   <section class="support-shell" :class="{ collapsed, 'mobile-open': mobileListOpen }" aria-label="官方客服会话">
     <button v-if="mobileListOpen" class="support-list-mask" aria-label="关闭客服列表" @click="mobileListOpen=false"></button>
     <aside id="support-conversation-list" class="support-sidebar" aria-label="用户接触过的官方客服列表">
       <div class="support-side-head">
         <div class="support-side-title">
           <span class="support-brand-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 13v-2a8 8 0 0 1 16 0v2"></path><path d="M4 13a2 2 0 0 1 2-2h1v6H6a2 2 0 0 1-2-2v-2ZM20 13a2 2 0 0 0-2-2h-1v6h1a2 2 0 0 0 2-2v-2ZM17 17c0 2-2 3-5 3"></path></svg></span>
-          <div class="support-side-heading"><h2>官方客服</h2><p>我的客服会话</p></div>
+          <div class="support-side-heading"><h2>官方客服</h2><p v-if="!loadingConversations && !conversationError">{{ conversations.length }} / {{ conversationLimit }} 个对话</p></div>
         </div>
         <button class="support-icon-btn support-collapse" type="button" :aria-expanded="!collapsed" :aria-label="collapsed ? '展开客服列表' : '收起客服列表'" :title="collapsed ? '展开客服列表' : '收起客服列表'" @click="toggleSidebar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m14 7-5 5 5 5"></path><path d="M20 4v16"></path></svg>
         </button>
       </div>
 
+      <button class="support-new-conversation" type="button" :disabled="creatingConversation || loadingConversations || !!conversationError || conversations.length >= conversationLimit" :title="conversations.length >= conversationLimit ? '已达到 8 个对话上限' : '新建对话'" aria-label="新建客服对话" @click="createConversation">
+        <span aria-hidden="true">＋</span><span class="support-new-label">{{ conversations.length >= conversationLimit ? '已达到对话上限' : (creatingConversation ? '正在创建…' : '新建对话') }}</span>
+      </button>
       <div v-if="loadingConversations" class="support-list support-list-state" aria-label="正在加载客服列表">
         <div v-for="i in 4" :key="i" class="support-conversation-skeleton"><i></i><span><b></b><b></b></span></div>
       </div>
@@ -920,14 +1010,14 @@ Comps.SupportView = {
           </span>
           <span class="support-conversation-main">
             <span class="support-conversation-top"><strong>{{ conversation.name }}</strong><time>{{ formatListTime(conversation.updatedAt) }}</time></span>
-            <span class="support-conversation-role">{{ conversation.role }} · 官方客服 Agent</span>
+            <span class="support-conversation-role">{{ conversation.role }} · 多 Agent 协同</span>
             <span class="support-conversation-last">{{ conversation.lastMessage || '暂无聊天记录' }}</span>
           </span>
         </button>
       </nav>
       <div class="support-list-more" v-if="hasMoreConversations">{{ loadingConversations ? '正在加载更多会话…' : '向下滚动加载更多' }}</div>
-      <div class="support-list-more" v-else-if="conversations.length">没有更多会话了</div>
-      <div class="support-side-foot"><i></i><span>平台官方客服为您服务</span></div>
+      <div class="support-list-more" v-else-if="conversations.length">已展示全部会话</div>
+      <div class="support-side-foot"><i></i><span>深星空多 Agent 智能客服</span></div>
     </aside>
 
     <section class="support-chat" aria-label="官方客服对话区">
@@ -938,8 +1028,8 @@ Comps.SupportView = {
         <template v-if="activeConversation">
           <span class="support-avatar support-header-avatar"><img class="support-avatar-img" :src="agentAvatar(activeConversation)" alt=""><i class="support-presence" :class="activeConversation.status"></i></span>
           <div class="support-agent-heading">
-            <div><h2>{{ activeConversation.name }}</h2><span class="support-official-badge">官方客服</span><span v-if="demo" class="support-demo-badge">演示模式</span></div>
-            <p><i class="support-presence" :class="activeConversation.status"></i>{{ statusText(activeConversation.status) }}<span>·</span>{{ activeConversation.role }} Agent</p>
+            <div><h2>{{ activeConversation.name }}</h2><span class="support-official-badge">官方智能体</span><span v-if="demo" class="support-demo-badge">演示模式</span></div>
+            <p><i class="support-presence" :class="activeConversation.status"></i>{{ statusText(activeConversation.status) }}<span>·</span>导购 / 订单 / 售后 / 优惠券 / 账户全覆盖</p>
           </div>
         </template>
         <div v-else class="support-agent-heading"><h2>官方客服</h2><p>选择左侧客服开始会话</p></div>
@@ -948,45 +1038,63 @@ Comps.SupportView = {
         </button>
       </header>
 
-      <div v-if="demo" class="support-demo-banner" role="status">当前为前端演示模式，消息仅保留在本地页面，不会提交到服务端。</div>
+      <div v-if="demo" class="support-demo-banner" role="status">当前为离线演示模式，消息仅保留在本地浏览器，不会提交到服务端。</div>
 
       <div class="support-chat-body">
         <div ref="chatScroll" class="support-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="用户与官方客服的聊天记录" @scroll="onMessagesScroll">
-          <div v-if="messagesLoading" class="support-message-state"><span class="support-loader"></span><p>正在加载聊天记录…</p></div>
+          <div v-if="messagesLoading" class="support-message-state"><span class="support-loader"></span><p>正在同步聊天记录…</p></div>
           <div v-else-if="messagesError" class="support-message-state"><p>{{ messagesError }}</p><button type="button" @click="refreshMessages">重新加载</button></div>
           <div v-else-if="!activeConversation" class="support-message-state support-empty-chat">
             <span class="support-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.5 9.7 9.7 0 0 1-4-.9L3 21l1.8-4.4A8.3 8.3 0 0 1 3 11.5a8.4 8.4 0 0 1 9-8.5 8.4 8.4 0 0 1 9 8.5Z"></path></svg></span>
-            <h3>官方客服，为您解答</h3><p>从客服列表中选择一位官方客服，即可查看聊天记录并继续咨询。</p>
+            <h3>官方客服，为您解答</h3><p>从左侧客服列表中选择会话，即可查看历史沟通记录并继续咨询。</p>
           </div>
           <div v-else-if="!messages.length" class="support-message-state support-empty-chat">
-            <h3>开始与官方客服对话</h3><p>输入您的问题，聊天记录会显示在这里。</p>
+            <span class="support-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z" stroke-linejoin="round"/><path d="M19 16l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z"/></svg></span>
+            <h3>您好，我是深星空智能客服</h3>
+            <p>支持商品导购检索、订单与金额核算、售后政策解答与资格预检，您可以直接点击下方常见问题开始：</p>
+            <div class="support-welcome-grid">
+              <button v-for="qp in quickPrompts" :key="qp.label" type="button" class="support-welcome-card" @click="pickPrompt(qp.text)">
+                <span class="swc-tag">{{ qp.tag }}</span>
+                <b>{{ qp.text }}</b>
+              </button>
+            </div>
           </div>
           <template v-else>
             <div v-if="olderLoading" class="support-history-note">正在加载更早的消息…</div>
-            <div v-else-if="hasMoreById[activeId]" class="support-history-note">向上滚动加载更早的消息</div>
-            <div v-else class="support-history-note">没有更早的消息了</div>
+            <div v-else-if="hasMoreById[activeId]" class="support-history-note">↑ 向上滚动加载更早的消息</div>
+            <div v-else class="support-history-note">已显示最早的历史消息</div>
             <template v-for="(message, index) in messages" :key="message.id || message.clientMessageId">
               <div v-if="showDay(index)" class="support-day"><span>{{ dayLabel(message.createdAt) }}</span></div>
               <div class="support-message" :class="{ mine: isUser(message) }" @contextmenu.prevent="openMessageMenu($event, message)">
                 <span v-if="!isUser(message)" class="support-avatar support-message-avatar"><img class="support-avatar-img" :src="agentAvatar(activeConversation)" alt=""></span>
                 <div class="support-message-content">
                   <div class="support-message-meta"><span>{{ isUser(message) ? '我' : activeConversation.name }}</span><time :title="formatFullTime(message.createdAt)">{{ formatTime(message.createdAt) }}</time></div>
-                  <div class="support-bubble">{{ message.content }}<span v-if="message.streaming && message.content" class="support-stream-cursor" aria-hidden="true">▍</span><span v-if="message.streaming && !message.content" class="support-stream-hint">{{ message.streamingStatus || '正在思考…' }}</span></div>
+                  <div class="support-bubble" :class="{ 'is-thinking': message.streaming && !message.content }">
+                    <div v-if="message.content" class="sb-rich" v-html="formatBubble(message.content)"></div>
+                    <span v-if="message.streaming && message.content" class="support-stream-cursor" aria-hidden="true">▍</span>
+                    <div v-if="message.streaming && !message.content" class="support-thinking">
+                      <span class="support-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                      <span class="support-stage-pill">{{ streamStageTag(message.streamingStatus) }}</span>
+                      <span class="support-stream-hint">{{ message.streamingStatus || '正在思考…' }}</span>
+                    </div>
+                  </div>
                   <div v-if="!message.streaming && message.uiAction" class="support-action-card">
+                    <div class="sac-badge"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3" stroke-linecap="round" stroke-linejoin="round"/></svg>界面直达 · 需您确认提交</div>
                     <div class="support-action-head">{{ actionTitle(message.uiAction) }}</div>
                     <div class="support-action-desc">{{ actionDesc(message.uiAction) }}</div>
-                    <button type="button" class="support-action-btn" @click.stop="openUiAction(message.uiAction, message)">{{ actionButton(message.uiAction) }} →</button>
+                    <button type="button" class="support-action-btn" @click.stop="openUiAction(message.uiAction, message)"><span>{{ actionButton(message.uiAction) }}</span><span aria-hidden="true">→</span></button>
                   </div>
                   <div v-if="!message.streaming && message.approval" class="support-approval-card" :class="message.approval.status">
-                    <div class="support-action-head">{{ message.approval.title || '确认操作' }}</div>
+                    <div class="sap-badge"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>安全门禁 · 需您二次确认</div>
+                    <div class="support-action-head">{{ message.approval.title || '确认执行该操作' }}</div>
                     <div class="support-approval-summary">{{ message.approval.summary }}</div>
                     <div v-if="message.approval.status === 'pending'" class="support-approval-actions">
                       <button type="button" class="support-approval-confirm" :disabled="!!message._approvalSubmitting" @click.stop="resolveApproval(message, 'confirm')">{{ message._approvalSubmitting === 'confirm' ? '提交中…' : '确认执行' }}</button>
                       <button type="button" class="support-approval-cancel" :disabled="!!message._approvalSubmitting" @click.stop="resolveApproval(message, 'cancel')">{{ message._approvalSubmitting === 'cancel' ? '取消中…' : '取消' }}</button>
                     </div>
-                    <div v-else class="support-approval-status">{{ message.approval.status === 'approved' ? '已确认执行' : '已取消' }}</div>
+                    <div v-else class="support-approval-status">{{ message.approval.status === 'approved' ? '✓ 已确认执行' : '已取消该操作' }}</div>
                   </div>
-                  <div v-if="!message.streaming" class="support-msg-actions">
+                  <div v-if="!message.streaming && message.content" class="support-msg-actions">
                     <button type="button" class="support-msg-act" @click.stop="copyMessage(message)">复制</button>
                     <button type="button" class="support-msg-act" @click.stop="quoteMessage(message)">引用</button>
                   </div>
@@ -999,32 +1107,35 @@ Comps.SupportView = {
           </template>
         </div>
         <button v-if="showLatest" class="support-latest" type="button" @click="scrollToLatest(true)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>回到最新
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>回到最新消息
         </button>
       </div>
 
       <form class="support-composer" @submit.prevent="send">
+        <div class="support-quick-bar" v-if="activeConversation && messages.length && !sending" aria-label="快捷咨询指令">
+          <button v-for="qp in quickPrompts" :key="qp.label" type="button" class="support-quick-chip" @click="pickPrompt(qp.text)">{{ qp.label }}</button>
+        </div>
         <div v-if="quoteTarget" class="support-quote-bar">
           <span class="support-quote-label">引用 {{ quoteTarget.name }}</span>
           <span class="support-quote-text">{{ shortText(quoteTarget.content, 60) }}</span>
           <button type="button" class="support-quote-close" @click.stop="cancelQuote" aria-label="取消引用">✕</button>
         </div>
         <div class="support-input-wrap">
-          <textarea ref="composer" v-model="currentDraft" rows="1" maxlength="500" :disabled="!activeConversation || messagesLoading" :placeholder="activeConversation ? '请输入要咨询官方客服的问题…' : '请先选择官方客服会话'" aria-label="发送给官方客服的消息" @keydown="onComposerKeydown" @input="resizeComposer"></textarea>
-          <span v-if="currentDraft.length >= 400">{{ currentDraft.length }}/500</span>
+          <textarea ref="composer" v-model="currentDraft" rows="1" maxlength="500" :disabled="!activeConversation || messagesLoading" :placeholder="activeConversation ? '输入您想咨询的商品、订单号或售后问题…' : '请先选择官方客服会话'" aria-label="发送给官方客服的消息" @keydown="onComposerKeydown" @input="resizeComposer"></textarea>
+          <span v-if="currentDraft.length >= 380">{{ currentDraft.length }}/500</span>
         </div>
         <div class="support-composer-foot">
-          <span>Enter 发送 · Shift + Enter 换行</span>
+          <span>Enter 发送 · Shift + Enter 换行 · 右键或悬停消息可复制/引用</span>
           <button class="support-send" type="submit" :disabled="!canSend">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z"></path><path d="M22 2 11 13"></path></svg>{{ sending ? '发送中' : '发送' }}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z"></path><path d="M22 2 11 13"></path></svg>{{ sending ? '响应中…' : '发送' }}
           </button>
         </div>
       </form>
     </section>
   </section>
   <div v-if="ctxMenu" class="support-ctx-menu" :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }" @click.stop @contextmenu.prevent>
-    <button type="button" @click="copyMessage(ctxMenu.message)">复制</button>
-    <button type="button" @click="quoteMessage(ctxMenu.message)">引用</button>
+    <button type="button" @click="copyMessage(ctxMenu.message)">复制文本</button>
+    <button type="button" @click="quoteMessage(ctxMenu.message)">引用回复</button>
   </div>
 </div>`,
 };

@@ -25,6 +25,7 @@ class State(TypedDict):
     replan_count:int #证据校验失败后的重规划次数
     evidence_violations: list[dict]  # verify_evidence 产物（当前尝试覆盖）
     answer_violations: list[dict]  # verify_answer 产物（当前尝试覆盖）
+    answer_retried: bool
     final_status:str
     failure_code:str|None
 

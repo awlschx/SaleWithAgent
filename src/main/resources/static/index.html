@@ -3,29 +3,60 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>深星空</title>
+<title>深星空 · 品质生活与智能客服精选</title>
+<script>
+(() => {
+  try {
+    const saved = localStorage.getItem('sg_theme');
+    const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  } catch (e) {}
+})();
+</script>
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/pages.css">
 </head>
 <body>
 <div id="app">
-  <div class="top"><div class="w"><span>欢迎来到深星空</span><span><a v-if="!S.user" @click="go('#/login')">登录 / 注册</a><a v-else @click="logout">退出（{{ S.user.nickname || S.user.phone }}）</a><a @click="home">首页</a><a @click="Auth.go('#/seckill')">秒杀抢购</a><a @click="Auth.go('#/me/orders')">我的订单</a><a @click="Auth.go('#/me/aftersales')">我的售后</a><a @click="Auth.go('#/me/coupons')">优惠券</a><span class="help"><a>收藏夹<svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4 L6 8 L10 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a><div class="hdn"><a @click="go('#/favorites/goods')">收藏的商品</a><a @click="go('#/favorites/shops')">收藏的店铺</a></div></span><a @click="Auth.go('#/me/address')">收货地址</a><a @click="dark=!dark">{{ dark ? '浅色模式' : '深色模式' }}</a><span class="help"><a>帮助中心<svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4 L6 8 L10 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a><div class="hdn"><a @click="go('#/support')">官方客服</a><a @click="go('#/messages')">消息中心</a><a @click="openHelp('report')">举报中心</a><a @click="openHelp('feedback')">意见反馈</a></div></span></span></div></div>
+  <div class="top"><div class="w"><span class="top-brand"><i class="top-dot" aria-hidden="true"></i>深星空精选 · 品质好物与多 Agent 智能服务</span><span class="top-nav"><a v-if="!S.user" class="top-auth" @click="go('#/login')">登录 / 注册</a><a v-else class="top-auth" @click="logout">退出（{{ S.user.nickname || S.user.phone }}）</a><a :class="{on:S.route.name==='home'}" @click="home">首页</a><a :class="{on:S.route.name==='seckill'}" @click="Auth.go('#/seckill')">秒杀抢购</a><a :class="{on:S.route.name==='me'&&S.route.tab==='orders'}" @click="Auth.go('#/me/orders')">我的订单</a><a :class="{on:S.route.name==='me'&&S.route.tab==='aftersales'}" @click="Auth.go('#/me/aftersales')">我的售后</a><a :class="{on:S.route.name==='me'&&S.route.tab==='coupons'}" @click="Auth.go('#/me/coupons')">优惠券</a><span class="help" tabindex="0"><a>收藏夹<svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4 L6 8 L10 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a><div class="hdn"><a @click="go('#/favorites/goods')">收藏的商品</a><a @click="go('#/favorites/shops')">收藏的店铺</a></div></span><a :class="{on:S.route.name==='me'&&S.route.tab==='address'}" @click="Auth.go('#/me/address')">收货地址</a><a @click="toggleTheme">{{ dark ? '浅色模式' : '深色模式' }}</a><span class="help" tabindex="0"><a>帮助中心<svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4 L6 8 L10 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a><div class="hdn"><a @click="go('#/support')">官方客服</a><a @click="go('#/messages')">消息中心</a><a @click="openHelp('report')">举报中心</a><a @click="openHelp('feedback')">意见反馈</a></div></span></span></div></div>
   <header class="w hd">
     <div class="logo" role="button" tabindex="0" aria-label="返回首页" @click="home" @keyup.enter="home"><span>深<b>星空</b></span><small>SHENXINGKONG SELECT</small></div>
     <div class="sb">
-      <form @submit.prevent="search" role="search"><input v-model.trim="q" aria-label="搜索商品" placeholder="搜索商品，试试“耳机”"><button type="submit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>搜索</button></form>
-      <div class="hot"><a v-for="h in hots" :key="h" @click="hot(h)">{{ h }}</a></div>
+      <form @submit.prevent="search" role="search">
+        <input v-model.trim="q" aria-label="搜索商品" placeholder="搜索好物，试试“耳机”“咖啡”“保温杯”">
+        <button v-if="q" type="button" class="sb-clear" aria-label="清空搜索词" @click="clearSearch">×</button>
+        <button type="submit" class="sb-submit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>搜索</button>
+      </form>
+      <div class="hot"><span class="hot-label">热搜：</span><a v-for="h in hots" :key="h" :class="{on:S.q===h}" @click="hot(h)">{{ h }}</a></div>
     </div>
-    <button class="cartbtn" @click="S.cartOpen=true" aria-label="打开我的购物车"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 3h2l2.2 11.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.6L20.5 7H6"></path><circle cx="10" cy="20" r="1"></circle><circle cx="18" cy="20" r="1"></circle></svg>我的购物车<i v-if="Cart.count()">{{ Cart.count() }}</i></button>
+    <div class="hd-actions">
+      <button class="hd-icon-btn" type="button" :aria-label="dark ? '切换为浅色模式' : '切换为深色模式'" :title="dark ? '切换为浅色模式' : '切换为深色模式'" @click="toggleTheme">
+        <svg v-if="dark" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" stroke-linecap="round"/></svg>
+        <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="cartbtn" :class="{bump:cartBump}" @click="S.cartOpen=true" aria-label="打开我的购物车"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 3h2l2.2 11.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.6L20.5 7H6"></path><circle cx="10" cy="20" r="1"></circle><circle cx="18" cy="20" r="1"></circle></svg><span>我的购物车</span><i v-if="Cart.count()">{{ Cart.count() }}</i></button>
+    </div>
   </header>
-  <component :is="view"></component>
-  <footer v-if="S.route.name !== 'support'" class="foot">深星空 · 商品、订单与账户数据由服务端提供</footer>
+  <main class="view-stage">
+    <component :is="view"></component>
+  </main>
+  <footer v-if="S.route.name !== 'support'" class="foot">
+    <div class="w foot-inner">
+      <div class="foot-brand"><b>深星空</b> · SHENXINGKONG SELECT</div>
+      <div class="foot-links"><a @click="home">精选首页</a><span>·</span><a @click="Auth.go('#/seckill')">限时秒杀</a><span>·</span><a @click="go('#/support')">官方智能客服</a><span>·</span><a @click="openHelp('feedback')">意见反馈</a></div>
+      <div class="foot-note">商品、库存、订单、秒杀与售后资格均由服务端实时核验驱动</div>
+    </div>
+  </footer>
+  <button v-if="S.route.name !== 'support' && S.route.name !== 'login'" class="fab-support" type="button" aria-label="打开官方智能客服" @click="go('#/support')">
+    <span class="fab-support-av"><img src="img/support-avatar.png" alt=""><i aria-hidden="true"></i></span>
+    <span class="fab-support-tx"><b>官方客服</b><small>查单 · 导购 · 售后</small></span>
+  </button>
   <cart-drawer></cart-drawer>
   <checkout v-if="S.co"></checkout>
   <review-form v-if="S.rv"></review-form>
   <help-center v-if="S.help"></help-center>
   <bottom-nav></bottom-nav>
-  <div class="ts" v-if="S.msg">{{ S.msg }}</div>
+  <div class="ts" v-if="S.msg" role="status" aria-live="polite"><i class="ts-dot" aria-hidden="true"></i><span>{{ S.msg }}</span></div>
 </div>
 
 <script src="vendor/vue.global.prod.js"></script>

@@ -1,13 +1,14 @@
 /* 首页：分类导航、领券、真实秒杀数据与服务端商品查询。 */
 Comps.HomeView = {
   data: () => ({
-    cats: CATS, si: 0, now: Date.now(),
+    cats: CATS, si: 0, now: Date.now(), paused: false,
     seckillActivities: [], seckillLoading: false,
   }),
   computed: {
     pool() { return Store.couponPool; },
     shown() { return Store.catalogView; },
     flash() { return Store.flash; },
+    hasFilter() { return !!(Store.q || (Store.cat && Store.cat !== '全部')); },
     /* 真实秒杀活动商品（新秒杀系统）；无活动时首页退回旧 flash 展示，但入口仍指向秒杀专区 */
     seckillProducts() {
       const out = [];
@@ -49,6 +50,10 @@ Comps.HomeView = {
       Store.q = '';
       this.$nextTick(() => this.$refs.list?.scrollIntoView({ behavior: 'smooth' }));
     },
+    clearFilters() {
+      Store.q = '';
+      Store.cat = '全部';
+    },
     setSort(k) {
       Store.catalogAsc = k === 'price' && Store.catalogSort === 'price' ? !Store.catalogAsc : true;
       Store.catalogSort = k;
@@ -63,7 +68,7 @@ Comps.HomeView = {
     bannerStyle(s) {
       if (!s.img) return { background: s.bg };
       return {
-        backgroundImage: `linear-gradient(180deg, rgba(0,0,0,.16), rgba(0,0,0,.42)), url("${s.img}")`,
+        backgroundImage: `linear-gradient(180deg, rgba(0,0,0,.18), rgba(0,0,0,.46)), url("${s.img}")`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       };
@@ -139,7 +144,7 @@ Comps.HomeView = {
     Catalog.loadFlash();
     Catalog.loadBanners();
     this.loadSeckill();
-    this.timer = setInterval(() => this.turn(1), 5000);
+    this.timer = setInterval(() => { if (!this.paused) this.turn(1); }, 5000);
     /* 倒计时每秒推进：只在确实有秒杀场次时更新状态，避免整页无意义重渲染 */
     this.tick = setInterval(() => {
       if (this.seckillActivities.length || this.flash.some(p => p.fEnd)) this.now = Date.now();
@@ -148,21 +153,34 @@ Comps.HomeView = {
   unmounted() { clearInterval(this.timer); clearInterval(this.tick); },
   template: `<div class="w">
   <section class="hero">
-    <ul class="cats"><li v-for="c in cats" :key="c.n" :class="{on:S.cat===c.n}" @click="pick(c.n)"><b>{{ c.n }}</b><span>{{ c.s }}</span></li></ul>
-    <div class="car">
-      <div class="sl" v-for="(s,i) in slides" :key="s.id ?? i" :class="{on:si===i}" :style="bannerStyle(s)"><h2>{{ s.t }}</h2><p>{{ s.d }}</p><button @click="openBanner(s)">{{ s.b }}</button></div>
-      <button class="ar l" @click="turn(-1)" aria-label="上一张">&lt;</button><button class="ar r" @click="turn(1)" aria-label="下一张">&gt;</button>
+    <ul class="cats" aria-label="商品分类导航"><li v-for="c in cats" :key="c.n" :class="{on:S.cat===c.n}" @click="pick(c.n)"><b>{{ c.n }}</b><span>{{ c.s }}</span></li></ul>
+    <div class="car" @mouseenter="paused=true" @mouseleave="paused=false">
+      <div class="sl" v-for="(s,i) in slides" :key="s.id ?? i" :class="{on:si===i}" :style="bannerStyle(s)">
+        <span class="sl-eyebrow">SHENXINGKONG CURATED</span>
+        <h2>{{ s.t }}</h2><p>{{ s.d }}</p>
+        <button type="button" @click="openBanner(s)">{{ s.b }} <span aria-hidden="true">→</span></button>
+      </div>
+      <button class="ar l" type="button" @click="turn(-1)" aria-label="上一张"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="ar r" type="button" @click="turn(1)" aria-label="下一张"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div class="dots"><i v-for="(s,i) in slides" :key="i" :class="{on:si===i}" @click="si=i"></i></div>
     </div>
     <div class="hbn" v-if="sideBanners.length">
-      <div class="hb" v-for="s in sideBanners" :key="s.id" :style="bannerStyle(s)" @click="openBanner(s)"><b>{{ s.t }}</b><small>{{ s.d }}</small></div>
+      <div class="hb" v-for="s in sideBanners" :key="s.id" :style="bannerStyle(s)" @click="openBanner(s)"><b>{{ s.t }}</b><small>{{ s.d }}</small><span class="hb-arrow" aria-hidden="true">{{ s.b || '立即查看' }} →</span></div>
     </div>
   </section>
-  <section class="box"><div class="bh"><h3>领券中心</h3><small>领取资格、有效期与使用规则由服务端校验</small></div>
-    <div class="cpl"><coupon-card v-for="c in pool" :key="c.id" :c="c"><button :disabled="S.pending.coupon||Coupons.owned(c)" @click="Coupons.claim(c)">{{ Coupons.owned(c) ? '已领取' : '立即领取' }}</button></coupon-card></div>
-    <div class="empty" v-if="!pool.length">暂无可以领取的优惠券</div></section>
+
+  <section class="box">
+    <div class="bh"><h3>领券中心</h3><small>领取资格、有效期与使用规则由服务端实时校验</small></div>
+    <div class="cpl" v-if="pool.length"><coupon-card v-for="c in pool" :key="c.id" :c="c"><button type="button" :disabled="S.pending.coupon||Coupons.owned(c)" @click="Coupons.claim(c)">{{ Coupons.owned(c) ? '已领取' : '立即领取' }}</button></coupon-card></div>
+    <div class="state-box" v-else style="padding:28px 14px">
+      <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7Z"/><path d="M9 9h.01M15 15h.01M9.5 14.5l5-5" stroke-linecap="round"/></svg></span>
+      <div class="state-title">当前暂无可领取的优惠券</div>
+      <div class="state-sub">新活动上线后将在此同步展示，也可在结算页查看已有优惠券</div>
+    </div>
+  </section>
+
   <section class="box" v-if="seckillShow.length || flash.length">
-    <div class="bh"><h3>限时秒杀</h3><small>活动价格与倒计时以服务端数据为准</small><button class="sk-entry" @click="goSeckill()">进入秒杀专区</button></div>
+    <div class="bh"><h3>限时秒杀</h3><small>活动库存、资格与倒计时以服务端实时数据为准</small><button class="sk-entry" type="button" @click="goSeckill()">进入秒杀专区 →</button></div>
     <div class="flash" v-if="seckillShow.length">
       <div class="fi sk-home-item" v-for="p in seckillShow" :key="p.activityId+'-'+p.productId">
         <thumb :p="{ h: p.hue, c: p.category, img: p.img }"></thumb>
@@ -170,28 +188,61 @@ Comps.HomeView = {
         <div class="fp">¥{{ p.price }}<s v-if="p.originalPrice != null && p.originalPrice > p.price">¥{{ p.originalPrice }}</s></div>
         <div class="sk-line"><span class="sp">{{ p.activityName }}</span><b class="sk-state" :class="'sk-' + skState(p)">{{ skStateText(p) }}</b></div>
         <div class="sk-line"><span class="sp">{{ skStockText(p) }}</span><span class="sp">{{ skTimeText(p) }}</span></div>
-        <button class="sk-buy" :disabled="!canSkBuy(p)" @click="goSeckill(p)">{{ skButtonText(p) }}</button>
+        <button class="sk-buy" type="button" :disabled="!canSkBuy(p)" @click="goSeckill(p)">{{ skButtonText(p) }}</button>
       </div>
     </div>
     <div class="flash" v-else>
-      <div class="fi" v-for="p in flash" :key="p.id" @click="go('#/item/'+p.id)"><thumb :p="p"></thumb><div class="nm">{{ p.n }}</div>
+      <div class="fi" v-for="p in flash" :key="p.id" @click="go('#/item/'+p.id)">
+        <thumb :p="p"></thumb>
+        <div class="nm">{{ p.n }}</div>
         <div class="fp" v-if="p.f!=null">¥{{ p.f }}<s>¥{{ p.p }}</s></div>
         <div class="fp" v-else>¥{{ p.p }}</div>
         <div class="bar" v-if="p.fStock===0" style="opacity:.6"><span>已抢光</span></div>
         <div class="bar" v-else-if="flashLeft(p)"><span>{{ flashLeft(p) }}</span></div>
         <div class="bar" v-else-if="p.pct!=null"><i :style="{width:p.pct+'%'}"></i><span>已抢 {{ p.pct }}%</span></div>
-        <button class="sk-buy" @click.stop="goSeckill()">进入秒杀专区</button>
+        <button class="sk-buy" type="button" @click.stop="goSeckill()">进入秒杀专区</button>
       </div>
     </div>
   </section>
+
   <section class="box" ref="list">
     <div class="chips mchips"><a v-for="c in cats" :key="c.n" :class="{on:S.cat===c.n}" @click="pick(c.n)">{{ c.n }}</a></div>
-    <div class="tabs"><a v-for="s in [['def','综合'],['sales','销量'],['price','价格']]" :key="s[0]" :class="{on:S.catalogSort===s[0]}" @click="setSort(s[0])">{{ s[1] }}<template v-if="s[0]==='price'">{{ S.catalogAsc ? ' ↑' : ' ↓' }}</template></a>
-      <span class="cnt">{{ S.q ? '“'+S.q+'” · ' : '' }}{{ S.cat==='全部' ? '' : S.cat + ' · ' }}共 {{ S.catalogTotal }} 件商品</span></div>
-    <div class="grid"><product-card v-for="p in shown" :key="p.id" :p="p"></product-card></div>
-    <div class="empty" v-if="S.catalogLoading">正在加载商品…</div>
-    <div class="empty" v-else-if="S.catalogError">商品加载失败：{{ S.catalogError }}</div>
-    <div class="empty" v-else-if="!shown.length">没有找到相关商品，换个关键词试试，或 <a @click="S.q='';S.cat='全部'">查看全部商品</a></div>
-    <button class="more" v-if="S.catalogHasMore" :disabled="S.catalogLoading" @click="Catalog.loadMore()">{{ S.catalogLoading ? '加载中…' : '加载更多' }}</button>
-  </section></div>`,
+    <div class="tabs">
+      <a v-for="s in [['def','综合推荐'],['sales','热销排行'],['price','价格排序']]" :key="s[0]" :class="{on:S.catalogSort===s[0]}" @click="setSort(s[0])">{{ s[1] }}<template v-if="s[0]==='price'">{{ S.catalogAsc ? ' ↑' : ' ↓' }}</template></a>
+      <span class="cnt">
+        <template v-if="S.q">关键词“<b>{{ S.q }}</b>” · </template>
+        <template v-if="S.cat!=='全部'">{{ S.cat }} · </template>
+        共 {{ S.catalogTotal }} 件商品
+        <a v-if="hasFilter" class="filter-reset" @click="clearFilters">清除筛选 ×</a>
+      </span>
+    </div>
+
+    <div class="grid" v-if="S.catalogLoading && !shown.length" aria-label="正在加载商品">
+      <div class="skel-card" v-for="n in 8" :key="'sk-'+n">
+        <span class="skel skel-sq"></span>
+        <span class="skel skel-line" style="width:88%"></span>
+        <span class="skel skel-line sm" style="width:54%"></span>
+        <span class="skel skel-line lg" style="width:42%;margin-top:6px"></span>
+        <span class="skel skel-btn"></span>
+      </div>
+    </div>
+    <div class="grid" v-else-if="shown.length">
+      <product-card v-for="p in shown" :key="p.id" :p="p"></product-card>
+    </div>
+    <div class="state-box" v-else-if="S.catalogError">
+      <span class="state-ico err"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01" stroke-linecap="round"/></svg></span>
+      <div class="state-title">商品列表加载失败</div>
+      <div class="state-sub">{{ S.catalogError }}</div>
+      <button class="state-btn" type="button" @click="Catalog.load()">重新加载</button>
+    </div>
+    <div class="state-box" v-else>
+      <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8" stroke-linecap="round"/></svg></span>
+      <div class="state-title">没有找到匹配的商品</div>
+      <div class="state-sub">试试更换搜索词，或咨询右下角官方智能客服为您导购推荐</div>
+      <button class="state-btn" type="button" @click="clearFilters">查看全部商品</button>
+    </div>
+
+    <button class="more" type="button" v-if="S.catalogHasMore" :disabled="S.catalogLoading" @click="Catalog.loadMore()">{{ S.catalogLoading ? '加载中…' : '加载更多好物' }}</button>
+  </section>
+</div>`,
 };

@@ -9,6 +9,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 public interface SupportService {
     PageResult<SupportVO> getConversations(int page, int size);
+    long createConversation();
 
     SliceResult<MessageVO> getMessages(int conversationId, int limit, Long cursor);
 

@@ -287,7 +287,7 @@ def check_sse_done():
         ("messages", (AIMessageChunk(content="请点击下方操作卡片打开订单详情，由您在页面点击“确认支付”。"), {})),
         ("values", {
             "messages": [HumanMessage("支付订单"), AIMessage("请点击下方操作卡片打开订单详情，由您在页面点击“确认支付”。")],
-            "final_status": "SENT", "ui_action": action,
+            "phase": "done", "final_status": "SENT", "ui_action": action,
         }),
     ]
     frames = asyncio.run(ts.collect(
@@ -302,7 +302,7 @@ def check_sse_done():
     events_fail = [
         ("values", {
             "messages": [HumanMessage("支付订单"), AIMessage("已为您支付")],
-            "final_status": "FAILED", "failure_code": "ui_action_answer_invalid", "ui_action": action,
+            "phase": "done", "final_status": "FAILED", "failure_code": "ui_action_answer_invalid", "ui_action": action,
         }),
     ]
     frames = asyncio.run(ts.collect(

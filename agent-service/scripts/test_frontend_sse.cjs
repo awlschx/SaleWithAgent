@@ -270,7 +270,29 @@ async function testRetryReplaysOneReply() {
   assert.strictEqual(rows[0].status, 'SENT');
 }
 
+async function testCreateConversation() {
+  const conversations = [{ id: '1' }];
+  const component = loadSupportView({
+    async createSupportConversation() {
+      const id = String(conversations.length + 1);
+      conversations.unshift({ id });
+      return id;
+    },
+    async getSupportConversations() { return { items: [...conversations] }; },
+  }, []);
+  const state = Object.assign(component.data(), component.methods, { async selectConversation() {} });
+  await state.loadConversations();
+  assert.strictEqual(state.activeId, '1');
+  await Promise.all([state.createConversation(), state.createConversation()]);
+  assert.strictEqual(conversations.length, 2);
+  assert.strictEqual(state.activeId, '2');
+  for (let i = 0; i < 7; i++) await state.createConversation();
+  assert.strictEqual(conversations.length, 8);
+  assert.strictEqual(state.activeId, '8');
+}
+
 (async () => {
+  await testCreateConversation();
   await testRetryReplaysOneReply();
   await testVerifiedAnswerProgress();
   await testApiParser();

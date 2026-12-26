@@ -18,6 +18,7 @@ public enum ErrorCode {
     AFTER_SALE_DUPLICATED(40015,"该订单已有进行中的售后申请"),
     AFTER_SALE_ITEM_INVALID(40016,"售后商品不在订单中或数量不合法"),
     AFTER_SALE_IN_PROGRESS(40017,"订单存在进行中的售后，暂不能取消"),
+    SUPPORT_CONVERSATION_LIMIT(40018,"最多可同时拥有 8 个客服对话"),
     HEADER_ERROR(401,"请求头错误");
 
     private final int code;

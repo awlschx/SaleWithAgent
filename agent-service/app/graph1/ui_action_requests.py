@@ -30,7 +30,7 @@ _REQUEST_PATTERNS: dict[str, tuple[str, ...]] = {
     "address_edit": (r"修改地址", r"编辑地址", r"改地址", r"变更地址", r"改一下.{0,4}地址"),
     "address_delete": (r"删除地址", r"删掉地址", r"移除地址", r"删除.{0,4}收货地址"),
     "address_set_default": (r"设为默认", r"设置默认", r"默认地址"),
-    "coupon_claim": (r"领取", r"领券", r"领.{0,4}券", r"领一张"),
+    "coupon_claim": (r"(?:^|[，。；,;]\s*)(?:请)?(?:帮我|给我|替我|我要|我想|我想要)?(?:立即|直接)?领(?:取)?(?:券|[^，。；,;？?]{0,32}(?:券|一张))\s*[吧啊。！!]*$",),
     "favorite_add": (r"(?<!取消)(?<!不)收藏", r"加入收藏"),
     "favorite_remove": (r"取消收藏", r"不收藏", r"删除收藏", r"移出收藏"),
     "favorite_shop_remove": (r"取消收藏.{0,8}店铺", r"取消.{0,4}店铺.{0,4}收藏", r"取消.{0,4}收藏.{0,4}店铺"),
@@ -68,7 +68,9 @@ def action_explicitly_requested(action_id: str | None, *, user_text: str = "",
     text = str(user_text or "")
     if not text:
         return False
-    return any(p.search(text) for p in _ACTIONS[action])
+    if action == "coupon_claim" and re.search(r"能否|可否|是否|可以吗|吗|如何|怎么|什么|哪些|哪张|[？?]", text):
+        return False
+    return any(p.search(text.strip()) for p in _ACTIONS[action])
 
 
 def requested_ui_actions(allowed_actions, *, user_text: str = "",

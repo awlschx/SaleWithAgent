@@ -28,6 +28,7 @@ from pymilvus import DataType, MilvusClient
 from app import observability
 from app.embedding import EMBED_DIM
 from app.graph1.agents import AGENTS, ALL_AGENTS
+from app.graph1.list_queries import list_query_tools
 from app.logging import log
 from app.milvus import get_milvus
 
@@ -122,6 +123,9 @@ def match_rule(text: str, rules: list[CompiledRule] | None = None) -> RouteDecis
     normalized = " ".join(str(text or "").split()).strip()
     if not normalized:
         return None
+    if set(list_query_tools(normalized)) == {"get_cart", "list_available_coupons"}:
+        return RouteDecision(agent="account_agent", layer="rule", confidence=1.0,
+                             candidates=["account_agent"], rule_id="cart_and_available_coupons")
     for rule in (rules if rules is not None else default_rules()):
         if any(pat.search(normalized) for pat in rule.patterns):
             return RouteDecision(

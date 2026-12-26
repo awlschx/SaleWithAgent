@@ -26,6 +26,11 @@ public class SupportController {
             return Result.ok(supportService.getConversations(page,size));
     }
 
+    @PostMapping("/conversations")
+    public Result createConversation() {
+        return Result.ok(supportService.createConversation());
+    }
+
     /*
     *获取会话的具体消息
      */

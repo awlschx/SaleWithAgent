@@ -99,41 +99,57 @@ Comps.AfterSalePanel = {
     },
   },
   template: `<div class="as-panel">
-    <div class="chips"><a v-for="f in filters" :key="f[0]" :class="{on:f===f[0]}" @click="setFilter(f[0])">{{ f[1] }}</a></div>
-    <div class="empty" v-if="loading">售后记录加载中…</div>
-    <div class="empty" v-else-if="error">售后记录加载失败：{{ error }} <a @click="load">重试</a></div>
-    <div class="empty" v-else-if="!list.length">暂无售后记录</div>
+    <div class="chips">
+      <a v-for="it in filters" :key="it[0]" :class="{on:f===it[0]}" @click="setFilter(it[0])">{{ it[1] }}</a>
+      <button type="button" class="od-refresh" style="margin-left:auto" :disabled="loading" @click="load">{{ loading ? '刷新中…' : '刷新记录' }}</button>
+    </div>
+
+    <div v-if="loading && !list.length" aria-label="售后记录加载中">
+      <div class="skel-row" v-for="n in 2" :key="'ass-'+n"><span class="skel" style="width:56px;height:56px;border-radius:12px"></span><div style="display:grid;gap:8px"><span class="skel skel-line" style="width:45%"></span><span class="skel skel-line sm" style="width:72%"></span></div><span class="skel skel-line" style="width:65%"></span></div>
+    </div>
+    <div class="state-box" v-else-if="error">
+      <span class="state-ico err"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01" stroke-linecap="round"/></svg></span>
+      <div class="state-title">售后记录加载失败</div>
+      <div class="state-sub">{{ error }}</div>
+      <button class="state-btn" type="button" @click="load">重试</button>
+    </div>
+    <div class="state-box" v-else-if="!list.length">
+      <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+      <div class="state-title">暂无售后申请记录</div>
+      <div class="state-sub">如需退换货或咨询售后规则，可在订单详情页发起申请或咨询官方智能客服</div>
+      <button class="state-btn" type="button" @click="go('#/support')">咨询售后客服</button>
+    </div>
     <template v-else>
       <div class="as-card" :class="{focus: focusTicketNo===t.ticketNo}" :data-ticket-no="t.ticketNo" v-for="t in list" :key="t.ticketNo">
-        <div class="as-hd"><span>售后单号 {{ t.ticketNo }} · 订单 {{ t.orderNo }}</span><b :class="'ast-'+t.status">{{ t.statusText }}</b></div>
+        <div class="as-hd"><span>售后单号 <b>{{ t.ticketNo }}</b> · 关联订单 {{ t.orderNo }}</span><b :class="'ast-'+t.status">{{ t.statusText }}</b></div>
         <div class="as-body">
-          <div><span class="as-tag">{{ t.typeText }}</span><span class="sp"> 申请时间 {{ fmtTime(t.createdAt) }}</span></div>
+          <div><span class="as-tag">{{ t.typeText }}</span><span class="sp"> · 申请于 {{ fmtTime(t.createdAt) }}</span></div>
           <div class="as-items">
-            <span v-for="(i, idx) in t.items" :key="(i.orderItemId || idx) + '-' + idx">{{ i.name }}<template v-if="i.spec"> · {{ i.spec }}</template> × {{ i.qty }}</span>
+            <span class="as-item-pill" v-for="(i, idx) in t.items" :key="(i.orderItemId || idx) + '-' + idx">{{ i.name }}<template v-if="i.spec"> · {{ i.spec }}</template> × {{ i.qty }}</span>
           </div>
-          <div>申请金额 <b>¥{{ t.applyAmount }}</b><template v-if="t.refundAmount != null"> · 退款金额 ¥{{ t.refundAmount }}</template></div>
+          <div>申请金额 <b>¥{{ t.applyAmount }}</b><template v-if="t.refundAmount != null"> · 核定退款 <b>¥{{ t.refundAmount }}</b></template></div>
           <div class="sp" v-if="t.reasonText">申请说明：{{ t.reasonText }}</div>
-          <div class="sp" v-if="t.returnTrackingNo">退货物流：{{ t.returnCompany }} {{ t.returnTrackingNo }}</div>
+          <div class="sp" v-if="t.returnTrackingNo">退货物流：{{ t.returnCompany }} · {{ t.returnTrackingNo }}</div>
           <div class="sp" v-if="t.reviewRemark">审核备注：{{ t.reviewRemark }}</div>
           <div class="sp" v-if="t.facts && (t.facts.itemOpened || t.facts.qualityIssue || t.facts.description)">
-            自述事实（未核验）：<template v-if="t.facts.itemOpened">已拆封 </template><template v-if="t.facts.qualityIssue">存在质量问题 </template><template v-if="t.facts.description">{{ t.facts.description }}</template>
+            自述事实（待核验）：<template v-if="t.facts.itemOpened">已拆封 </template><template v-if="t.facts.qualityIssue">存在质量问题 </template><template v-if="t.facts.description">{{ t.facts.description }}</template>
           </div>
         </div>
         <div class="as-actions">
-          <button @click="go('#/me/orders/' + encodeURIComponent(t.orderNo))">查看订单</button>
-          <button v-if="canCancel(t)" :disabled="busy===t.ticketNo" @click="cancel(t)">取消申请</button>
-          <button v-if="canReturn(t)" class="pri" :disabled="busy===t.ticketNo" @click="openReturn(t)">填写退货物流</button>
+          <button type="button" @click="go('#/me/orders/' + encodeURIComponent(t.orderNo))">查看原订单</button>
+          <button type="button" v-if="canCancel(t)" :disabled="busy===t.ticketNo" @click="cancel(t)">取消申请</button>
+          <button type="button" v-if="canReturn(t)" class="pri" :disabled="busy===t.ticketNo" @click="openReturn(t)">填写退货物流</button>
         </div>
       </div>
     </template>
-    <div class="mask" v-if="returnDlg" @click.self="closeReturn"><div class="dlg co as-dlg" role="dialog" aria-label="填写退货物流"><button class="x" :disabled="returnBusy" @click="closeReturn" aria-label="关闭">×</button>
-      <h2 style="font-size:18px">填写退货物流</h2>
-      <div class="sp" style="margin-top:6px">售后单 {{ returnDlg.ticketNo }}</div>
+    <div class="mask" v-if="returnDlg" @click.self="closeReturn"><div class="dlg co as-dlg" role="dialog" aria-label="填写退货物流"><button class="x" type="button" :disabled="returnBusy" @click="closeReturn" aria-label="关闭">×</button>
+      <h2>填写退货物流</h2>
+      <div class="sp" style="margin-top:6px">售后单号 {{ returnDlg.ticketNo }}</div>
       <div class="fm">
-        <div><div class="sp" style="margin-bottom:6px">物流公司</div><input type="text" v-model.trim="returnCompany" maxlength="64" :disabled="returnBusy" placeholder="例如 顺丰速运"></div>
-        <div><div class="sp" style="margin-bottom:6px">物流单号</div><input type="text" v-model.trim="returnTrackingNo" maxlength="64" :disabled="returnBusy" placeholder="请输入退货物流单号"></div>
+        <div><div class="sp" style="margin-bottom:6px">物流承运公司</div><input type="text" v-model.trim="returnCompany" maxlength="64" :disabled="returnBusy" placeholder="例如 顺丰速运 / 京东物流"></div>
+        <div><div class="sp" style="margin-bottom:6px">退货物流单号</div><input type="text" v-model.trim="returnTrackingNo" maxlength="64" :disabled="returnBusy" placeholder="请输入真实退货运单号"></div>
       </div>
-      <button class="go" style="margin-top:14px;width:100%" :disabled="returnBusy" @click="submitReturn">{{ returnBusy ? '正在提交…' : '提交退货物流' }}</button>
+      <button class="go" type="button" style="margin-top:16px;width:100%" :disabled="returnBusy" @click="submitReturn">{{ returnBusy ? '正在提交…' : '提交退货物流' }}</button>
     </div></div>
   </div>`,
 };
