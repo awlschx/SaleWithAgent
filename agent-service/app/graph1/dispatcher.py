@@ -22,6 +22,7 @@ from app.graph1.agents import filter_focus_for_agent, get_agent
 from app.graph1.router import RouteDecision, build_clarify_question
 from app.graph1.list_queries import list_query_tools
 from app.graph1.coordinator import LIST_TASKS
+from app.graph1.dag_plan import validate_dag
 from app.logging import log
 
 
@@ -46,11 +47,13 @@ class DispatchPlan:
 
 
 class AgentDispatcher:
-    def __init__(self, *, router, agent_graphs: dict[str, Any], clarify_graph, list_coordinator=None):
+    def __init__(self, *, router, agent_graphs: dict[str, Any], clarify_graph, list_coordinator=None,
+                 approval_tools=()):
         self.router = router
         self.agent_graphs = dict(agent_graphs)
         self.clarify_graph = clarify_graph
         self.list_coordinator = list_coordinator
+        self.approval_tools = frozenset(approval_tools)
 
     async def _snapshot(self, graph, config):
         try:
@@ -94,12 +97,24 @@ class AgentDispatcher:
             return plan
 
         tools = list_query_tools(user_message)
-        if self.list_coordinator is not None and len(tools) > 1 and all(tool in LIST_TASKS for tool in tools):
+        if len(tools) > 1 and self.approval_tools.intersection(tools):
+            # 管理员标记需审批的工具不能由批量只读协调器绕过，也不能悄悄丢掉一项请求。
+            self._record("rule", "none", "clarify", 1.0, 0.0)
+            return DispatchPlan(
+                graph=self.clarify_graph, run_input={"messages": messages}, run_config={},
+                context={"focus": focus, "conversation_focus": focus,
+                         "route_clarify_question": "这几项查询中有需要单独确认的操作，请分开提交，我会逐项处理。"},
+                layer="rule",
+            )
+        if (self.list_coordinator is not None and len(tools) > 1
+                and all(tool in LIST_TASKS for tool in tools)
+                and not self.approval_tools.intersection(tools)):
             self._record("rule", "coordinator", "route", 1.0, 0.0)
             return DispatchPlan(
                 graph=self.list_coordinator,
                 run_input={"messages": messages, "intent": {"goal": "cart"},
-                           "plan": [{"tool": tool, "step_id": LIST_TASKS[tool][1]} for tool in tools]},
+                           "plan": [{"tool": tool, "step_id": LIST_TASKS[tool][1],
+                                     "agent": LIST_TASKS[tool][0]} for tool in tools]},
                 run_config={}, context={"focus": focus, "conversation_focus": focus},
                 agent="coordinator", layer="rule",
             )
@@ -117,6 +132,25 @@ class AgentDispatcher:
                 clarify=True, question=build_clarify_question([], reason="router_error"),
             )
         duration = monotonic() - started
+        if decision.dag_tasks and not decision.clarify and self.list_coordinator is not None:
+            try:
+                tasks = validate_dag(decision.dag_tasks, user_text=user_message,
+                                     approval_tools=self.approval_tools)
+            except (ValueError, TypeError, KeyError):
+                decision = RouteDecision(layer=decision.layer, clarify=True, reason="invalid_dag",
+                                         question="这几项查询需要进一步确认，请分开说明您的需求。")
+            else:
+                self._record(decision.layer, "coordinator", "route", decision.confidence, duration)
+                return DispatchPlan(
+                    graph=self.list_coordinator,
+                    run_input={"messages": messages, "intent": {"goal": "cross_domain"},
+                               "plan": tasks},
+                    run_config={},
+                    context={"focus": focus, "conversation_focus": focus,
+                             "route_layer": decision.layer, "route_confidence": decision.confidence,
+                             "route_candidates": decision.candidates, "route_kind": "business"},
+                    agent="coordinator", layer=decision.layer,
+                )
         agent_id = decision.agent if get_agent(decision.agent) else None
         clarify = bool(decision.clarify or not agent_id)
         layer = str(decision.layer or "unknown")

@@ -41,7 +41,28 @@
 | `AFTER_SALE_POLICY_FILE` / `APPROVAL_REQUIRED_TOOLS` / `AGENT_BENCH_TIMING` | 可选 | 灰度政策 YAML 路径；额外要求审批的工具白名单；设 `1` 开启压测计时日志 |
 | `OBS_ALERT_*` | 可选 | 进程内滚动窗口告警阈值与采样下限（详见 `agent-service/ops/observability/README.md`） |
 
-### 1.3 本地启动命令
+### 1.3 空库初始化（可复现建表 + 按版本迁移 + 测试数据）
+
+仓库提供统一的迁移清单 [docs/sql/init/manifest.txt](../../docs/sql/init/manifest.txt)（`001` 基础 14 表 → `002..015` 既有增量迁移；自动跳过历史老库专用的 `user_profile_open_attributes.sql`），并通过 `schema_migration_history` 记录版本号与 SHA-256 校验和。脚本执行时仅在临时副本中剥离旧 SQL 的硬编码 `USE saleswithagent;`，不改动原文件。
+
+```powershell
+# 仅演练查看迁移顺序（不连接 MySQL）
+powershell -ExecutionPolicy Bypass -File .\scripts\init-db.ps1 -DryRun -WithSeed
+
+# 从空库初始化并导入开发测试数据（顾客 13800138000 / test123456，管理员 admin / admin123456）
+$env:DB_PASSWORD = '<your-mysql-password>'
+powershell -ExecutionPolicy Bypass -File .\scripts\init-db.ps1 -Database saleswithagent -WithSeed
+
+# 如需同时导入 2000 条大商品目录并补齐搜索投影
+powershell -ExecutionPolicy Bypass -File .\scripts\init-db.ps1 -Database saleswithagent -WithSeed -WithBulkProducts
+
+# Linux / macOS / CI 等价命令
+# ./scripts/init-db.sh --database saleswithagent --with-seed
+```
+
+> ⚠️ **安全说明**：`-Reset` 删除重建数据库必须同时传入 `-Force`；`02_seed_test_data.sql` 中的测试账号仅限本地开发/测试环境使用，严禁用于生产。
+
+### 1.4 本地启动命令
 
 ```powershell
 # 终端 1：启动 Java 后端（8080，需先配置上述必填环境变量）
@@ -115,6 +136,8 @@ foreach ($t in $tests) {
 ```
 
 > **需要真实外部依赖的测试**：`agent-service\scripts\test_graph1_postgres.py` 需要配置真实 `CHECKPOINT_DB_URL`（PostgreSQL）运行。
+
+> **PR 自动检查**：上述离线集合已接入 [.github/workflows/ci.yml](../../.github/workflows/ci.yml)（Java 15 个单测类 / Python 24 个离线脚本 / 前端 SSE + 秒杀 + JS 语法检查）。`test_intent_router.py` 因既有用例漂移暂未纳入阻断检查。
 
 ### 3.2 政策治理 CI 门禁与发布脚本
 

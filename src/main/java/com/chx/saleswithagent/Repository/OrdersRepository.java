@@ -679,9 +679,7 @@ public class OrdersRepository {
         return vo;
     }
 
-    /*
-     *模拟发货（仅 待发货 可发货）：正式环境应放在内部/管理端接口并加角色校验
-     */
+    /** 后台发货只处理待发货订单，并校验进行中的售后。 */
     @Transactional
     public OrdersVO shipOrders(String orderNo) {
         OrdersEntity order = lockOrderForTransition(orderNo, null, STATUS_PENDING_SHIP, "发货");

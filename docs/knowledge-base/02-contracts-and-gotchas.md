@@ -102,6 +102,7 @@ GitHub Actions 门禁 `.github/workflows/policy-governance.yml` 会在 push/PR �
 
 | 坑点 / 取舍 | 事实真相与应对方式 |
 |---|---|
+| **订单发货权限** | `POST /api/admin/orders/{orderNo}/ship` 需要管理员 JWT 和 `ORDER_MANAGE` 权限。已登录顾客请求原商城发货路径会收到 `404`，顾客 JWT 请求后台发货会收到 `401`，缺少发货权限的管理员会收到 `403`。后台发货由订单状态机校验待发货状态与售后占用。 |
 | **SSE 为何不是逐 token 输出正文？** | **有意设计**（见 `app/routes/stream.py` 顶部注释）。若在 `verify_answer` 之前逐字推送，一旦涉及金额、售后资格或写回执幻觉，用户已经看到错误内容无法撤回。因此正文在图完成校验后通过 `done` 一次性发送，期间靠 `tool`、`progress` 和 15s 心跳保持交互响应。 |
 | **超时预算层级与过时注释冲突** | 真实生效层级：`TURN_BUDGET_S = 45s`（Python 整轮绝对 deadline，覆盖路由+checkpoint+LLM+工具+校验）< Java 同步 `PythonAgentReply` 读超时 `60s` < Java 客服任务租约 `app.support.task.lease-seconds = 90s`（流式每 `20s` 续租）；Java SSE 空闲看门狗 `app.agent.stream.idle-timeout-seconds = 45s`（Python 心跳 `15s`）；单次 LLM 默认 `20s`/retry 1，Embedding 默认 `10s`/retry 1。<br/>⚠️ **请忽略** `WebMvcConfig.java`（asyncTimeout 330s 注释写着“Python 单轮上限 300s”）与 `PythonAgentStream.java`（注释写着“Python 300s / 任务租约默认 180s”）中的历史残留注释（已列入 P1 清理项）。 |
 | **`app.jwt.ttl-seconds` 单位** | 配置项已更名为 `app.jwt.ttl-seconds`（环境变量 `JWT_TTL_SECONDS`，默认 **`7200` 秒 = 2 小时**），`JwtTokenService` 内部按 `ttlSeconds * 1000L` 计算过期毫秒；不要再误传毫秒值（如 `7200000`）。 |

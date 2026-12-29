@@ -78,16 +78,6 @@ public class OrdersController {
     }
 
     /*
-    *模拟发货
-    *
-     */
-    @PostMapping("/{orderNo}/ship")
-    public Result shipOrders(@PathVariable String orderNo){
-
-        return Result.ok(ordersService.shipOrders(orderNo));
-    }
-
-    /*
     *确认收货
     *
     *

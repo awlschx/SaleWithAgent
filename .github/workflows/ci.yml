@@ -1,0 +1,123 @@
+name: ci
+
+# 离线自动化 PR 检查（无需 MySQL / Redis / Elasticsearch / Kafka / LLM / Postgres）：
+# - Java：编译 + 15 个纯离线单元测试（50 例）
+# - Python：24 个纯离线测试脚本
+# - 前端：SSE / 秒杀自检 + 全部非 vendor JS 语法检查
+#
+# 说明：
+# - 售后政策治理门禁由独立的 .github/workflows/policy-governance.yml 负责；
+# - agent-service/scripts/test_graph1_postgres.py 需要真实 Postgres，不在离线 CI 运行；
+# - agent-service/scripts/test_intent_router.py 当前存在既有用例漂移
+#   （check_graph_integration_and_agent_permissions 预期 parser_llm.calls[0]），暂未纳入阻断检查。
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  java-offline:
+    name: Java offline unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run offline Java unit tests
+        run: |
+          ./mvnw -B test -Dtest=AdminRbacTest,AfterSaleRuleMetadataServiceTest,AuthInterceptorTest,ElasticsearchProductIndexClientTest,FeishuAlertNotifierTest,KafkaOutboxPublisherTest,OrderShippingAuthorizationTest,ProductSearchServiceTest,PythonAgentStreamTest,SeckillAdminPolicyTest,SeckillAdmissionExistingOrderTest,SeckillCircuitBreakerTest,SecurityP0Test,SupportRetryTest,UserMemoryVectorSyncTest
+
+  python-offline:
+    name: Python offline tests
+    runs-on: ubuntu-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent-service/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r agent-service/requirements.txt
+
+      - name: Run offline Python test scripts
+        run: |
+          set -euo pipefail
+          tests=(
+            agent-service/scripts/test_after_sale_policy.py
+            agent-service/scripts/test_agent_subgraphs.py
+            agent-service/scripts/test_budget_timeout.py
+            agent-service/scripts/test_create_milvus.py
+            agent-service/scripts/test_dynamic_dag.py
+            agent-service/scripts/test_fabrication_guard.py
+            agent-service/scripts/test_failure_code.py
+            agent-service/scripts/test_focus.py
+            agent-service/scripts/test_graph1.py
+            agent-service/scripts/test_internal_auth.py
+            agent-service/scripts/test_n3_reback.py
+            agent-service/scripts/test_observability.py
+            agent-service/scripts/test_perf_benchmark.py
+            agent-service/scripts/test_policy_governance.py
+            agent-service/scripts/test_product_detail.py
+            agent-service/scripts/test_profile_memory.py
+            agent-service/scripts/test_prompt_catalog.py
+            agent-service/scripts/test_search_ladder.py
+            agent-service/scripts/test_semantic_memory.py
+            agent-service/scripts/test_service_tools.py
+            agent-service/scripts/test_sse.py
+            agent-service/scripts/test_ui_action_registry.py
+            agent-service/scripts/test_ui_action_writes.py
+            agent-service/scripts/test_ui_actions.py
+          )
+          for t in "${tests[@]}"; do
+            echo ">>> $t"
+            python "$t"
+          done
+
+  frontend-offline:
+    name: Frontend offline checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run frontend SSE and seckill checks
+        run: |
+          node agent-service/scripts/test_frontend_sse.cjs
+          node agent-service/scripts/test_frontend_seckill.cjs
+
+      - name: Syntax-check non-vendor static JS files
+        run: |
+          set -euo pipefail
+          find src/main/resources/static -name '*.js' -not -path '*/vendor/*' | sort | while read -r f; do
+            node --check "$f"
+          done

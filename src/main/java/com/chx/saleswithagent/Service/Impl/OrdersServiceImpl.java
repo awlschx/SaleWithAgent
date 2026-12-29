@@ -87,7 +87,6 @@ public class OrdersServiceImpl implements OrdersService {
     @Override
     @Transactional
     public OrdersVO shipOrders(String orderNo) {
-        //模拟发货要改orders表，把status改为已发货
         log.info("准备发货");
         return ordersRepository.shipOrders(orderNo);
     }

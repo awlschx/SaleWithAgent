@@ -14,6 +14,31 @@
 
 客服按购物、订单、售后、优惠券、账户和通用咨询分为六个子 Agent，各自限定可用工具。Python 通过受鉴权的 Java 内部接口访问业务数据，交易写入和幂等处理集中在 Java。需要二次确认的操作会暂停等待用户决定；下单、支付等操作提供页面入口，由用户在商城完成。[子 Agent 与工具范围](agent-service/app/graph1/agents.py) · [接口契约](docs/knowledge-base/02-contracts-and-gotchas.md)
 
+## 跨 Agent 动态 DAG 调度
+
+客服流式入口使用分层调度：完整匹配的单领域列表查询直接进入专业子图；完整匹配的跨领域独立查询走确定性并行 DAG；其他请求由 Supervisor 一次结构化输出决定单领域子图、跨领域只读计划或澄清。Embedding 召回作为提示，不再用 topK 排除可能被漏召回的其他领域。单领域写操作仍使用原专业子图、权限门禁与确认流程，挂起的 HITL 优先恢复。
+
+例如“购物车里的商品用我已有的券怎么结算最划算”：
+
+```mermaid
+flowchart TD
+    S[Supervisor 结构化计划] --> V[计划校验]
+    V --> A["账户 Agent：购物车"]
+    V --> B["优惠券 Agent：可用的已有券"]
+    A --> C["订单 Agent：无券基线和逐券试算"]
+    B --> C
+    C --> D[比较 Java 试算结果]
+    D --> E[统一答复校验及收尾]
+```
+
+- DAG 由任务 ID、所属 Agent、工具、参数、依赖和类型化证据绑定构成。工具及参数必须同时符合 DAG 注册表、领域权限、只读白名单和 Pydantic schema；审批要求中的工具禁止进入 DAG。
+- LangGraph 父图只编译一次，每轮计划写入状态。执行器维护就绪队列，某任务的前驱成功后即并行调度，无需等待整个层级完成。每个 DAG 最多 8 个任务、同轮最多 4 个并发工具调用；一次逐券试算最多 8 张用户券，加一次无券基线。
+- 后续参数通过已校验的购物车商品 ID/数量/规格、用户券 ID（非模板 ID）、最近订单号等证据绑定取得。价格使用 Java 返回的应付金额；候选未完整试算时明确提示不能确认全局最优。跨 Agent 只读任务执行领域工具，不各自启动完整子图或写入 checkpoint；最终仍只产生一次 SSE 完成事件及一次会话收尾。
+- 目前支持购物车/收藏、优惠券、订单列表/详情/试算、售后列表/资格预检、商品搜索十种只读 DAG 工具；不包含跨域写事务、自动重规划或持久化 DAG 运行状态。依赖失败会阻塞后续节点，保留独立分支的成功结果；全部失败进入 fallback。单域业务仍保留原有工具集合。
+- 可观测性：日志包含 `dag start`、`dag task finished` 和 `dag task blocked`，SSE 工具事件携带 Agent 和任务 ID，Prometheus 包含 `agent_dag_tasks_total`、`agent_dag_task_duration_seconds`。部分成功和依赖阻塞可单独统计。
+
+在 `agent-service` 下执行 `.\.venv\Scripts\python.exe scripts/test_dynamic_dag.py` 可离线验证结构化计划、权限/依赖、并行、依赖失败与试算边界（模拟模型、Java 工具和会话写入）。真实模型的计划质量及线上延迟仍需使用测试账号进行端到端验证。
+
 ## 本地运行
 
 以下 PowerShell 命令从含有 `pom.xml` 的仓库根目录执行。准备 JDK 21、Python 3.12、MySQL 8 和 Redis。使用已有的商城开发库或测试库，并按当前库版本应用所需迁移。`docs/sql/` 包含增量脚本和示例商品数据，新建空库时需先准备商城基础表。需要跨进程重启恢复 Agent 工作流时，另准备 PostgreSQL 并设置 `CHECKPOINT_DB_URL`。[数据库脚本](docs/sql/) · [环境配置与排障](docs/knowledge-base/03-dev-test-and-ops.md)

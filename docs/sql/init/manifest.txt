@@ -1,0 +1,23 @@
+# 深星空（SalesWithAgent）数据库按版本迁移清单（唯一执行顺序源）
+# 格式：<version>|<relative_path_from_repo_root>|<description>
+# 说明：
+# - scripts/init-db.ps1 与 scripts/init-db.sh 均按此顺序执行，并在执行时剥离
+#   旧脚本中的硬编码 `USE saleswithagent;` 以支持任意目标库名。
+# - docs/sql/user_profile_open_attributes.sql 仅为历史老库升级脚本（新库执行
+#   user_profile.sql 已包含 attribute_label 列），因此不在空库清单中重复执行。
+
+001|docs/sql/init/01_base_schema.sql|商城 14 张基础表结构
+002|docs/sql/stage0_hardening.sql|订单幂等与库存标记迁移
+003|docs/sql/sales_metric.sql|订单销量计数口径字段
+004|docs/sql/stage1_outbox.sql|Outbox/消费幂等/通知/搜索投影/上下文缓存表
+005|docs/sql/product_search_es.sql|商品与搜索投影 description/detail 字段扩展与回填
+006|docs/sql/after_sale.sql|售后服务域 3 张表
+007|docs/sql/seckill_step1_schema.sql|秒杀领域 6 张表及 orders 秒杀列
+008|docs/sql/seckill_alert_event.sql|秒杀告警事件表
+009|docs/sql/agent_write_request.sql|Agent 写操作幂等审计表
+010|docs/sql/admin_account.sql|后台管理员表与默认开发管理员账号
+011|docs/sql/report_feedback.sql|举报中心与意见反馈表
+012|docs/sql/user_profile.sql|用户画像域表与开放属性种子
+013|docs/sql/user_memory.sql|用户语义记忆元数据表
+014|docs/sql/stability_hardening.sql|客服任务租约/Outbox租约/向量重试/死信恢复表
+015|docs/sql/brand_rename_to_shenxingkong.sql|品牌更名幂等数据修正

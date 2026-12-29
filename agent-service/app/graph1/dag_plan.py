@@ -7,12 +7,19 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.graph1.agents import AGENTS
-from app.graph1.node import READ_ONLY_TOOLS, SIDE_EFFECT_TOOLS, TOOL_REGISTRY
 
 
 MAX_TASKS = 8
 MAX_COUPONS = 8
 MAX_PARALLEL = 4
+
+# 只拦截明确的操作指令，不把“能退吗/试算/怎么结算”当成写请求。
+_WRITE_COMMAND = re.compile(
+    r"(?:帮我|替我|给我|我要|直接|立即|请)(?:直接|立即|先|去|把.{1,10})?"
+    r"(?:取消订单|确认收货|支付订单|提交订单|申请退款|申请退货|申请售后|"
+    r"删除购物车|清空购物车|加入购物车|修改地址|删除地址|领取优惠券|领一张券)"
+    r"|(?:并|然后|再|顺便)(?:帮我|直接|立即)?(?:取消订单|确认收货|提交订单|申请退款|清空购物车)"
+)
 
 # 归属按领域确定，而不是借用其他 Agent 的重叠权限。
 DAG_TOOLS = {
@@ -61,9 +68,17 @@ BINDINGS = {
 
 def validate_dag(raw_tasks, *, user_text="", approval_tools=(), require_cross_domain=True):
     """执行前验证整个 DAG；不允许部分执行非法计划。运行时再验证解析后的参数。"""
+    from app.graph1.node import READ_ONLY_TOOLS, SIDE_EFFECT_TOOLS, TOOL_REGISTRY
     tasks = [DagTask.model_validate(t) for t in raw_tasks]
     if not 1 <= len(tasks) <= MAX_TASKS:
         raise ValueError("task_count")
+    if _WRITE_COMMAND.search(user_text):
+        raise ValueError("write_request_in_read_dag")
+    if sum(b.select == "usable_coupon_ids" for t in tasks for b in t.bindings) > 1:
+        raise ValueError("coupon_fanout_budget")
+    # 现有售后回答硬校验针对单个预检决策，多个不同决策不可合并成一段结论。
+    if sum(t.tool == "precheck_after_sale" for t in tasks) > 1:
+        raise ValueError("multiple_prechecks_require_separate_turns")
     by_id = {t.step_id: t for t in tasks}
     if len(by_id) != len(tasks):
         raise ValueError("duplicate_task")
@@ -91,6 +106,8 @@ def validate_dag(raw_tasks, *, user_text="", approval_tools=(), require_cross_do
             # 最新订单是查询第一页的第一项，不能从任意分页中猜。
             if b.select == "latest_order_no" and by_id[b.source].args.get("page", 1) != 1:
                 raise ValueError("latest_order_requires_first_page")
+            if b.select == "latest_order_no" and not re.search(r"最近|最新|最后|上[一1]笔", user_text):
+                raise ValueError("latest_order_not_requested")
             args[b.arg] = placeholder
         if not set(args) <= AGENTS[t.agent].tool_args[t.tool]:
             raise ValueError("tool_arg_permission")
@@ -116,6 +133,8 @@ def validate_dag(raw_tasks, *, user_text="", approval_tools=(), require_cross_do
 
 
 def supervisor_task_catalog(approval_tools=()):
+    from app.graph1.node import TOOL_REGISTRY
+
     return "\n".join(
         f"- {tool}: {agent}; 参数 {', '.join(sorted(AGENTS[agent].tool_args[tool])) or '无'}；"
         f"{TOOL_REGISTRY[tool].description}"

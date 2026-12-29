@@ -20,11 +20,11 @@ from langgraph.types import Command
 from app.graph1.agents import ALL_AGENTS
 from app.graph1.agent_slots import build_agent_parse_model
 from app.graph1.dispatcher import AgentDispatcher
-from app.graph1.coordinator import LIST_TASKS, build_list_coordinator
+from app.graph1.coordinator import build_dag_coordinator
 from app.graph1.graph import build_clarify_graph, build_graph
 from app.graph1.intent import Intent
 from app.graph1.plan import Plan
-from app.graph1.router import AgentRouteResult, IntentRouter
+from app.graph1.router import AgentRouteResult, IntentRouter, SupervisorRouteResult
 from app.llm import llm
 from app.logging import log
 from app.redis_client import get_redis
@@ -121,6 +121,11 @@ async def init_runtime():
         route_llm = llm.with_structured_output(AgentRouteResult, method="function_calling")
         approval_tools = _approval_tools_from_env()
         _router = IntentRouter(classifier_llm=route_llm)
+        supervisor_router = IntentRouter(
+            classifier_llm=route_llm, example_index=_router.example_index,
+            supervisor_llm=llm.with_structured_output(SupervisorRouteResult, method="function_calling"),
+            approval_tools=approval_tools,
+        )
 
         _checkpointer = saver
         from app.semantic_memory import default_memory_store
@@ -145,11 +150,13 @@ async def init_runtime():
         )
         _agent_graphs = agent_graphs
         _dispatcher = AgentDispatcher(
-            router=_router,
+            router=supervisor_router,
             agent_graphs=agent_graphs,
             clarify_graph=clarify_graph,
-            list_coordinator=None if approval_tools.intersection(LIST_TASKS) else build_list_coordinator(
-                focus_store=default_focus_store, memory_store=default_memory_store),
+            approval_tools=approval_tools,
+            list_coordinator=build_dag_coordinator(
+                focus_store=default_focus_store, memory_store=default_memory_store,
+                approval_tools=approval_tools),
         )
         # 兼容旧 get_graph()/测试入口：保留第一阶段统一图（生产流式路径已使用 _dispatcher）
         _graph = build_graph(

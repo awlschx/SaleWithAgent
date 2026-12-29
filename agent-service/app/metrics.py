@@ -142,6 +142,17 @@ INTENT_ROUTE_CONFIDENCE = Histogram(
     "意图路由置信度分布",
     buckets=(0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0),
 )
+DAG_TASKS = Counter(
+    "agent_dag_tasks",
+    "动态 DAG 任务结果计数（只读执行、部分成功、失败、依赖阻塞）",
+    ["agent", "tool", "status"],
+)
+DAG_TASK_DURATION = Histogram(
+    "agent_dag_task_duration_seconds",
+    "动态 DAG 任务执行耗时，包含绑定/试算汇合时间，不包含前驱等待",
+    ["agent", "tool", "status"],
+    buckets=(0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 40),
+)
 AGENT_WRITES = Counter(
     "agent_write_actions",
     "Agent 写动作执行结果（Tier A 直写 / Tier B 确认后写）",

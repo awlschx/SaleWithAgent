@@ -28,6 +28,7 @@ from pymilvus import DataType, MilvusClient
 from app import observability
 from app.embedding import EMBED_DIM
 from app.graph1.agents import AGENTS, ALL_AGENTS
+from app.graph1.dag_plan import DagTask, supervisor_task_catalog, validate_dag
 from app.graph1.list_queries import list_query_tools
 from app.logging import log
 from app.milvus import get_milvus
@@ -53,6 +54,7 @@ class RouteDecision(BaseModel):
     reason: str = ""
     # 第二阶段根因修复：L3 显式区分业务任务 / 非业务（闲聊、个人信息、陈述）
     route: Literal["business", "no_business"] = "business"
+    dag_tasks: list[DagTask] = Field(default_factory=list)
 
 
 class AgentRouteResult(BaseModel):
@@ -68,6 +70,12 @@ class AgentRouteResult(BaseModel):
     confidence: float = Field(description="对 route 判断或业务分类的置信度，0~1")
     reason: str = Field(default="", description="简短分类依据，不输出给用户")
     alternatives: list[str] = Field(default_factory=list, description="其它候选 Agent id，可为空")
+
+
+class SupervisorRouteResult(AgentRouteResult):
+    mode: Literal["single", "dag", "clarify"] = "single"
+    tasks: list[DagTask] = Field(default_factory=list)
+    question: str = ""
 
 
 @dataclass(frozen=True)
@@ -123,6 +131,12 @@ def match_rule(text: str, rules: list[CompiledRule] | None = None) -> RouteDecis
     normalized = " ".join(str(text or "").split()).strip()
     if not normalized:
         return None
+    reads = list_query_tools(normalized)
+    if len(reads) == 1:
+        agent = {"get_cart": "account_agent", "list_my_orders": "order_agent",
+                 "list_available_coupons": "coupon_agent", "get_my_coupons": "coupon_agent"}[reads[0]]
+        return RouteDecision(agent=agent, layer="rule", confidence=1.0, candidates=[agent],
+                             rule_id="exact_list_query")
     if set(list_query_tools(normalized)) == {"get_cart", "list_available_coupons"}:
         return RouteDecision(agent="account_agent", layer="rule", confidence=1.0,
                              candidates=["account_agent"], rule_id="cart_and_available_coupons")
@@ -318,13 +332,16 @@ class IntentRouter:
 
     def __init__(self, *, classifier_llm=None, example_index: IntentExampleIndex | None = None,
                  top_k_examples: int = 8, max_candidates: int = 3,
-                 confidence_threshold: float = 0.80, llm_timeout_s: float = 6.0):
+                 confidence_threshold: float = 0.80, llm_timeout_s: float = 6.0,
+                 supervisor_llm=None, approval_tools=()):
         self.classifier_llm = classifier_llm
         self.example_index = example_index or IntentExampleIndex()
         self.top_k_examples = max(1, int(top_k_examples))
         self.max_candidates = max(1, int(max_candidates))
         self.confidence_threshold = float(confidence_threshold)
         self.llm_timeout_s = float(llm_timeout_s)
+        self.supervisor_llm = supervisor_llm
+        self.approval_tools = frozenset(approval_tools)
 
     async def prewarm(self) -> None:
         await self.example_index.ensure_seeded()
@@ -332,6 +349,11 @@ class IntentRouter:
     async def route(self, user_text: str) -> RouteDecision:
         text = " ".join(str(user_text or "").split()).strip()
         rule = match_rule(text)
+        # 完整列表查询/问候走 L1，其余由 Supervisor 一次判断并生成必要的跨域计划。
+        if self.supervisor_llm is not None and text:
+            if rule is not None and (len(list_query_tools(text)) == 1 or rule.route == "no_business"):
+                return rule
+            return await self._supervise(text, rule)
         if rule is not None:
             return rule
         # L2：embedding 召回；没有召回/失败 → 直接 clarify（用户明确策略）
@@ -411,6 +433,69 @@ class IntentRouter:
             clarify=True, question=build_clarify_question(candidates),
             reason=f"low_confidence({confidence:.2f})", route="business",
         )
+
+    async def _supervise(self, text: str, rule: RouteDecision | None) -> RouteDecision:
+        # 召回只提供排序提示，不能限制跨域任务的领域集合（topK 可能漏掉小意图）。
+        hits = []
+        try:
+            hits = await asyncio.wait_for(
+                self.example_index.recall(text, top_k=self.top_k_examples), timeout=2.0)
+        except Exception:
+            log.warning("supervisor recall unavailable; using domain catalog")
+        candidates = [a for a in AGENTS if a != "general_agent"]
+        hints = list(dict.fromkeys([rule.agent] if rule else []))
+        hints.extend(a for a in (str(h.get("agent")) for h in hits)
+                     if a in candidates and a not in hints)
+        domain_catalog = "\n".join(f"- {a}: {cfg.description}" for a, cfg in AGENTS.items())
+        system = (
+            "你是电商客服 Supervisor。一次结构化输出决定模式，不能回答或执行工具。"
+            "读取整句，不能只处理第一个意图。闲聊/记录偏好走 no_business + single + general_agent。"
+            "单领域咨询、复杂任务或明确单领域写操作走 single，选专业 Agent，由其原有安全门禁执行。"
+            "多个领域的纯查询或有依赖的只读任务走 dag，tasks 必须覆盖所有需求；"
+            "涉及多个领域且有任何写操作、信息不足、无法用下列已注册任务完成则 clarify，给出具体问题。"
+            "不能把执行下单、领券、退款等操作悄悄替换成查询。"
+            "DAG 最多8个任务，step_id 唯一，depends_on 列出全部前驱，独立任务可并发。"
+            "参数只能来自用户原话或 bindings，不得猜 ID、金额、数量、售后类型。"
+            "bindings 元素为 {arg,source,select}；不能同时在 args 填该参数。支持绑定："
+            "cart_items / selected_cart_items：get_cart -> preview_order.items（全车/仅已勾选，按用户范围选择）；"
+            "latest_order_no：list_my_orders 第一页第一项 -> get_order_detail/precheck_after_sale/list_my_after_sales.order_no；"
+            "order_no：get_order_detail -> precheck_after_sale/list_my_after_sales.order_no；"
+            "usable_coupon_ids：get_my_coupons(status=ok) -> preview_order.coupon_id，系统自动试算无券和各张券。"
+            "购物车用已有券最划算：账户 get_cart 与优惠券 get_my_coupons(status=ok) 并行，"
+            "订单 preview_order 依赖两者，用 bindings 填 items 和 coupon_id。结算试算不是下单。"
+            "仅在用户明确问最近一笔时使用 latest_order_no；预检类型不明确则澄清。"
+            "跨域 DAG 不填写 agent（或留空），confidence 表示整句理解的置信度。"
+            f"\n领域：\n{domain_catalog}\n召回提示：{', '.join(hints)}"
+            f"\n允许的 DAG 工具：\n{supervisor_task_catalog(self.approval_tools)}"
+        )
+        def clarify(reason, question=""):
+            return RouteDecision(layer="supervisor", clarify=True, candidates=candidates,
+                                 reason=reason, question=question or
+                                 "请再具体说明您希望查询或办理哪些事项，我会逐项处理。")
+        try:
+            raw = await asyncio.wait_for(self.supervisor_llm.ainvoke([
+                SystemMessage(content=system), HumanMessage(content=text),
+            ]), timeout=self.llm_timeout_s)
+            result = SupervisorRouteResult.model_validate(raw)
+            if not self.confidence_threshold < result.confidence <= 1:
+                return clarify("low_confidence", result.question)
+            if result.mode == "clarify":
+                return clarify("supervisor_clarify", result.question)
+            if result.mode == "dag":
+                if result.route != "business":
+                    return clarify("invalid_route")
+                validated = validate_dag(result.tasks, user_text=text,
+                                         approval_tools=self.approval_tools)
+                return RouteDecision(layer="supervisor", confidence=result.confidence,
+                                     candidates=candidates, dag_tasks=validated)
+            agent = "general_agent" if result.route == "no_business" else result.agent
+            if result.tasks or (result.route == "business" and agent not in candidates):
+                return clarify("invalid_single_route")
+            return RouteDecision(agent=agent, layer="supervisor", confidence=result.confidence,
+                                 candidates=candidates, route=result.route)
+        except Exception as e:
+            log.warning("supervisor plan rejected type=%s", type(e).__name__)
+            return clarify("supervisor_invalid")
 
     async def _classify(self, user_text: str, candidates: list[tuple[str, float, str]]):
         lines = []

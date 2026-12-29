@@ -136,6 +136,13 @@ def record_intent_route(*, layer: str, agent: str, outcome: str,
          confidence=float(confidence), duration_ms=duration_s * 1000)
 
 
+def record_dag_task(*, agent: str, tool: str, status: str, duration_s: float) -> None:
+    metrics.DAG_TASKS.labels(agent=agent, tool=tool, status=status).inc()
+    if status != "blocked":
+        metrics.DAG_TASK_DURATION.labels(agent=agent, tool=tool, status=status).observe(duration_s)
+    emit("dag_task", agent=agent, tool=tool, status=status, duration_ms=duration_s * 1000)
+
+
 def record_agent_write(*, action: str, execution: str, risk: str,
                        outcome: str, error_code: str | None = None) -> None:
     metrics.observe_agent_write(
