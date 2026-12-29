@@ -56,6 +56,9 @@ import java.util.concurrent.atomic.AtomicLong;
 public class PythonAgentStream {
 
     private static final String FALLBACK = "助手暂时不可用，请稍后再试。";
+    private static final String WRITE_UNCERTAIN_FALLBACK =
+            "上一条操作已进入执行阶段但回答中断，结果暂不确定。为避免重复操作，系统未自动重试，"
+                    + "请刷新订单/售后页面核对结果后再决定是否重新操作。";
     private static final String STREAM_PATH = "/agent/chat/stream";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
     /** Python 单轮上限 300s，请求超时留余量 */
@@ -180,6 +183,8 @@ public class PythonAgentStream {
 
         boolean doneSeen = false;
         boolean errorSeen = false;
+        boolean writeStarted = false;
+        String failureDetail = "stream_interrupted";
 
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
@@ -262,7 +267,9 @@ public class PythonAgentStream {
                                     errorSeen = true;
                                 }
                                 if ("tool".equals(frameEvent) && taskId != null) {
-                                    markWriteStartedIfNeeded(taskId, leaseToken, frameData);
+                                    if (markWriteStartedIfNeeded(taskId, leaseToken, frameData)) {
+                                        writeStarted = true;
+                                    }
                                 }
                                 sink.raw(raw);
                             }
@@ -295,19 +302,24 @@ public class PythonAgentStream {
             }
 
             if (!doneSeen) {
-                // 上游提前结束（error 或断流）：保证历史里也有一条 assistant 回复
+                // 上游提前结束（error 或断流）：保证历史里也有一条 assistant 回复，且任务状态准确记录失败/待核对
                 if (!errorSeen) {
                     sink.event("error", Map.of("message", "回答中断，请重试"));
                 }
-                persistFallback(conversationId, userMessage, sink, taskId, leaseToken);
+                failureDetail = idleClosed.get() && !errorSeen
+                        ? "stream_idle_timeout"
+                        : (errorSeen ? "upstream_error_frame" : "upstream_closed_without_done");
+                persistFallback(conversationId, userMessage, sink, taskId, leaseToken, writeStarted, failureDetail);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.error("python stream interrupted conversationId={}", conversationId, e);
-            failGracefully(conversationId, userMessage, doneSeen, errorSeen, sink, taskId, leaseToken);
+            failGracefully(conversationId, userMessage, doneSeen, errorSeen, sink, taskId, leaseToken,
+                    writeStarted, "stream_interrupted");
         } catch (Exception e) {
             log.error("python stream failed conversationId={}", conversationId, e);
-            failGracefully(conversationId, userMessage, doneSeen, errorSeen, sink, taskId, leaseToken);
+            failGracefully(conversationId, userMessage, doneSeen, errorSeen, sink, taskId, leaseToken,
+                    writeStarted, e.getClass().getSimpleName() + ": " + e.getMessage());
         }
     }
 
@@ -333,12 +345,12 @@ public class PythonAgentStream {
         }, intervalMillis, intervalMillis, TimeUnit.MILLISECONDS);
     }
 
-    private void markWriteStartedIfNeeded(long taskId, String leaseToken, String frameData) {
+    private boolean markWriteStartedIfNeeded(long taskId, String leaseToken, String frameData) {
         try {
             JsonNode node = objectMapper.readTree(frameData);
             String name = node.path("name").asText("");
             if (!name.startsWith("write:")) {
-                return;
+                return false;
             }
             String action = name.substring("write:".length());
             String actionId = node.path("action_id").asText("");
@@ -347,27 +359,49 @@ public class PythonAgentStream {
             if (!marked) {
                 log.warn("mark support task write started failed taskId={} action={}", taskId, action);
             }
+            return true;
         } catch (Exception e) {
             log.debug("parse write tool event failed: {}", e.toString());
+            return false;
         }
     }
 
     private void failGracefully(int conversationId, MessageVO userMessage, boolean doneSeen, boolean errorSeen,
-                                SseSink sink, Long taskId, String leaseToken) {
+                                SseSink sink, Long taskId, String leaseToken,
+                                boolean writeStarted, String failureDetail) {
         if (doneSeen) {
             return;
         }
         if (!errorSeen) {
             sink.event("error", Map.of("message", "回答中断，请重试"));
         }
-        persistFallback(conversationId, userMessage, sink, taskId, leaseToken);
+        persistFallback(conversationId, userMessage, sink, taskId, leaseToken, writeStarted, failureDetail);
     }
 
     private void persistFallback(int conversationId, MessageVO userMessage, SseSink sink,
-                                 Long taskId, String leaseToken) {
-        MessageVO reply = persistReply(conversationId, userMessage, FALLBACK, null, taskId, leaseToken);
+                                 Long taskId, String leaseToken, boolean writeStarted, String failureDetail) {
+        String content = writeStarted ? WRITE_UNCERTAIN_FALLBACK : FALLBACK;
+        String finalStatus = writeStarted ? "NEEDS_REVIEW" : "FAILED";
+        String detail = writeStarted ? "write_stream_interrupted:" + failureDetail : failureDetail;
+        MessageVO reply = persistTaskFallback(conversationId, userMessage, content, taskId, leaseToken,
+                finalStatus, detail);
         if (reply != null) {
             sink.event("persisted", Map.of("reply", reply));
+        }
+    }
+
+    private MessageVO persistTaskFallback(int conversationId, MessageVO userMessage, String content,
+                                          Long taskId, String leaseToken, String finalStatus, String detail) {
+        try {
+            if (taskId != null && leaseToken != null) {
+                return supportRepository.completeTaskTurn(conversationId, userMessage.getId(), content,
+                        null, taskId, leaseToken, finalStatus, detail);
+            }
+            return persistReply(conversationId, userMessage, content, null, null, null);
+        } catch (Exception e) {
+            log.error("persist fallback failed conversationId={} taskId={} status={}",
+                    conversationId, taskId, finalStatus, e);
+            return null;
         }
     }
 

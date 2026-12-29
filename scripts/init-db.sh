@@ -44,9 +44,13 @@ if [[ "$RESET" -eq 1 && "$FORCE" -ne 1 ]]; then
   exit 2
 fi
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="${REPO_ROOT_OVERRIDE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 MANIFEST="$REPO_ROOT/docs/sql/init/manifest.txt"
 [[ -f "$MANIFEST" ]] || { echo "未找到迁移清单: $MANIFEST" >&2; exit 1; }
+
+strip_cr() {
+  printf '%s' "${1%$'\r'}"
+}
 
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -59,6 +63,7 @@ sha256_file() {
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "[DryRun] 目标库: ${DB_HOST}:${DB_PORT}/${DB_NAME} (user=${DB_USER})"
   while IFS='|' read -r version rel_path desc; do
+    version="$(strip_cr "$version")"; rel_path="$(strip_cr "$rel_path")"; desc="$(strip_cr "$desc")"
     [[ -z "${version// }" || "$version" == \#* ]] && continue
     full="$REPO_ROOT/$rel_path"
     [[ -f "$full" ]] || { echo "迁移文件不存在: $full" >&2; exit 1; }
@@ -110,6 +115,7 @@ SQL
 applied_count=0
 skipped_count=0
 while IFS='|' read -r version rel_path desc; do
+  version="$(strip_cr "$version")"; rel_path="$(strip_cr "$rel_path")"; desc="$(strip_cr "$desc")"
   [[ -z "${version// }" || "$version" == \#* ]] && continue
   full="$REPO_ROOT/$rel_path"
   [[ -f "$full" ]] || { echo "迁移文件不存在: $full" >&2; exit 1; }

@@ -149,6 +149,14 @@ public class FailureEventRepository {
                 truncate(detail, 64), id);
     }
 
+    /** Outbox 重放投递成功后自动收口对应死信记录，避免监控长期停留在 REPLAYED 假告警。 */
+    public int markResolvedByOutboxEventId(String eventId, String detail) {
+        return jdbc.update("UPDATE dead_letter_event SET status = 'RESOLVED', last_replay_result = ?, " +
+                        "updated_at = NOW(3) WHERE source_type = 'OUTBOX' AND source_ref = ? " +
+                        "AND status IN ('OPEN','REPLAYED')",
+                truncate(detail, 64), eventId);
+    }
+
     public int markIgnored(long id, String detail) {
         return jdbc.update("UPDATE dead_letter_event SET status = 'IGNORED', last_replay_result = ?, " +
                         "updated_at = NOW(3) WHERE id = ? AND status = 'OPEN'",

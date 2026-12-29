@@ -353,4 +353,54 @@ class PythonAgentStreamTest {
         assertTrue(text.contains("event: persisted"), text);
         assertEquals(List.of("助手暂时不可用，请稍后再试。"), repo.replies);
     }
+
+    @Test
+    void failedStreamMarksTaskFailedInsteadOfSucceeded() throws Exception {
+        String base = startUpstream(500, "boom");
+        var repo = mock(SupportRepository.class);
+        var saved = new MessageVO();
+        saved.setId(88);
+        saved.setRole("assistant");
+        saved.setContent("助手暂时不可用，请稍后再试。");
+        when(repo.completeTaskTurn(eq(1), eq(10), eq("助手暂时不可用，请稍后再试。"),
+                isNull(), eq(99L), eq("tok-1"), eq("FAILED"), anyString())).thenReturn(saved);
+
+        PythonAgentStream stream = new PythonAgentStream(base, mapper, repo);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        stream.stream(1, userMessage(), 10L, "hi", 7L, 99L, "tok-1").writeTo(out);
+
+        verify(repo).completeTaskTurn(eq(1), eq(10), eq("助手暂时不可用，请稍后再试。"),
+                isNull(), eq(99L), eq("tok-1"), eq("FAILED"), contains("500"));
+        verify(repo, never()).completeTurn(anyInt(), anyInt(), anyString(), any(), anyLong(), anyString());
+    }
+
+    @Test
+    void writeStartedStreamDropMarksTaskNeedsReviewWithSafeMessage() throws Exception {
+        String sse = """
+                event: start
+                data: {"conversation_id":1}
+
+                event: tool
+                data: {"name":"write:order_cancel","action_id":"act-1"}
+
+                """;
+        String base = startUpstream(200, sse);
+        var repo = mock(SupportRepository.class);
+        when(repo.markTaskWriteStarted(101L, "tok-w", "order_cancel", "act-1")).thenReturn(true);
+        var saved = new MessageVO();
+        saved.setId(89);
+        saved.setRole("assistant");
+        saved.setContent("needs review");
+        when(repo.completeTaskTurn(eq(1), eq(10), contains("未自动重试"),
+                isNull(), eq(101L), eq("tok-w"), eq("NEEDS_REVIEW"), anyString())).thenReturn(saved);
+
+        PythonAgentStream stream = new PythonAgentStream(base, mapper, repo);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        stream.stream(1, userMessage(), 10L, "取消订单", 7L, 101L, "tok-w").writeTo(out);
+
+        verify(repo).markTaskWriteStarted(101L, "tok-w", "order_cancel", "act-1");
+        verify(repo).completeTaskTurn(eq(1), eq(10), contains("未自动重试"),
+                isNull(), eq(101L), eq("tok-w"), eq("NEEDS_REVIEW"), contains("write_stream_interrupted"));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("event: error"));
+    }
 }

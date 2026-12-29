@@ -98,6 +98,7 @@ public class OutboxRelay {
                 int rows = outboxRepository.markSent(event.getId(), leaseToken);
                 if (rows == 1) {
                     meterRegistry.counter("outbox.relay.sent").increment();
+                    resolveDeadLetterIfAny(event);
                 } else {
                     // 发布期间租约过期并被其他实例接管：不再覆盖新持有者状态，靠消费幂等兜底
                     meterRegistry.counter("outbox.relay.lease_lost").increment();
@@ -147,6 +148,21 @@ public class OutboxRelay {
         } catch (Exception registerError) {
             log.warn("register outbox dead letter failed eventId={} err={}",
                     event.getEventId(), registerError.toString());
+        }
+    }
+
+    /** 重放或重试投递成功后收口死信表，避免管理端与告警计数长期残留 REPLAYED。 */
+    private void resolveDeadLetterIfAny(OutboxEvent event) {
+        try {
+            int resolved = failureEventRepository.markResolvedByOutboxEventId(
+                    event.getEventId(), "OUTBOX_SENT");
+            if (resolved > 0) {
+                log.info("outbox dead letter auto-resolved eventId={} type={}",
+                        event.getEventId(), event.getEventType());
+            }
+        } catch (Exception resolveError) {
+            log.warn("resolve outbox dead letter failed eventId={} err={}",
+                    event.getEventId(), resolveError.toString());
         }
     }
 

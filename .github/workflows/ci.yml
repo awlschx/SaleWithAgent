@@ -41,6 +41,7 @@ jobs:
 
       - name: Run offline Java unit tests
         run: |
+          chmod +x mvnw
           ./mvnw -B test -Dtest=AdminRbacTest,AfterSaleRuleMetadataServiceTest,AuthInterceptorTest,ElasticsearchProductIndexClientTest,FeishuAlertNotifierTest,KafkaOutboxPublisherTest,OrderShippingAuthorizationTest,ProductSearchServiceTest,PythonAgentStreamTest,SeckillAdminPolicyTest,SeckillAdmissionExistingOrderTest,SeckillCircuitBreakerTest,SecurityP0Test,SupportRetryTest,UserMemoryVectorSyncTest
 
   python-offline:

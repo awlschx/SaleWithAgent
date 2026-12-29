@@ -1,0 +1,181 @@
+# 深星空（SalesWithAgent）全栈本地基础依赖一键编排
+#
+# 分层 Profiles（所有密码/口令均通过根目录 .env 或环境变量注入，禁止硬编码真实密钥）：
+#   - core ：MySQL 8.0 + db-init（自动执行 scripts/init-db.sh）+ Redis 7 + Postgres 16（LangGraph Checkpointer）
+#   - kafka：单节点 KRaft Kafka（OUTBOX_MODE=kafka 时按需启动）
+#   - es   ：带 pinyin 分词的 Elasticsearch 8.17（商品主搜索索引，未启动时 Java 自动降级 MySQL LIKE）
+#
+# 常用命令：
+#   docker compose --profile core up -d
+#   docker compose --profile core --profile es up -d
+#   docker compose --profile core --profile kafka --profile es up -d
+#   docker compose --profile core down            # 停容器保留数据卷
+#   docker compose --profile core down -v         # 停容器并清空数据卷
+#
+# 提示：若本机 3306 已被本地 MySQL 占用，可在 .env 中设置 MYSQL_PORT=13306 并同步调整 DB_URL。
+
+services:
+  mysql:
+    image: ${MYSQL_IMAGE:-mysql:8.0}
+    container_name: saleswithagent-mysql
+    profiles: ["core"]
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-saleswithagent}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+08:00
+    volumes:
+      - mysqldata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$${MYSQL_ROOT_PASSWORD}\" mysqladmin ping -h 127.0.0.1 -u root --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  # 一次性幂等初始化/迁移容器：依赖 MySQL 健康后按 docs/sql/init/manifest.txt 执行建表与迁移
+  # 默认传 --with-seed 导入本地开发测试账号与 12 件代表商品；可通过 INIT_DB_ARGS 覆盖
+  # （例如 INIT_DB_ARGS="--with-seed --with-bulk-products" 或 INIT_DB_ARGS=""）
+  db-init:
+    image: ${MYSQL_IMAGE:-mysql:8.0}
+    container_name: saleswithagent-db-init
+    profiles: ["core"]
+    restart: "no"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_USERNAME: root
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      DB_NAME: ${DB_NAME:-saleswithagent}
+      INIT_DB_ARGS: ${INIT_DB_ARGS:---with-seed}
+    volumes:
+      - ./:/workspace:ro
+    entrypoint:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        if [[ -z "$${DB_PASSWORD}" ]]; then
+          echo "错误：请在 .env 或环境变量中设置 DB_PASSWORD 后再启动。" >&2
+          exit 1
+        fi
+        tr -d '\r' < /workspace/scripts/init-db.sh > /tmp/init-db.sh
+        chmod +x /tmp/init-db.sh
+        # 保留仓库根目录语义：通过 REPO_ROOT_OVERRIDE 指向只读挂载的 /workspace
+        REPO_ROOT_OVERRIDE=/workspace bash /tmp/init-db.sh $${INIT_DB_ARGS}
+
+  redis:
+    image: ${REDIS_IMAGE:-redis:7-alpine}
+    container_name: saleswithagent-redis
+    profiles: ["core"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$${REDIS_PASSWORD}" ]; then
+          exec redis-server --appendonly yes --requirepass "$${REDIS_PASSWORD}"
+        else
+          exec redis-server --appendonly yes
+        fi
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          if [ -n "$${REDIS_PASSWORD}" ]; then
+            redis-cli -a "$${REDIS_PASSWORD}" --no-auth-warning ping | grep -q PONG
+          else
+            redis-cli ping | grep -q PONG
+          fi
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  # LangGraph Python Checkpointer 专用 Postgres（对应 agent-service CHECKPOINT_DB_URL）
+  postgres:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg16}
+    container_name: saleswithagent-postgres
+    profiles: ["core"]
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-agent_checkpoint}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: saleswithagent-kafka
+    profiles: ["kafka"]
+    ports:
+      - "${KAFKA_PORT:-9092}:9092"
+    environment:
+      # 单节点 KRaft，broker + controller 合并；仅用于本地开发
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:${KAFKA_PORT:-9092}
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  elasticsearch:
+    build:
+      context: ./docs
+      dockerfile: elasticsearch/Dockerfile
+    image: saleswithagent/elasticsearch:8.17.0-pinyin
+    container_name: saleswithagent-elasticsearch
+    profiles: ["es"]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: ${ES_JAVA_OPTS:--Xms512m -Xmx512m}
+    ports:
+      - "${ELASTICSEARCH_PORT:-9200}:9200"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9200/_cluster/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+volumes:
+  mysqldata:
+  redisdata:
+  pgdata:
+  esdata:

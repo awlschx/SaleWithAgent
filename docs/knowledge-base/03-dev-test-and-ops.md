@@ -62,7 +62,25 @@ powershell -ExecutionPolicy Bypass -File .\scripts\init-db.ps1 -Database saleswi
 
 > ⚠️ **安全说明**：`-Reset` 删除重建数据库必须同时传入 `-Force`；`02_seed_test_data.sql` 中的测试账号仅限本地开发/测试环境使用，严禁用于生产。
 
-### 1.4 本地启动命令
+### 1.4 一键本地依赖（Docker Compose）
+
+根目录 [docker-compose.yml](../../docker-compose.yml) 按 `profiles` 分层编排基础依赖（全部密码通过 `.env` 注入，不硬编码真实密钥）：
+
+```powershell
+# 核心依赖：MySQL 8.0 + db-init（自动运行 scripts/init-db.sh）+ Redis 7 + Postgres 16（Checkpointer）
+docker compose --profile core up -d
+
+# 按需追加 Elasticsearch（pinyin）与 Kafka（KRaft）
+docker compose --profile core --profile es up -d
+docker compose --profile core --profile kafka --profile es up -d
+
+# 本机若 3306 已被现有 MySQL 占用，可在 .env 设置 MYSQL_PORT=13306 并同步修改 DB_URL
+# 控制初始化参数：INIT_DB_ARGS="--with-seed --with-bulk-products"（默认 --with-seed）
+```
+
+> **Postgres 连接串变量**：`.env` 中还需设置 `POSTGRES_PASSWORD`（供 Checkpointer 容器使用），Python 侧对应 `CHECKPOINT_DB_URL=postgresql://postgres:<password>@127.0.0.1:5432/agent_checkpoint`。
+
+### 1.5 本地启动命令
 
 ```powershell
 # 终端 1：启动 Java 后端（8080，需先配置上述必填环境变量）

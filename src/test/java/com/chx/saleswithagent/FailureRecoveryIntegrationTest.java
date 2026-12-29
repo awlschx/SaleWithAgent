@@ -1,6 +1,7 @@
 package com.chx.saleswithagent;
 
 import com.chx.saleswithagent.Outbox.OutboxEvent;
+import com.chx.saleswithagent.Outbox.OutboxRelay;
 import com.chx.saleswithagent.Outbox.OutboxRepository;
 import com.chx.saleswithagent.Repository.FailureEventRepository;
 import com.chx.saleswithagent.Result.PageResult;
@@ -34,6 +35,8 @@ class FailureRecoveryIntegrationTest {
     private FailureEventRepository failureEventRepository;
     @Resource
     private OutboxRepository outboxRepository;
+    @Resource
+    private OutboxRelay outboxRelay;
     @Resource
     private JdbcTemplate jdbc;
 
@@ -121,5 +124,28 @@ class FailureRecoveryIntegrationTest {
         assertEquals("KAFKA_DLT", item.getSourceType());
         assertEquals("order-events", item.getOriginalTopic());
         assertEquals("INCONSISTENT", failureRecoveryService.consistency(item.getId()).getConsistencyStatus());
+    }
+
+    @Test
+    void replayedOutboxDeliveryAutoResolvesDeadLetterRecord() {
+        String eventId = insertOutboxFailure("3");
+        OutboxEvent event = outboxRepository.findByEventId(eventId);
+        assertNotNull(event);
+        failureEventRepository.registerOutboxFailure(event, "simulated outage");
+
+        FailureEventVO item = failureRecoveryService.list("OPEN", "OUTBOX", 1, 50).getItems().stream()
+                .filter(v -> eventId.equals(v.getEventId())).findFirst().orElse(null);
+        assertNotNull(item);
+        FailureEventVO replayed = failureRecoveryService.replay(item.getId(), 9001L, "auto-resolve-" + UUID.randomUUID());
+        assertEquals("REPLAYED", replayed.getStatus());
+
+        // 执行一次真实 OutboxRelay 投递成功后，死信记录应自动收口为 RESOLVED
+        outboxRelay.relay();
+
+        assertEquals(OutboxRepository.STATUS_SENT, outboxRepository.findByEventId(eventId).getStatus());
+        FailureEventRepository.FailureEvent after = failureEventRepository.findById(item.getId());
+        assertNotNull(after);
+        assertEquals("RESOLVED", after.status());
+        assertEquals("OUTBOX_SENT", after.lastReplayResult());
     }
 }

@@ -19,7 +19,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -163,6 +165,41 @@ class ElasticsearchProductIndexClientTest {
         assertTrue(request.path("sort").path(0).has("_score"),
                 "关键词搜索默认按相关性排序，而不是 id 升序");
         assertTrue(request.path("sort").path(1).has("id"));
+    }
+
+    @Test
+    void outageEntersCooldownAndRecoversAfterRestart() throws Exception {
+        int port = server.getAddress().getPort();
+        ProductSearchProperties properties = new ProductSearchProperties();
+        properties.setUrl("http://127.0.0.1:" + port);
+        properties.setIndex("products_search");
+        properties.setConnectTimeoutMs(300);
+        properties.setRequestTimeoutMs(500);
+        properties.setCooldownSeconds(1);
+        ElasticsearchProductIndexClient client = new ElasticsearchProductIndexClient(properties, objectMapper);
+
+        ProductQueryDTO query = new ProductQueryDTO();
+        query.setQ("耳机");
+        query.setPage(1);
+        query.setSize(5);
+
+        // 1) ES 正常时走 ES 命中
+        assertEquals(2L, client.search(query).total());
+        assertTrue(client.isAvailable());
+
+        // 2) 停掉 ES：抛不可用异常并进入冷却期
+        server.stop(0);
+        assertThrows(com.chx.saleswithagent.Search.ProductSearchUnavailableException.class,
+                () -> client.search(query));
+        assertFalse(client.isAvailable());
+
+        // 3) ES 在原端口重启：冷却期过后自动恢复并重新走 ES
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        server.createContext("/", this::handle);
+        server.start();
+        Thread.sleep(1150);
+        assertTrue(client.isAvailable());
+        assertEquals(2L, client.search(query).total());
     }
 
     private void handle(HttpExchange exchange) throws IOException {
