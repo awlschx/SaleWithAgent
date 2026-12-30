@@ -215,7 +215,7 @@ Comps.OrderDetail = {
   },
   template: `<div class="od-detail">
     <div class="od-bar">
-      <a @click="back">← 返回订单列表</a>
+      <a href="#/me/orders">← 返回订单列表</a>
       <button class="od-refresh" type="button" :disabled="refreshing" @click="refresh">{{ refreshing ? '同步中…' : '刷新状态' }}</button>
     </div>
 
@@ -246,9 +246,9 @@ Comps.OrderDetail = {
           <div class="sp" v-if="error">状态刷新失败：{{ error }}，可点击右上角刷新重试。</div>
         </div>
         <div class="od-actions">
-          <button type="button" v-if="d.st==='待支付'" class="pri" :disabled="busy" @click="pay">确认支付</button>
-          <button type="button" v-if="canCancel" :disabled="busy || hasActiveAfterSale" :title="hasActiveAfterSale ? '存在进行中的售后，暂不能取消订单' : ''" @click="cancel">{{ busy ? '处理中…' : '取消订单' }}</button>
-          <button type="button" v-if="canReceive" class="pri" :disabled="busy" @click="receive">{{ busy ? '处理中…' : '确认收货' }}</button>
+          <order-action v-if="d.st==='待支付'" class="pri" :disabled="busy" action="pay" :order="d" :key="d.no+'-pay'" @confirm="pay"></order-action>
+          <order-action v-if="canCancel" :disabled="busy || hasActiveAfterSale" :title="hasActiveAfterSale ? '存在进行中的售后，暂不能取消订单' : ''" action="cancel" :order="d" :key="d.no+'-cancel'" @confirm="cancel"></order-action>
+          <order-action v-if="canReceive" class="pri" :disabled="busy" action="receive" :order="d" :key="d.no+'-receive'" @confirm="receive"></order-action>
           <button type="button" v-if="canReorder" :disabled="busy" @click="again">再次购买</button>
           <button type="button" v-if="canApplyAfterSale" class="pri" :disabled="busy || applyOpen" @click="applyOpen=true">申请售后</button>
         </div>
@@ -263,11 +263,11 @@ Comps.OrderDetail = {
 
       <div class="od-section">
         <h4>商品清单</h4>
-        <div class="oi" v-for="i in d.items" :key="i.orderItemId || (i.id+i.spec)" @click="go('#/item/'+i.id)">
-          <thumb :p="byId(i.id)||{h:0,c:'商品'}"></thumb>
+        <div class="oi" tabindex="0" @keydown.enter.self="go('#/item/'+i.id)" v-for="i in d.items" :key="i.orderItemId || (i.id+i.spec)" @click="go('#/item/'+i.id)">
+          <thumb :p="byId(i.id)||i"></thumb>
           <div>
             <div style="font-weight:600">{{ i.n || byId(i.id)?.n || '商品 '+i.id }}</div>
-            <div class="sp">{{ i.spec || '默认规格' }}<a v-if="d.st==='已完成' && !i.reviewed" class="rvlink" style="margin-left:10px" @click.stop="openReview(i)">撰写评价 ›</a></div>
+            <div class="sp">{{ i.spec || '默认规格' }}<button v-if="d.st==='已完成' && !i.reviewed" class="rvlink" style="margin-left:10px" @click.stop="openReview(i)">撰写评价 ›</button></div>
           </div>
           <div><b>¥{{ i.price }}</b><br><span class="sp">× {{ i.qty }}</span></div>
         </div>
@@ -284,7 +284,7 @@ Comps.OrderDetail = {
         <div class="sm t"><span>商品总额</span><b>¥{{ d.sub }}</b></div>
         <div class="sm t"><span>运费</span><b>{{ d.ship > 0 ? '¥' + d.ship : '包邮' }}</b></div>
         <div class="sm t" v-if="d.off > 0"><span>优惠抵扣</span><b>-¥{{ d.off }}</b></div>
-        <div class="sm t"><span>实付金额</span><b>¥{{ d.pay }}</b></div>
+        <div class="sm t"><span>{{ d.st==='待支付'?'应付金额':d.st==='已取消'?'订单金额':'实付金额' }}</span><b>¥{{ d.pay }}</b></div>
       </div>
 
       <div class="od-section" v-if="afterSales.length">
@@ -295,7 +295,7 @@ Comps.OrderDetail = {
           <div class="sp">申请金额 ¥{{ t.applyAmount }}<template v-if="t.refundAmount != null"> · 退款金额 ¥{{ t.refundAmount }}</template></div>
           <div class="sp" v-if="t.reviewRemark">审核备注：{{ t.reviewRemark }}</div>
         </div>
-        <a class="rvlink" style="margin-top:8px" @click="go('#/me/aftersales')">查看全部售后记录 / 填写退货物流 ›</a>
+        <a class="rvlink" style="margin-top:8px" href="#/me/aftersales">查看全部售后记录 / 填写退货物流 ›</a>
       </div>
 
       <div class="od-times">

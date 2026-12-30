@@ -1,5 +1,5 @@
 Comps.AddressPanel = {
-  data: () => ({ editing: null, focusAddressId: '' }),
+  data: () => ({ editing: null, removing: null, focusAddressId: '' }),
   async mounted() {
     const preset = Store.uiPreset;
     const needFresh = preset && ['address_edit', 'address_delete', 'address_set_default'].includes(preset.kind);
@@ -31,7 +31,12 @@ Comps.AddressPanel = {
       const id = await Addr.save(a);
       if (id != null) { this.editing = null; toast('地址已保存'); }
     },
-    del(id) { return Addr.del(id); },
+    async remove() {
+      if (!this.removing || Store.pending.address) return;
+      const id = this.removing.id;
+      await Addr.del(id);
+      if (!Store.addrs.some(a => a.id === id)) this.removing = null;
+    },
     setDef(a) { return Addr.setDefault(a.id); },
   },
   template: `<div>
@@ -47,17 +52,23 @@ Comps.AddressPanel = {
         <div class="ad-top"><b>{{ a.name }}</b> <span class="sp">{{ a.phone }}</span><em v-if="a.def">默认</em></div>
         <div class="ad-addr">{{ a.region }} {{ a.detail }}</div>
         <div class="ab">
-          <a @click="editing=a">编辑</a>
-          <a @click="del(a.id)">删除</a>
-          <a v-if="!a.def" @click="setDef(a)">设为默认</a>
+          <button @click="editing=a">编辑</button>
+          <button @click="removing=a">删除</button>
+          <button v-if="!a.def" :disabled="S.pending.address" @click="setDef(a)">设为默认</button>
         </div>
       </div>
     </div>
 
-    <div class="ad-form-card" v-if="editing">
-      <h4>{{ editing.id ? '编辑收货地址' : '新增收货地址' }}</h4>
+    <button class="go" type="button" v-if="S.addrs.length" :disabled="S.pending.address" @click="editing={}">+ 新增收货地址</button>
+    <shop-dialog v-if="editing" :title="editing.id?'编辑收货地址':'新增收货地址'" :busy="S.pending.address" @dismiss="editing=null">
       <addr-form :key="editing.id||'new'" :value="editing" @save="save" @cancel="editing=null"></addr-form>
-    </div>
-    <button class="go" type="button" v-else-if="S.addrs.length" :disabled="S.pending.address" @click="editing={}">+ 新增收货地址</button>
+    </shop-dialog>
+    <shop-dialog v-if="removing" title="删除收货地址？" :busy="S.pending.address" @dismiss="removing=null">
+      <p>{{removing.name}} · {{removing.region}} {{removing.detail}}</p>
+      <template #footer>
+        <button class="shop-secondary" :disabled="S.pending.address" @click="removing=null">保留地址</button>
+        <button class="shop-primary" :disabled="S.pending.address" @click="remove">确认删除</button>
+      </template>
+    </shop-dialog>
   </div>`,
 };

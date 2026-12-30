@@ -92,25 +92,25 @@
     },
     template: `<div class="admin-page">
       <div class="admin-page-head">
-        <div><h1>告警历史</h1><p>巡检每 30 秒同步一次；告警触发自动建记录，指标恢复自动置为已恢复。确认或静默只停止飞书重复提醒，不改变告警状态。</p></div>
+        <div><h1>告警历史</h1><p>每 30 秒巡检一次。确认或静默仅停止重复提醒，指标恢复后系统自动关闭告警。</p></div>
         <label class="admin-check"><input type="checkbox" v-model="auto"> 自动刷新</label>
         <button class="admin-btn" :disabled="loading" @click="loadList()">{{ loading ? '加载中…' : '刷新' }}</button>
       </div>
       <div class="admin-filter">
-        <select v-model="status" @change="search">
+        <select aria-label="状态" v-model="status" @change="search">
           <option value="ALL">全部状态</option><option value="OPEN">未恢复</option><option value="RESOLVED">已恢复</option>
         </select>
-        <select v-model.number="days" @change="search">
+        <select aria-label="时间范围" v-model.number="days" @change="search">
           <option :value="7">近 7 天</option><option :value="30">近 30 天</option><option :value="90">近 90 天</option><option :value="365">近 365 天</option>
         </select>
-        <input v-model.trim="keyword" placeholder="告警 key / 类型 / 内容" @keyup.enter="search">
-        <button class="admin-btn" :disabled="loading" @click="search">搜索</button>
+        <input type="search" v-model.trim="keyword" placeholder="告警 key / 类型 / 内容" aria-label="告警 key / 类型 / 内容" @keyup.enter="search">
+        <button class="admin-btn" :disabled="loading" @click="search"><admin-icon name="search"/>搜索</button>
         <button class="admin-btn ghost" @click="resetFilter">重置</button>
       </div>
-      <div v-if="error" class="admin-error">{{ error }} <button class="admin-link" @click="loadList()">重试</button></div>
+      <div v-if="error" class="admin-error" role="alert">{{ error }} <button class="admin-link" @click="loadList()">重试</button></div>
       <div v-if="loading && !list.length" class="admin-empty">告警历史加载中…</div>
       <div v-else-if="!list.length" class="admin-empty">暂无告警记录</div>
-      <table v-else class="admin-table">
+      <div v-else class="table-scroll"><table v-columns class="admin-table">
         <thead><tr><th>ID</th><th>首次触发</th><th>级别</th><th>告警</th><th>状态</th><th>最近发生 / 恢复</th><th>处置</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="a in list" :key="a.id">
@@ -142,25 +142,25 @@
             </td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
       <div class="admin-pager" v-if="total > 0">
         <span>共 {{ total }} 条 · 第 {{ page }} / {{ totalPages }} 页</span>
         <button class="admin-btn small" :disabled="page <= 1 || loading" @click="changePage(-1)">上一页</button>
         <button class="admin-btn small" :disabled="page >= totalPages || loading" @click="changePage(1)">下一页</button>
       </div>
 
-      <div v-if="ackDlg" class="admin-mask top" @click.self="closeAck"><div class="admin-modal" role="dialog">
+      <div v-if="ackDlg" v-layer class="admin-mask top" @click.self="closeAck"><div class="admin-modal" role="dialog">
         <div class="admin-modal-head"><h2>确认告警</h2><button class="admin-x" :disabled="saving" @click="closeAck">×</button></div>
         <p>{{ ackDlg.alert.message }}</p>
-        <div class="admin-note">确认后该告警在恢复前不再重复发送飞书提醒；告警本身仍保持未恢复状态，直至指标正常。</div>
+        <div class="admin-note">确认后，在指标恢复前，飞书将停止发送此告警的重复提醒。</div>
         <label class="admin-field wide"><span>确认备注（可选）</span><input v-model.trim="ackNote" maxlength="255" placeholder="例如：已安排排查活动库存" :disabled="saving"></label>
         <div class="admin-modal-actions"><button class="admin-btn" :disabled="saving" @click="closeAck">取消</button><button class="admin-btn primary" :disabled="saving" @click="submitAck">{{ saving ? '提交中…' : '确认告警' }}</button></div>
       </div></div>
 
-      <div v-if="silenceDlg" class="admin-mask top" @click.self="closeSilence"><div class="admin-modal" role="dialog">
+      <div v-if="silenceDlg" v-layer class="admin-mask top" @click.self="closeSilence"><div class="admin-modal" role="dialog">
         <div class="admin-modal-head"><h2>静默告警</h2><button class="admin-x" :disabled="saving" @click="closeSilence">×</button></div>
         <p>{{ silenceDlg.alert.message }}</p>
-        <div class="admin-note">静默只停止飞书提醒，不改变告警状态；静默到期后若告警仍未恢复，会重新发送提醒。</div>
+        <div class="admin-note">静默到期后，若告警仍未恢复，飞书将继续发送提醒。</div>
         <div class="admin-form-grid">
           <label class="admin-field"><span>静默时长</span><select v-model.number="silenceMinutes" :disabled="saving"><option v-for="o in silenceOptions" :key="o.value" :value="o.value">{{ o.label }}</option></select></label>
           <label class="admin-field wide"><span>静默原因</span><input v-model.trim="silenceReason" maxlength="255" placeholder="必填，例如：已知晓，正在处理" :disabled="saving"></label>

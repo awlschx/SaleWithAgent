@@ -111,8 +111,9 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Run frontend SSE and seckill checks
+      - name: Run frontend catalog, SSE and seckill checks
         run: |
+          node agent-service/scripts/test_frontend_catalog.cjs
           node agent-service/scripts/test_frontend_sse.cjs
           node agent-service/scripts/test_frontend_seckill.cjs
 

@@ -32,7 +32,7 @@ Comps.CouponPanel = {
   },
   template: `<div>
     <div class="chips">
-      <a v-for="t in [['ok','可使用 ('+ok.length+')'],['dead','已使用 / 已过期 ('+dead.length+')'],['pool','领券中心 ('+pool.length+')']]" :key="t[0]" :class="{on:f===t[0]}" @click="f=t[0]">{{ t[1] }}</a>
+      <button class="filter-option" v-for="t in [['ok','可使用 ('+ok.length+')'],['dead','已使用 / 已过期 ('+dead.length+')'],['pool','领券中心 ('+pool.length+')']]" :key="t[0]" :class="{on:f===t[0]}" @click="f=t[0]">{{ t[1] }}</button>
     </div>
 
     <div class="cpl two" v-if="f==='ok' && ok.length"><coupon-card v-for="c in ok" :key="c.uid" :c="c"><button type="button" @click="go('#/')">去使用</button></coupon-card></div>
@@ -47,7 +47,7 @@ Comps.CouponPanel = {
     <div class="state-box" v-if="f==='dead'&&!dead.length">
       <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       <div class="state-title">没有已使用或过期的优惠券</div>
-      <div class="state-sub">历史核销与过期券会自动归档于此</div>
+      <div class="state-sub">用过和过期的优惠券会显示在这里</div>
     </div>
 
     <div class="cpl two" v-if="f==='pool' && pool.length"><coupon-card :class="{focus: focusCouponId && String(c.id)===focusCouponId}" v-for="c in pool" :key="c.id" :c="c"><button type="button" :disabled="S.pending.coupon||Coupons.owned(c)" @click="Coupons.claim(c)">{{ Coupons.owned(c) ? '已领取' : '立即领取' }}</button></coupon-card></div>

@@ -131,7 +131,9 @@ flowchart TD
 ### 4.1 商城前台（`index.html`）
 
 - **运行时与基础层**：`vendor/vue.global.prod.js`、`js/utils.js`、`js/api.js`（唯一 HTTP/SSE 传输层，带 `Bearer`、401 清理与 `streamSupportMessage`）、`js/data.js`（仅展示配置与目录缓存）、`js/store.js`（`Catalog/Cart/Coupons/Addr/Orders/Fav/Auth` 域对象）、`js/router.js`（hash 路由）、`js/app.js`（挂载与 `bootstrap()`）。
-- **样式与静态图**：`css/base.css`、`css/pages.css`、`img/support-avatar.png`、`img/support-chat-bg.webp`、`fonts/zen-kaku-gothic-new-*.woff2`。
+- **样式**：`css/base.css` 定义主题变量、公共控件与状态，`css/storefront.css` 负责导航、轮播和商品网格，`css/pages.css` 负责账户、订单、售后与秒杀，`css/purchase.css` 负责登录、商详和交易弹窗，`css/service.css` 负责客服与消息。
+- **目录分类**：`HomeView.js` 使用 `GET /api/categories` 返回的分类名称，按原值传给 `GET /api/products?cat=...`。分类由商品表聚合，新增类别随目录加载进入「更多分类」。
+- **图标与图片**：`js/components/Icon.js` 注册 `s-icon`，`img/orbit.svg` 是两端共用标志。访客使用 `js/data.js` 配置的本地轮播（`img/studio.webp`、`room.webp`、`run.webp`），登录后优先读取后台配置。`Thumb.js` 优先展示服务端商品图，缺图或加载失败时按品名匹配 `img/catalog/` 中标注的示意图，无匹配时使用分类图标。示意图不参与商品数据、规格或定价。
 - **视图组件（`js/components/`）**：
   - 浏览与导购：`HomeView.js`、`ProductCard.js`、`Thumb.js`、`Detail.js`、`SeckillView.js`、`ReviewForm.js`
   - 交易与账户：`CartDrawer.js`、`Checkout.js`、`OrderPanel.js`、`OrderDetail.js`、`AfterSalePanel.js`、`AfterSaleForm.js`、`AddressPanel.js`、`AddrForm.js`、`CouponPanel.js`、`CouponCard.js`、`FavoritesView.js`、`FavPanel.js`、`Me.js`、`LoginView.js`、`BottomNav.js`
@@ -139,7 +141,7 @@ flowchart TD
 
 ### 4.2 管理后台（`admin/index.html`）
 
-- **入口与传输层**：`admin/api.js`（管理员 `typ=ADMIN` JWT）、`admin/app.js`、`admin/admin.css`、`admin/seckill.html`。
+- **入口与传输层**：`admin/api.js`（管理员 `typ=ADMIN` JWT）、`admin/app.js`（权限导航、快捷查找与手机抽屉）、`admin/components/ui.js`、`admin/admin.css`、`admin/seckill.html`。
 - **业务与运维页面（`admin/components/`）**：
   - 监控与运维：`dashboard.js`（总览）、`business.js`（经营看板/GMV 趋势）、`alerts.js`（告警历史/确认/静默）、`failures.js`（死信故障恢复与重放审计）、`reconcile.js`（秒杀对账差异与冻结隔离）
   - 业务管理：`activities.js`（秒杀活动）、`aftersales.js`（售后审核）、`orders.js`、`products.js`、`coupons.js`、`banners.js`、`admin-users.js`（四类管理员 RBAC 账号）

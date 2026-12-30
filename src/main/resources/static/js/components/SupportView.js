@@ -2,11 +2,12 @@
 const SUPPORT_AGENT_AVATAR = 'img/support-avatar.png';
 
 const SUPPORT_QUICK_PROMPTS = [
-  { tag: '智能导购', label: '推荐 300 元内耳机', text: '推荐一款 300 元以内的蓝牙耳机' },
-  { tag: '订单查询', label: '查最近订单状态', text: '帮我查一下最近的订单状态' },
-  { tag: '售后政策', label: '退货退款时效规则', text: '签收后多久可以申请退货退款？' },
-  { tag: '领券助手', label: '查看可领优惠券', text: '看看现在有什么可领的优惠券' },
-  { tag: '购物车', label: '查看我的购物车', text: '查看我购物车里的商品' },
+  { icon: 'bag', label: '挑选商品', text: '推荐一款 300 元以内的蓝牙耳机' },
+  { icon: 'box', label: '查询订单', text: '我最近的订单发货了吗？' },
+  { icon: 'refund', label: '退货退款', text: '签收后多久可以申请退货退款？' },
+  { icon: 'ticket', label: '领取优惠', text: '现在有哪些优惠券可以领？' },
+  { icon: 'cart', label: '查看购物车', text: '查看我购物车里的商品' },
+  { icon: 'price', label: '试算到手价', text: '购物车里选中的商品用哪张券最省？' },
 ];
 
 /* 纯前端无依赖安全富文本渲染：先全量转义 HTML，再识别【引用】、列表、加粗与单号代码片段 */
@@ -308,11 +309,12 @@ Comps.SupportView = {
       olderCursor: {},
       hasMoreById: {},
       olderLoading: false,
-      quoteTarget: null,
+      quotesById: {},
       ctxMenu: null,
     };
   },
   computed: {
+    guest() { return !Store.user && !Store.token; },
     activeConversation() {
       return this.conversations.find(item => item.id === this.activeId) || null;
     },
@@ -323,9 +325,13 @@ Comps.SupportView = {
       get() { return this.drafts[this.activeId] || ''; },
       set(value) { if (this.activeId) this.drafts[this.activeId] = value; },
     },
+    quoteTarget: {
+      get() { return this.quotesById[this.activeId] || null; },
+      set(value) { if (this.activeId) this.quotesById[this.activeId] = value; },
+    },
     sending() { return !!this.sendingById[this.activeId]; },
     canSend() {
-      return !!this.activeConversation && !this.sending && !this.messagesLoading
+      return !!this.activeConversation && !this.sending && !this.messagesLoading && !this.messagesError
         && !!this.currentDraft.trim() && this.currentDraft.length <= 500;
     },
   },
@@ -334,13 +340,28 @@ Comps.SupportView = {
     document.title = '官方客服 - 深星空';
     try { this.collapsed = localStorage.getItem('sg_support_sidebar') === 'collapsed'; } catch (e) {}
     this.onGlobalClose = () => this.closeMessageMenu();
-    this.onGlobalKeydown = (event) => { if (event.key === 'Escape') this.closeMessageMenu(); };
+    this.onGlobalKeydown = (event) => {
+      if (event.key !== 'Escape') return;
+      if (this.ctxMenu) this.closeMessageMenu();
+      else if (this.mobileListOpen) this.closeMobileList();
+    };
     this.onOperationCardRemoved = (event) => this.removeCardMessage(event && event.detail);
+    this.mobileLayout = matchMedia('(max-width: 760px)');
+    this.mobileLayout.addEventListener('change', this.closeMobileList);
     document.addEventListener('click', this.onGlobalClose);
     document.addEventListener('keydown', this.onGlobalKeydown);
     window.addEventListener('scroll', this.onGlobalClose, true);
     window.addEventListener('sg:operation-card-removed', this.onOperationCardRemoved);
-    this.loadConversations();
+    if (!this.guest) {
+      /* 编辑多行、引用消息或旋转设备时仅让原本在底部的用户跟随新高度。 */
+      if (typeof ResizeObserver !== 'undefined') {
+        this.chatResize = new ResizeObserver(() => {
+          if (this.stickToBottom && !this.messagesLoading && this.messages.length) this.scrollToLatest(false);
+        });
+        this.chatResize.observe(this.$refs.chatScroll);
+      }
+      this.loadConversations();
+    }
   },
   beforeUnmount() {
     this.listRequest += 1;
@@ -351,6 +372,8 @@ Comps.SupportView = {
     supportStreams.clear();
     document.removeEventListener('click', this.onGlobalClose);
     document.removeEventListener('keydown', this.onGlobalKeydown);
+    this.mobileLayout.removeEventListener('change', this.closeMobileList);
+    this.chatResize?.disconnect();
     window.removeEventListener('scroll', this.onGlobalClose, true);
     window.removeEventListener('sg:operation-card-removed', this.onOperationCardRemoved);
     document.title = this.previousTitle || '深星空';
@@ -359,21 +382,26 @@ Comps.SupportView = {
     formatBubble(text) {
       return renderSupportBubbleHtml(text);
     },
-    streamStageTag(status) {
-      const s = String(status || '');
-      if (s.includes('确认')) return '等待确认';
-      if (s.includes('核对回复') || s.includes('整理') || s.includes('重新')) return '安全校验';
-      if (s.includes('处理操作')) return '执行操作';
-      if (s.includes('检索') || s.includes('查询') || s.includes('核算') || s.includes('核对') || s.includes('工具')) return '工具调用';
-      return '智能路由';
+    openMobileList() {
+      this.mobileListOpen = true;
+      this.$nextTick(() => this.$refs.closeList?.focus());
     },
-    pickPrompt(promptText, sendNow = false) {
+    closeMobileList() {
+      if (!this.mobileListOpen) return;
+      this.mobileListOpen = false;
+      this.$nextTick(() => this.$refs.openList?.focus());
+    },
+    pickPrompt(promptText) {
       if (!this.activeConversation || this.sending || this.messagesLoading) return;
-      this.currentDraft = promptText;
+      const draft = this.currentDraft.trim();
+      const keepDraft = draft && !this.quickPrompts.some(q => q.text === draft);
+      const text = keepDraft ? draft + '\n' + promptText : promptText;
+      if (text.length > 500) { toast('请先缩短输入内容'); return; }
+      this.currentDraft = text;
+      this.$refs.composer?.focus();
       this.$nextTick(() => {
         this.resizeComposer();
-        if (sendNow) this.send();
-        else this.$refs.composer?.focus();
+        this.$refs.composer?.setSelectionRange(text.length, text.length);
       });
     },
     canUseDemo(error) {
@@ -442,7 +470,7 @@ Comps.SupportView = {
       if (!id) return;
       const changed = this.activeId !== id;
       this.activeId = id;
-      this.mobileListOpen = false;
+      this.closeMobileList();
       this.showLatest = false;
       this.stickToBottom = true;
       if (changed) this.messagesError = '';
@@ -456,7 +484,7 @@ Comps.SupportView = {
         this.messagesLoading = false;
         this.messagesError = '';
         this.markRead(id);
-        this.$nextTick(() => this.scrollToLatest(false));
+        this.$nextTick(() => { if (this.messages.length) this.scrollToLatest(false); });
         return;
       }
       const requestId = ++this.messageRequest;
@@ -471,7 +499,7 @@ Comps.SupportView = {
         this.olderCursor[id] = data.nextCursor || '';
         this.hasMoreById[id] = !!data.hasMore;
         this.stickToBottom = true;
-        this.$nextTick(() => this.scrollToLatest(false));
+        this.$nextTick(() => { if (this.messages.length) this.scrollToLatest(false); });
         this.markRead(id);
       } catch (error) {
         if (requestId !== this.messageRequest || this.activeId !== id) return;
@@ -928,14 +956,14 @@ Comps.SupportView = {
       this.showLatest = false;
     },
     refreshMessages() {
-      if (this.activeId && !this.messagesLoading) this.loadMessages(this.activeId, true);
+      if (this.activeId && !this.messagesLoading && !this.sending) this.loadMessages(this.activeId, true);
     },
     isUser(message) { return String(message.senderType).toUpperCase() === 'USER'; },
     agentAvatar(conversation) {
       return (conversation && conversation.avatar) || SUPPORT_AGENT_AVATAR;
     },
-    statusText(status) { return ({ ONLINE: '在线服务中', BUSY: '繁忙', OFFLINE: '离线' })[status] || '离线'; },
     messageStatus(message) {
+      if (this.sending && message.status === 'AWAITING_REPLY') return '已发送';
       return ({ SENDING: '发送中', FAILED: '发送失败', AWAITING_REPLY: '已发送，回复待确认', DEMO: '仅本地演示', READ: '已读', SENT: '已送达' })[message.status] || '已送达';
     },
     formatTime(timestamp) {
@@ -970,172 +998,166 @@ Comps.SupportView = {
       if (!timestamp) return '';
       const date = new Date(timestamp);
       if (Number.isNaN(date.getTime())) return '';
-      return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
-        + `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+      if (date.toDateString() === new Date().toDateString()) return '今天';
+      return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
     },
   },
-  template: `<div class="w pg support-page">
-  <div class="crumb"><a @click="go('#/')">首页</a> / 帮助中心 / <span>官方智能客服</span></div>
-  <section class="support-shell" :class="{ collapsed, 'mobile-open': mobileListOpen }" aria-label="官方客服会话">
-    <button v-if="mobileListOpen" class="support-list-mask" aria-label="关闭客服列表" @click="mobileListOpen=false"></button>
-    <aside id="support-conversation-list" class="support-sidebar" aria-label="用户接触过的官方客服列表">
-      <div class="support-side-head">
-        <div class="support-side-title">
-          <span class="support-brand-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 13v-2a8 8 0 0 1 16 0v2"></path><path d="M4 13a2 2 0 0 1 2-2h1v6H6a2 2 0 0 1-2-2v-2ZM20 13a2 2 0 0 0-2-2h-1v6h1a2 2 0 0 0 2-2v-2ZM17 17c0 2-2 3-5 3"></path></svg></span>
-          <div class="support-side-heading"><h2>官方客服</h2><p v-if="!loadingConversations && !conversationError">{{ conversations.length }} / {{ conversationLimit }} 个对话</p></div>
-        </div>
-        <button class="support-icon-btn support-collapse" type="button" :aria-expanded="!collapsed" :aria-label="collapsed ? '展开客服列表' : '收起客服列表'" :title="collapsed ? '展开客服列表' : '收起客服列表'" @click="toggleSidebar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m14 7-5 5 5 5"></path><path d="M20 4v16"></path></svg>
+  template: `<div class="w svc svc-support">
+  <section v-if="guest" class="svc-guest" aria-labelledby="support-greeting">
+    <span class="svc-portrait"><img :src="agentAvatar()" alt=""></span>
+    <p class="svc-caption">深星空智能客服</p>
+    <h1 id="support-greeting">你好，需要什么帮助？</h1>
+    <p>登录后可挑选商品、查询订单或咨询退换货。</p>
+    <div class="svc-links">
+      <a class="svc-primary" href="#/login/support">登录后咨询 <s-icon name="next"/></a>
+      <a class="svc-secondary" href="#/">返回商城</a>
+    </div>
+  </section>
+  <section v-else class="svc-frame" :class="{ 'is-narrow': collapsed, 'is-open': mobileListOpen }" aria-label="官方客服">
+    <button v-if="mobileListOpen" class="svc-mask" tabindex="-1" aria-label="关闭对话列表" @click="closeMobileList"></button>
+    <aside id="support-conversation-list" class="svc-side" aria-label="客服对话列表">
+      <div class="svc-side-head">
+        <h2>我的对话 <small v-if="!loadingConversations && !conversationError">{{ conversations.length }} / {{ conversationLimit }}</small></h2>
+        <button class="svc-icon svc-fold" type="button" :aria-expanded="!collapsed" :aria-label="collapsed ? '展开对话列表' : '收起对话列表'" :title="collapsed ? '展开对话列表' : '收起对话列表'" @click="toggleSidebar">
+          <s-icon name="sidebar"/>
         </button>
+        <button ref="closeList" class="svc-icon svc-mobile" type="button" aria-label="关闭对话列表" @click="closeMobileList"><s-icon name="close"/></button>
       </div>
-
-      <button class="support-new-conversation" type="button" :disabled="creatingConversation || loadingConversations || !!conversationError || conversations.length >= conversationLimit" :title="conversations.length >= conversationLimit ? '已达到 8 个对话上限' : '新建对话'" aria-label="新建客服对话" @click="createConversation">
-        <span aria-hidden="true">＋</span><span class="support-new-label">{{ conversations.length >= conversationLimit ? '已达到对话上限' : (creatingConversation ? '正在创建…' : '新建对话') }}</span>
+      <button class="svc-new" type="button" :disabled="creatingConversation || loadingConversations || !!conversationError || conversations.length >= conversationLimit" :title="conversations.length >= conversationLimit ? '已达到 8 个对话上限' : '新建对话'" aria-label="新建客服对话" @click="createConversation">
+        <s-icon name="add"/><span>{{ conversations.length >= conversationLimit ? '已达到对话上限' : (creatingConversation ? '正在创建…' : '新建对话') }}</span>
       </button>
-      <div v-if="loadingConversations" class="support-list support-list-state" aria-label="正在加载客服列表">
-        <div v-for="i in 4" :key="i" class="support-conversation-skeleton"><i></i><span><b></b><b></b></span></div>
-      </div>
-      <div v-else-if="conversationError" class="support-list-state support-side-message">
-        <p>{{ conversationError }}</p><button type="button" @click="loadConversations">重新加载</button>
-      </div>
-      <div v-else-if="!conversations.length" class="support-list-state support-side-message">
-        <p>暂无官方客服会话</p><span>您接触过的客服会显示在这里</span>
-      </div>
-      <nav v-else class="support-list" aria-label="切换官方客服会话" @scroll="onConversationsScroll">
-        <button v-for="conversation in conversations" :key="conversation.id" type="button" class="support-conversation" :class="{ on: activeId===conversation.id }" :aria-current="activeId===conversation.id ? 'page' : undefined" :aria-label="collapsed ? conversation.name + '，' + conversation.role + (conversation.unread ? '，' + conversation.unread + ' 条未读消息' : '') : undefined" :title="collapsed ? conversation.name : ''" @click="selectConversation(conversation.id)">
-          <span class="support-avatar">
-            <img class="support-avatar-img" :src="agentAvatar(conversation)" alt="">
-            <i class="support-presence" :class="conversation.status"></i>
-            <b v-if="conversation.unread" :aria-label="conversation.unread + ' 条未读消息'">{{ conversation.unread > 99 ? '99+' : conversation.unread }}</b>
-          </span>
-          <span class="support-conversation-main">
-            <span class="support-conversation-top"><strong>{{ conversation.name }}</strong><time>{{ formatListTime(conversation.updatedAt) }}</time></span>
-            <span class="support-conversation-role">{{ conversation.role }} · 多 Agent 协同</span>
-            <span class="support-conversation-last">{{ conversation.lastMessage || '暂无聊天记录' }}</span>
+      <nav class="svc-list" aria-label="历史对话" @scroll="onConversationsScroll">
+        <div v-if="loadingConversations && !conversations.length" class="svc-placeholder" aria-label="加载会话">
+          <span v-for="i in 3" :key="i" class="skel"></span>
+        </div>
+        <button v-for="c in conversations" :key="c.id" type="button" class="svc-thread" :class="{ 'is-active':activeId===c.id }"
+          :aria-current="activeId===c.id ? 'page' : undefined" :aria-label="c.name + (c.unread ? '，' + c.unread + ' 条未读' : '')" :title="c.name" @click="selectConversation(c.id)">
+          <span class="svc-symbol"><s-icon name="message"/><b v-if="c.unread">{{ c.unread > 99 ? '99+' : c.unread }}</b></span>
+          <span class="svc-preview">
+            <span><strong>{{ c.name }}</strong><time>{{ formatListTime(c.updatedAt) }}</time></span>
+            <small v-if="sendingById[c.id]" class="svc-ink">正在回复…</small>
+            <small v-else-if="drafts[c.id]" class="svc-ink">草稿 · {{ drafts[c.id] }}</small>
+            <small v-else>{{ c.lastMessage || '开始新的咨询' }}</small>
           </span>
         </button>
+        <div v-if="conversationError" class="svc-side-note">无法加载对话</div>
+        <div v-else-if="!loadingConversations && !conversations.length" class="svc-side-note">暂无历史对话</div>
       </nav>
-      <div class="support-list-more" v-if="hasMoreConversations">{{ loadingConversations ? '正在加载更多会话…' : '向下滚动加载更多' }}</div>
-      <div class="support-list-more" v-else-if="conversations.length">已展示全部会话</div>
-      <div class="support-side-foot"><i></i><span>深星空多 Agent 智能客服</span></div>
+      <div class="svc-side-links">
+        <a href="#/messages" title="消息中心" aria-label="消息中心"><s-icon name="bell"/><span>消息中心</span></a>
+        <button type="button" title="意见反馈" aria-label="意见反馈" @click="S.help='feedback'"><s-icon name="feedback"/><span>意见反馈</span></button>
+      </div>
     </aside>
-
-    <section class="support-chat" aria-label="官方客服对话区">
-      <header class="support-chat-head">
-        <button class="support-icon-btn support-mobile-list" type="button" aria-label="打开客服列表" aria-controls="support-conversation-list" :aria-expanded="mobileListOpen" @click="mobileListOpen=true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+    <section class="svc-dialog" aria-label="与官方客服对话" :inert="mobileListOpen">
+      <header class="svc-head">
+        <button ref="openList" class="svc-icon svc-mobile" type="button" aria-label="打开对话列表" aria-controls="support-conversation-list" :aria-expanded="mobileListOpen" @click="openMobileList">
+          <s-icon name="history"/>
         </button>
-        <template v-if="activeConversation">
-          <span class="support-avatar support-header-avatar"><img class="support-avatar-img" :src="agentAvatar(activeConversation)" alt=""><i class="support-presence" :class="activeConversation.status"></i></span>
-          <div class="support-agent-heading">
-            <div><h2>{{ activeConversation.name }}</h2><span class="support-official-badge">官方智能体</span><span v-if="demo" class="support-demo-badge">演示模式</span></div>
-            <p><i class="support-presence" :class="activeConversation.status"></i>{{ statusText(activeConversation.status) }}<span>·</span>导购 / 订单 / 售后 / 优惠券 / 账户全覆盖</p>
-          </div>
-        </template>
-        <div v-else class="support-agent-heading"><h2>官方客服</h2><p>选择左侧客服开始会话</p></div>
-        <button class="support-icon-btn support-refresh" type="button" title="刷新聊天记录" aria-label="刷新聊天记录" :disabled="!activeId || messagesLoading" @click="refreshMessages">
-          <svg :class="{ spinning: messagesLoading }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66"></path><path d="M20 4v7h-7"></path></svg>
-        </button>
+        <h1>{{ activeConversation?.name || '官方客服' }}</h1>
+        <span class="svc-role">{{ demo ? '离线演示' : 'AI 助手' }}</span>
+        <div class="svc-head-actions">
+          <button class="svc-icon svc-mobile" type="button" aria-label="新建对话" :disabled="loadingConversations || creatingConversation || !!conversationError || conversations.length >= conversationLimit" @click="createConversation"><s-icon name="add"/></button>
+          <button class="svc-icon" type="button" title="刷新聊天记录" aria-label="刷新聊天记录" :disabled="!activeId || messagesLoading || sending" @click="refreshMessages">
+            <s-icon name="refresh" :class="{ 'svc-spin': messagesLoading }"/>
+          </button>
+        </div>
       </header>
-
-      <div v-if="demo" class="support-demo-banner" role="status">当前为离线演示模式，消息仅保留在本地浏览器，不会提交到服务端。</div>
-
-      <div class="support-chat-body">
-        <div ref="chatScroll" class="support-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="用户与官方客服的聊天记录" @scroll="onMessagesScroll">
-          <div v-if="messagesLoading" class="support-message-state"><span class="support-loader"></span><p>正在同步聊天记录…</p></div>
-          <div v-else-if="messagesError" class="support-message-state"><p>{{ messagesError }}</p><button type="button" @click="refreshMessages">重新加载</button></div>
-          <div v-else-if="!activeConversation" class="support-message-state support-empty-chat">
-            <span class="support-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.5 9.7 9.7 0 0 1-4-.9L3 21l1.8-4.4A8.3 8.3 0 0 1 3 11.5a8.4 8.4 0 0 1 9-8.5 8.4 8.4 0 0 1 9 8.5Z"></path></svg></span>
-            <h3>官方客服，为您解答</h3><p>从左侧客服列表中选择会话，即可查看历史沟通记录并继续咨询。</p>
+      <div v-if="demo" class="svc-demo" role="status">服务暂不可用。这里是本地演示，消息不会发送给客服。</div>
+      <div class="svc-body">
+        <div ref="chatScroll" class="svc-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="聊天记录" @scroll="onMessagesScroll">
+          <div v-if="messagesLoading || (loadingConversations && !activeId)" class="svc-state"><span class="svc-spin svc-loader"></span>正在同步对话…</div>
+          <div v-else-if="conversationError || messagesError" class="svc-state">
+            <h2>暂时无法加载对话</h2><p>{{ conversationError || messagesError }}</p>
+            <button type="button" class="svc-secondary" @click="conversationError ? loadConversations() : refreshMessages()">重新加载</button>
           </div>
-          <div v-else-if="!messages.length" class="support-message-state support-empty-chat">
-            <span class="support-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z" stroke-linejoin="round"/><path d="M19 16l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z"/></svg></span>
-            <h3>您好，我是深星空智能客服</h3>
-            <p>支持商品导购检索、订单与金额核算、售后政策解答与资格预检，您可以直接点击下方常见问题开始：</p>
-            <div class="support-welcome-grid">
-              <button v-for="qp in quickPrompts" :key="qp.label" type="button" class="support-welcome-card" @click="pickPrompt(qp.text)">
-                <span class="swc-tag">{{ qp.tag }}</span>
-                <b>{{ qp.text }}</b>
+          <div v-else-if="!activeConversation" class="svc-state">
+            <h2>还没有对话</h2>
+            <button type="button" class="svc-primary" :disabled="creatingConversation" @click="createConversation">新建对话</button>
+          </div>
+          <div v-else-if="!messages.length" class="svc-welcome">
+            <span class="svc-portrait"><img :src="agentAvatar(activeConversation)" alt=""></span>
+            <h2>你好，需要什么帮助？</h2>
+            <p>选一个问题开始，也可以直接输入。</p>
+            <div class="svc-prompts">
+              <button v-for="qp in quickPrompts" :key="qp.label" type="button" :title="qp.text" @click="pickPrompt(qp.text)">
+                <s-icon :name="qp.icon"/>{{ qp.label }}<s-icon name="next"/>
               </button>
             </div>
           </div>
           <template v-else>
-            <div v-if="olderLoading" class="support-history-note">正在加载更早的消息…</div>
-            <div v-else-if="hasMoreById[activeId]" class="support-history-note">↑ 向上滚动加载更早的消息</div>
-            <div v-else class="support-history-note">已显示最早的历史消息</div>
+            <button v-if="hasMoreById[activeId]" :disabled="olderLoading" class="svc-more" type="button" @click="loadOlder">{{ olderLoading ? '正在加载…' : '查看更早的消息' }}</button>
             <template v-for="(message, index) in messages" :key="message.id || message.clientMessageId">
-              <div v-if="showDay(index)" class="support-day"><span>{{ dayLabel(message.createdAt) }}</span></div>
-              <div class="support-message" :class="{ mine: isUser(message) }" @contextmenu.prevent="openMessageMenu($event, message)">
-                <span v-if="!isUser(message)" class="support-avatar support-message-avatar"><img class="support-avatar-img" :src="agentAvatar(activeConversation)" alt=""></span>
-                <div class="support-message-content">
-                  <div class="support-message-meta"><span>{{ isUser(message) ? '我' : activeConversation.name }}</span><time :title="formatFullTime(message.createdAt)">{{ formatTime(message.createdAt) }}</time></div>
-                  <div class="support-bubble" :class="{ 'is-thinking': message.streaming && !message.content }">
+              <div v-if="showDay(index)" class="svc-day">{{ dayLabel(message.createdAt) }}</div>
+              <article class="svc-message" :class="{ 'is-mine': isUser(message) }" @contextmenu.prevent="openMessageMenu($event, message)">
+                <img v-if="!isUser(message)" class="svc-avatar" :src="agentAvatar(activeConversation)" alt="智能客服">
+                <div class="svc-content">
+                  <div v-if="message.content || message.streaming" class="svc-bubble">
                     <div v-if="message.content" class="sb-rich" v-html="formatBubble(message.content)"></div>
-                    <span v-if="message.streaming && message.content" class="support-stream-cursor" aria-hidden="true">▍</span>
-                    <div v-if="message.streaming && !message.content" class="support-thinking">
-                      <span class="support-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                      <span class="support-stage-pill">{{ streamStageTag(message.streamingStatus) }}</span>
-                      <span class="support-stream-hint">{{ message.streamingStatus || '正在思考…' }}</span>
+                    <div v-else-if="message.streaming" class="svc-thinking" role="status">
+                      <span class="svc-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                      {{ message.streamingStatus || '正在思考…' }}
                     </div>
                   </div>
-                  <div v-if="!message.streaming && message.uiAction" class="support-action-card">
-                    <div class="sac-badge"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3" stroke-linecap="round" stroke-linejoin="round"/></svg>界面直达 · 需您确认提交</div>
-                    <div class="support-action-head">{{ actionTitle(message.uiAction) }}</div>
-                    <div class="support-action-desc">{{ actionDesc(message.uiAction) }}</div>
-                    <button type="button" class="support-action-btn" @click.stop="openUiAction(message.uiAction, message)"><span>{{ actionButton(message.uiAction) }}</span><span aria-hidden="true">→</span></button>
-                  </div>
-                  <div v-if="!message.streaming && message.approval" class="support-approval-card" :class="message.approval.status">
-                    <div class="sap-badge"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>安全门禁 · 需您二次确认</div>
-                    <div class="support-action-head">{{ message.approval.title || '确认执行该操作' }}</div>
-                    <div class="support-approval-summary">{{ message.approval.summary }}</div>
-                    <div v-if="message.approval.status === 'pending'" class="support-approval-actions">
-                      <button type="button" class="support-approval-confirm" :disabled="!!message._approvalSubmitting" @click.stop="resolveApproval(message, 'confirm')">{{ message._approvalSubmitting === 'confirm' ? '提交中…' : '确认执行' }}</button>
-                      <button type="button" class="support-approval-cancel" :disabled="!!message._approvalSubmitting" @click.stop="resolveApproval(message, 'cancel')">{{ message._approvalSubmitting === 'cancel' ? '取消中…' : '取消' }}</button>
+                  <section v-if="!message.streaming && message.uiAction" class="svc-operation">
+                    <p class="svc-badge"><s-icon name="link"/>请在对应页面提交</p>
+                    <h3>{{ actionTitle(message.uiAction) }}</h3>
+                    <p>{{ actionDesc(message.uiAction) }}</p>
+                    <button class="svc-primary" type="button" @click.stop="openUiAction(message.uiAction, message)">{{ actionButton(message.uiAction) }}<s-icon name="next"/></button>
+                  </section>
+                  <section v-if="!message.streaming && message.approval" class="svc-operation support-approval-card">
+                    <p class="svc-badge"><s-icon name="shield"/>请核对后确认</p>
+                    <h3>{{ message.approval.title || '确认执行该操作' }}</h3>
+                    <p>{{ message.approval.summary }}</p>
+                    <div v-if="message.approval.status === 'pending'" class="svc-links">
+                      <button class="svc-primary" type="button" :disabled="sending || !!message._approvalSubmitting" @click.stop="resolveApproval(message, 'confirm')">{{ message._approvalSubmitting === 'confirm' ? '提交中…' : '确认执行' }}</button>
+                      <button class="svc-secondary" type="button" :disabled="sending || !!message._approvalSubmitting" @click.stop="resolveApproval(message, 'cancel')">{{ message._approvalSubmitting === 'cancel' ? '取消中…' : '取消' }}</button>
                     </div>
-                    <div v-else class="support-approval-status">{{ message.approval.status === 'approved' ? '✓ 已确认执行' : '已取消该操作' }}</div>
-                  </div>
-                  <div v-if="!message.streaming && message.content" class="support-msg-actions">
-                    <button type="button" class="support-msg-act" @click.stop="copyMessage(message)">复制</button>
-                    <button type="button" class="support-msg-act" @click.stop="quoteMessage(message)">引用</button>
-                  </div>
-                  <div v-if="isUser(message)" class="support-message-status" :class="message.status">
-                    <span>{{ messageStatus(message) }}</span><button v-if="message.status==='FAILED' || message.status==='AWAITING_REPLY'" type="button" :disabled="sending" @click="retry(message)">{{ message.status==='FAILED' ? '重试' : '查看回复' }}</button>
+                    <p v-else>{{ message.approval.status === 'approved' ? '已确认执行' : '已取消该操作' }}</p>
+                  </section>
+                  <div v-if="!message.streaming" class="svc-meta">
+                    <time :title="formatFullTime(message.createdAt)">{{ formatTime(message.createdAt) }}</time>
+                    <template v-if="isUser(message)">
+                      <span :class="{'svc-failed': message.status==='FAILED'}">{{ messageStatus(message) }}</span>
+                      <button v-if="message.status==='FAILED' || message.status==='AWAITING_REPLY' && !sending" type="button" :disabled="sending" class="svc-ink" @click="retry(message)">{{ message.status==='FAILED' ? '重试' : '查看回复' }}</button>
+                    </template>
+                    <template v-if="message.content">
+                      <button type="button" class="svc-tool" aria-label="复制消息" title="复制消息" @click.stop="copyMessage(message)"><s-icon name="copy"/></button>
+                      <button type="button" class="svc-tool" aria-label="引用消息" title="引用消息" @click.stop="quoteMessage(message)"><s-icon name="quote"/></button>
+                    </template>
                   </div>
                 </div>
-              </div>
+              </article>
             </template>
           </template>
         </div>
-        <button v-if="showLatest" class="support-latest" type="button" @click="scrollToLatest(true)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>回到最新消息
-        </button>
+        <button v-if="showLatest && messages.length" class="svc-latest" type="button" @click="scrollToLatest(true)"><s-icon name="latest"/>最新消息</button>
       </div>
-
-      <form class="support-composer" @submit.prevent="send">
-        <div class="support-quick-bar" v-if="activeConversation && messages.length && !sending" aria-label="快捷咨询指令">
-          <button v-for="qp in quickPrompts" :key="qp.label" type="button" class="support-quick-chip" @click="pickPrompt(qp.text)">{{ qp.label }}</button>
-        </div>
-        <div v-if="quoteTarget" class="support-quote-bar">
-          <span class="support-quote-label">引用 {{ quoteTarget.name }}</span>
-          <span class="support-quote-text">{{ shortText(quoteTarget.content, 60) }}</span>
-          <button type="button" class="support-quote-close" @click.stop="cancelQuote" aria-label="取消引用">✕</button>
-        </div>
-        <div class="support-input-wrap">
-          <textarea ref="composer" v-model="currentDraft" rows="1" maxlength="500" :disabled="!activeConversation || messagesLoading" :placeholder="activeConversation ? '输入您想咨询的商品、订单号或售后问题…' : '请先选择官方客服会话'" aria-label="发送给官方客服的消息" @keydown="onComposerKeydown" @input="resizeComposer"></textarea>
-          <span v-if="currentDraft.length >= 380">{{ currentDraft.length }}/500</span>
-        </div>
-        <div class="support-composer-foot">
-          <span>Enter 发送 · Shift + Enter 换行 · 右键或悬停消息可复制/引用</span>
-          <button class="support-send" type="submit" :disabled="!canSend">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z"></path><path d="M22 2 11 13"></path></svg>{{ sending ? '响应中…' : '发送' }}
+      <form v-if="activeConversation && !messagesError && !conversationError" class="svc-form" @submit.prevent="send">
+        <div class="svc-quick" v-if="messages.length" aria-label="快捷咨询">
+          <button v-for="qp in quickPrompts" :key="qp.label" type="button" :disabled="sending || messagesLoading" :title="qp.text" @click="pickPrompt(qp.text)">
+            <s-icon :name="qp.icon"/>{{ qp.label }}
           </button>
         </div>
+        <div v-if="quoteTarget" class="svc-quote">
+          <b>引用 {{ quoteTarget.name }}</b>
+          <span>{{ shortText(quoteTarget.content, 60) }}</span>
+          <button class="svc-icon" type="button" @click.stop="cancelQuote" aria-label="取消引用"><s-icon name="close"/></button>
+        </div>
+        <div class="svc-compose">
+          <textarea ref="composer" v-model="currentDraft" rows="1" maxlength="500" :disabled="messagesLoading" placeholder="输入商品、订单号或想咨询的问题…" aria-label="发送给官方客服的消息" @keydown="onComposerKeydown" @input="resizeComposer"></textarea>
+          <span v-if="currentDraft.length >= 380">{{ currentDraft.length }}/500</span>
+          <button class="svc-send" type="submit" :disabled="!canSend" :aria-label="sending ? '正在回复' : '发送消息'">
+            <span v-if="sending" class="svc-spin svc-loader"></span>
+            <s-icon v-else name="send"/>
+          </button>
+        </div>
+        <small>Enter 发送，Shift + Enter 换行</small>
       </form>
     </section>
   </section>
-  <div v-if="ctxMenu" class="support-ctx-menu" :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }" @click.stop @contextmenu.prevent>
-    <button type="button" @click="copyMessage(ctxMenu.message)">复制文本</button>
-    <button type="button" @click="quoteMessage(ctxMenu.message)">引用回复</button>
+  <div v-if="ctxMenu" class="svc-context" :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }" @click.stop @contextmenu.prevent>
+    <button type="button" @click="copyMessage(ctxMenu.message)"><s-icon name="copy"/>复制文本</button>
+    <button type="button" @click="quoteMessage(ctxMenu.message)"><s-icon name="quote"/>引用回复</button>
   </div>
 </div>`,
 };

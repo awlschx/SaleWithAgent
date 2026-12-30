@@ -30,13 +30,23 @@ Comps.ReviewForm = {
       }
     },
   },
-  template: `<div class="mask" @click.self="close"><div class="dlg co" role="dialog"><button class="x" :disabled="busy" @click="close" aria-label="关闭">×</button>
-    <h2 style="font-size:18px">评价商品</h2>
-    <div class="sp" style="margin-top:6px">{{ t.name }}<template v-if="t.spec"> · {{ t.spec }}</template></div>
-    <h4>评分</h4>
-    <div class="starpick" @mouseleave="hover=0"><span v-for="n in 5" :key="n" :class="{on:n<=(hover||rating)}" @mouseenter="hover=n" @click="pick(n)">★</span></div>
-    <h4>评价内容</h4>
-    <textarea class="rvta" v-model="content" maxlength="500" placeholder="说说使用感受，你的评价能帮到更多人"></textarea>
-    <div class="sp" style="margin-top:6px;text-align:right">{{ content.length }}/500</div>
-    <button class="go" style="margin-top:14px;width:100%" :disabled="busy" @click="submit">{{ busy ? '正在提交…' : '提交评价' }}</button></div></div>`,
+  template: `<shop-dialog class="shop-review" title="评价商品" :busy="busy" @dismiss="close">
+    <div class="pay-product">
+      <thumb :p="byId(t.productId)||{n:t.name}"></thumb>
+      <div>{{ t.name }}<span v-if="t.spec">{{ t.spec }}</span></div>
+    </div>
+    <div class="shop-stars" role="group" aria-label="商品评分" @mouseleave="hover=0">
+      <button v-for="n in 5" :key="n" type="button" :aria-pressed="rating===n" :aria-label="n+' 星'"
+        :class="{lit:n<=(hover||rating)}" :disabled="busy" @mouseenter="hover=n" @click="pick(n)">
+        <svg width="29" height="29" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8 15 9l6.7.9-4.9 4.7L18 21l-6-3.1L6 21l1.2-6.4L2.3 10 9 9Z"/></svg>
+      </button>
+      <span>{{ ['','很不满意','不满意','一般','满意','很满意'][hover||rating] }}</span>
+    </div>
+    <label for="review-content">使用感受</label>
+    <textarea id="review-content" :disabled="busy" v-model="content" maxlength="500" placeholder="商品用起来怎么样？哪些细节值得分享？"></textarea>
+    <small>{{ content.length }} / 500</small>
+    <template #footer>
+      <button class="shop-primary" type="button" :disabled="busy || !content.trim()" @click="submit">{{ busy ? '提交中…' : '提交评价' }}</button>
+    </template>
+  </shop-dialog>`,
 };

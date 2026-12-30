@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>深星空 · 品质生活与智能客服精选</title>
+<title>深星空 · 精选商城</title>
 <script>
 (() => {
   try {
@@ -15,48 +15,100 @@
 </script>
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/pages.css">
+<link rel="stylesheet" href="css/storefront.css">
+<link rel="stylesheet" href="css/purchase.css">
+<link rel="stylesheet" href="css/service.css">
+<link rel="icon" href="img/orbit.svg" type="image/svg+xml">
 </head>
 <body>
-<div id="app">
-  <div class="top"><div class="w"><span class="top-brand"><i class="top-dot" aria-hidden="true"></i>深星空精选 · 品质好物与多 Agent 智能服务</span><span class="top-nav"><a v-if="!S.user" class="top-auth" @click="go('#/login')">登录 / 注册</a><a v-else class="top-auth" @click="logout">退出（{{ S.user.nickname || S.user.phone }}）</a><a :class="{on:S.route.name==='home'}" @click="home">首页</a><a :class="{on:S.route.name==='seckill'}" @click="Auth.go('#/seckill')">秒杀抢购</a><a :class="{on:S.route.name==='me'&&S.route.tab==='orders'}" @click="Auth.go('#/me/orders')">我的订单</a><a :class="{on:S.route.name==='me'&&S.route.tab==='aftersales'}" @click="Auth.go('#/me/aftersales')">我的售后</a><a :class="{on:S.route.name==='me'&&S.route.tab==='coupons'}" @click="Auth.go('#/me/coupons')">优惠券</a><span class="help" tabindex="0"><a>收藏夹<svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4 L6 8 L10 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a><div class="hdn"><a @click="go('#/favorites/goods')">收藏的商品</a><a @click="go('#/favorites/shops')">收藏的店铺</a></div></span><a :class="{on:S.route.name==='me'&&S.route.tab==='address'}" @click="Auth.go('#/me/address')">收货地址</a><a @click="toggleTheme">{{ dark ? '浅色模式' : '深色模式' }}</a><span class="help" tabindex="0"><a>帮助中心<svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4 L6 8 L10 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a><div class="hdn"><a @click="go('#/support')">官方客服</a><a @click="go('#/messages')">消息中心</a><a @click="openHelp('report')">举报中心</a><a @click="openHelp('feedback')">意见反馈</a></div></span></span></div></div>
-  <header class="w hd">
-    <div class="logo" role="button" tabindex="0" aria-label="返回首页" @click="home" @keyup.enter="home"><span>深<b>星空</b></span><small>SHENXINGKONG SELECT</small></div>
-    <div class="sb">
-      <form @submit.prevent="search" role="search">
-        <input v-model.trim="q" aria-label="搜索商品" placeholder="搜索好物，试试“耳机”“咖啡”“保温杯”">
-        <button v-if="q" type="button" class="sb-clear" aria-label="清空搜索词" @click="clearSearch">×</button>
-        <button type="submit" class="sb-submit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>搜索</button>
+<div id="app" v-cloak>
+<div class="site" :class="'route-'+S.route.name">
+  <a class="skip" href="#main" @click.prevent="$refs.main.focus()">跳到主要内容</a>
+  <header class="mast" @keydown.esc="closePop" @focusout="leaveHeader">
+    <div class="w hd">
+      <button class="brand" type="button" @click="home" aria-label="深星空首页"><img src="img/orbit.svg" width="42" height="42" alt="">深星空</button>
+      <nav class="main-nav" aria-label="商城导航">
+        <button :aria-current="view==='HomeView'?'page':null" @click="home">首页</button>
+        <button :aria-current="view==='SeckillView'?'page':null" @click="Auth.go('#/seckill')">限时秒杀</button>
+        <button @click="showCoupons">领券中心</button>
+        <button :aria-current="S.route.tab==='orders'?'page':null" @click="Auth.go('#/me/orders')">我的订单</button>
+      </nav>
+      <form class="finder" :class="{expanded:pop==='search'}" role="search" @submit.prevent="search" @focusin="pop='search'">
+        <button aria-label="提交搜索" type="submit"><s-icon name="search" size="19"></s-icon></button>
+        <input ref="query" v-model="q" @click="pop='search'" aria-label="搜索商品" autocomplete="off" placeholder="搜索商品" maxlength="80">
+        <button v-if="q" aria-label="清空搜索" type="button" @click="clearSearch"><s-icon name="close" size="17"></s-icon></button>
+        <kbd v-else>/</kbd>
+        <section class="head-pop suggestions" v-if="pop==='search'">
+          <p>试试这些搜索词</p>
+          <div><button v-for="h in hots" :key="h" type="button" @click="hot(h)">{{h}}</button></div>
+        </section>
       </form>
-      <div class="hot"><span class="hot-label">热搜：</span><a v-for="h in hots" :key="h" :class="{on:S.q===h}" @click="hot(h)">{{ h }}</a></div>
-    </div>
-    <div class="hd-actions">
-      <button class="hd-icon-btn" type="button" :aria-label="dark ? '切换为浅色模式' : '切换为深色模式'" :title="dark ? '切换为浅色模式' : '切换为深色模式'" @click="toggleTheme">
-        <svg v-if="dark" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" stroke-linecap="round"/></svg>
-        <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" stroke-linejoin="round"/></svg>
-      </button>
-      <button class="cartbtn" :class="{bump:cartBump}" @click="S.cartOpen=true" aria-label="打开我的购物车"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 3h2l2.2 11.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.6L20.5 7H6"></path><circle cx="10" cy="20" r="1"></circle><circle cx="18" cy="20" r="1"></circle></svg><span>我的购物车</span><i v-if="Cart.count()">{{ Cart.count() }}</i></button>
+      <div class="tools">
+        <button class="nav-icon mobile-search" aria-label="展开搜索" @click="startSearch"><s-icon name="search" size="22"></s-icon></button>
+        <button class="nav-icon" aria-label="我的收藏" title="我的收藏" @click="Auth.go('#/favorites/goods')"><s-icon name="heart" size="22"></s-icon></button>
+        <button class="nav-icon nav-cart" aria-label="打开购物车" title="购物车" :class="{bump:cartBump}" @click="pop=''; S.cartOpen=true">
+          <s-icon name="bag" size="23"></s-icon><i v-if="Cart.count()">{{Cart.count()}}</i>
+        </button>
+        <a href="#/support" class="nav-icon compact-support" title="智能客服" aria-label="智能客服"><s-icon name="support" size="22"></s-icon></a>
+        <button class="nav-icon theme-btn" :aria-label="dark?'切换为浅色模式':'切换为深色模式'" :title="dark?'浅色模式':'深色模式'" @click="toggleTheme"><s-icon :name="dark?'sun':'moon'" size="21"></s-icon></button>
+        <div class="account">
+          <button v-if="!S.user" class="signin" @click="go('#/login')"><s-icon name="user" size="18"></s-icon>登录</button>
+          <button class="account-btn" ref="menu" @click="pop=pop==='account'?'':'account'" :aria-expanded="pop==='account'" aria-label="打开账户菜单">
+            <template v-if="S.user"><span>{{(S.user.nickname||S.user.phone||'我')[0]}}</span><s-icon name="down" size="15"></s-icon></template>
+            <s-icon v-else name="menu" size="22"></s-icon>
+          </button>
+          <section class="head-pop account-links" v-if="pop==='account'" @click="pop=''">
+            <button v-if="!S.user" @click="go('#/login')"><s-icon name="user"></s-icon>登录 / 注册</button>
+            <p v-else>{{S.user.nickname||S.user.phone}}</p>
+            <button @click="Auth.go('#/me/orders')"><s-icon name="box"></s-icon>我的订单</button>
+            <button @click="Auth.go('#/me/aftersales')"><s-icon name="support"></s-icon>我的售后</button>
+            <button @click="Auth.go('#/me/address')"><s-icon name="pin"></s-icon>收货地址</button>
+            <button @click="Auth.go('#/me/coupons')"><s-icon name="ticket"></s-icon>我的优惠券</button>
+            <button @click="showCoupons"><s-icon name="ticket"></s-icon>领券中心</button>
+            <button @click="go('#/messages')"><s-icon name="message"></s-icon>消息中心</button>
+            <button @click="toggleTheme"><s-icon :name="dark?'sun':'moon'"></s-icon>{{dark?'浅色模式':'深色模式'}}</button>
+            <button v-if="S.user" @click="logout">退出登录</button>
+          </section>
+        </div>
+      </div>
     </div>
   </header>
-  <main class="view-stage">
+  <main ref="main" id="main" tabindex="-1" class="view-stage">
     <component :is="view"></component>
   </main>
-  <footer v-if="S.route.name !== 'support'" class="foot">
+  <footer v-if="view!=='SupportView'" class="foot">
     <div class="w foot-inner">
-      <div class="foot-brand"><b>深星空</b> · SHENXINGKONG SELECT</div>
-      <div class="foot-links"><a @click="home">精选首页</a><span>·</span><a @click="Auth.go('#/seckill')">限时秒杀</a><span>·</span><a @click="go('#/support')">官方智能客服</a><span>·</span><a @click="openHelp('feedback')">意见反馈</a></div>
-      <div class="foot-note">商品、库存、订单、秒杀与售后资格均由服务端实时核验驱动</div>
+      <button class="brand" @click="home"><img src="img/orbit.svg" alt="" width="30" height="30">深星空</button>
+      <nav aria-label="服务与帮助"><a href="#/support">智能客服</a><a href="#/messages">消息中心</a><button @click="openHelp('report')">举报中心</button><button @click="openHelp('feedback')">意见反馈</button></nav>
+      <button @click="toggleTheme"><s-icon :name="dark?'sun':'moon'" size="16"></s-icon>{{dark?'浅色模式':'深色模式'}}</button>
     </div>
   </footer>
-  <button v-if="S.route.name !== 'support' && S.route.name !== 'login'" class="fab-support" type="button" aria-label="打开官方智能客服" @click="go('#/support')">
-    <span class="fab-support-av"><img src="img/support-avatar.png" alt=""><i aria-hidden="true"></i></span>
-    <span class="fab-support-tx"><b>官方客服</b><small>查单 · 导购 · 售后</small></span>
-  </button>
+  <div v-if="!['SupportView','LoginView'].includes(view)" class="float-tools">
+    <button v-if="scrolled" aria-label="返回顶部" title="返回顶部" @click="toTop"><s-icon name="up" size="22"></s-icon></button>
+    <a href="#/support" aria-label="打开智能客服" title="智能客服"><s-icon name="support" size="26"></s-icon></a>
+  </div>
+  <dialog ref="coupons" aria-labelledby="coupon-title" class="voucher-dialog" @click.self="$refs.coupons.close()">
+    <div>
+      <header><h2 id="coupon-title">领券中心</h2><button aria-label="关闭领券中心" @click="$refs.coupons.close()"><s-icon name="close"></s-icon></button></header>
+      <div v-if="S.poolLoading" class="state-box">正在获取优惠券…</div>
+      <div v-else-if="S.poolError" class="state-box">暂时无法加载优惠券<button class="state-btn" @click="Coupons.loadAvailable()">重新加载</button></div>
+      <div v-else-if="S.couponPool.length" class="cpl">
+        <coupon-card v-for="c in S.couponPool" :key="c.id" :c="c">
+          <button type="button" :disabled="S.pending.coupon||Coupons.owned(c)" @click="claim(c)">{{Coupons.owned(c)?'已领取':'立即领取'}}</button>
+        </coupon-card>
+      </div>
+      <div v-else class="state-box">当前暂无可领取的优惠券</div>
+      <p v-if="S.msg" role="status" class="claim-message">{{S.msg}}</p>
+      <button class="voucher-mine" @click="$refs.coupons.close();Auth.go('#/me/coupons')">我的优惠券 <s-icon name="arrow" size="16"></s-icon></button>
+    </div>
+  </dialog>
   <cart-drawer></cart-drawer>
   <checkout v-if="S.co"></checkout>
   <review-form v-if="S.rv"></review-form>
   <help-center v-if="S.help"></help-center>
-  <bottom-nav></bottom-nav>
+  <bottom-nav v-if="!['SupportView','Detail','LoginView'].includes(view)"></bottom-nav>
   <div class="ts" v-if="S.msg" role="status" aria-live="polite"><i class="ts-dot" aria-hidden="true"></i><span>{{ S.msg }}</span></div>
+</div>
 </div>
 
 <script src="vendor/vue.global.prod.js"></script>
@@ -64,6 +116,7 @@
 <script src="js/api.js"></script>
 <script src="js/data.js"></script>
 <script src="js/store.js"></script>
+<script src="js/components/Icon.js"></script>
 <script src="js/components/Thumb.js"></script>
 <script src="js/components/CouponCard.js"></script>
 <script src="js/components/ProductCard.js"></script>

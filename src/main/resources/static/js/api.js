@@ -191,6 +191,7 @@ const API = (() => {
     off: num(o.discount ?? o.off),
     pay: num(o.payAmount ?? o.pay),
     cu: o.userCouponId ?? o.cu ?? null,
+    couponMessage: o.couponMessage ?? '',
     items: (o.items || []).map(i => ({
       orderItemId: i.orderItemId ?? i.order_item_id ?? null,
       id: i.productId ?? i.id,
@@ -363,6 +364,11 @@ const API = (() => {
   });
 
   return {
+    async getCategories() {
+      const rows = await request('/categories');
+      if (!Array.isArray(rows)) throw new Error('商品分类响应格式错误');
+      return rows.filter(row => typeof row?.name === 'string' && row.name.trim());
+    },
     async getProducts(params = {}) { return productPage(await request('/products' + qs(params)), params); },
     async getProduct(id) { return mapProduct(await request('/products/' + encodeURIComponent(id))); },
     async getFlashProducts(params = {}) { return productPage(await request('/products/flash' + qs(params)), params); },

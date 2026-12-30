@@ -16,18 +16,18 @@
     'admin-users': 'AdminUsers',
   };
   const NAV_ITEMS = [
-    { key: 'dashboard', label: '运行概览', perm: 'dashboard.view' },
-    { key: 'business', label: '经营看板', perm: 'dashboard.view' },
-    { key: 'alerts', label: '告警历史', perm: 'dashboard.view' },
-    { key: 'failures', label: '故障恢复', perm: 'dashboard.view' },
-    { key: 'activities', label: '活动管理', perm: 'activities.view' },
-    { key: 'reconcile', label: '对账差异', perm: 'reconcile.view' },
-    { key: 'orders', label: '订单管理', perm: 'orders.view' },
-    { key: 'products', label: '商品管理', perm: 'products.view' },
-    { key: 'coupons', label: '优惠券管理', perm: 'coupons.view' },
-    { key: 'banners', label: '轮播图管理', perm: 'banners.view' },
-    { key: 'aftersales', label: '售后审核', perm: 'aftersales.view' },
-    { key: 'admin-users', label: '管理员账号', perm: 'admin.users.manage' },
+    { group: '工作台', key: 'dashboard', label: '运行概览', perm: 'dashboard.view' },
+    { group: '工作台', key: 'business', label: '经营看板', perm: 'dashboard.view' },
+    { group: '商城运营', key: 'products', label: '商品管理', perm: 'products.view' },
+    { group: '商城运营', key: 'orders', label: '订单管理', perm: 'orders.view' },
+    { group: '商城运营', key: 'aftersales', label: '售后审核', perm: 'aftersales.view' },
+    { group: '商城运营', key: 'coupons', label: '优惠券管理', perm: 'coupons.view' },
+    { group: '商城运营', key: 'banners', label: '轮播图管理', perm: 'banners.view' },
+    { group: '商城运营', key: 'activities', label: '秒杀活动', perm: 'activities.view' },
+    { group: '系统管理', key: 'reconcile', label: '对账差异', perm: 'reconcile.view' },
+    { group: '系统管理', key: 'alerts', label: '告警历史', perm: 'dashboard.view' },
+    { group: '系统管理', key: 'failures', label: '故障恢复', perm: 'dashboard.view' },
+    { group: '系统管理', key: 'admin-users', label: '管理员账号', perm: 'admin.users.manage' },
   ];
   /* 与后端 AdminPermissionChecker 保持一致的前端权限矩阵（仅用于导航/按钮显隐，最终以后端校验为准） */
   const ROLE_PERMS = {
@@ -58,6 +58,7 @@
       reloadKey: 0,
       checking: !!AdminAPI.getAdminJwt(),
       toastMsg: '',
+      drawer: false, finder: false, reveal: false,
       loginUsername: '',
       loginPassword: '',
       loggingIn: false,
@@ -67,14 +68,12 @@
       allowedNav() {
         return NAV_ITEMS.filter(item => this.can(item.perm));
       },
-      pageComponent() {
-        const item = this.allowedNav.find(n => n.key === this.page) || this.allowedNav[0];
-        return item ? (PAGE_COMPONENTS[item.key] || 'AdminDashboard') : 'AdminDashboard';
+      groups() {
+        const names = [...new Set(this.allowedNav.map(item => item.group))];
+        return names.map(name => ({ name, items: this.allowedNav.filter(n => n.group === name) }));
       },
-      pageTitle() {
-        const item = this.allowedNav.find(n => n.key === this.page) || this.allowedNav[0];
-        return item ? item.label : '管理后台';
-      },
+      current() { return this.allowedNav.find(item => item.key === this.page) || this.allowedNav[0]; },
+      pageComponent() { return this.current && PAGE_COMPONENTS[this.current.key]; },
       loggedIn() { return !!this.adminJwt; },
       adminDisplay() {
         const info = this.adminInfo || {};
@@ -87,15 +86,23 @@
         return ROLE_LABELS[this.adminRole] || this.adminRole || '未知角色';
       },
     },
+    watch: {
+      current: {
+        immediate: true,
+        handler(item) { document.title = (item?.label || '管理员登录') + ' · 深星空管理中心'; },
+      },
+    },
     async mounted() {
       this.syncHash();
       window.addEventListener('hashchange', this.syncHash);
+      window.addEventListener('keydown', this.onKey);
       this.onVisibility = () => { if (!document.hidden) this.syncSession(); };
       document.addEventListener('visibilitychange', this.onVisibility);
       if (this.adminJwt) await this.verifySession();
     },
     beforeUnmount() {
       window.removeEventListener('hashchange', this.syncHash);
+      window.removeEventListener('keydown', this.onKey);
       document.removeEventListener('visibilitychange', this.onVisibility);
       clearTimeout(this.toastTimer);
     },
@@ -105,11 +112,26 @@
         const perms = ROLE_PERMS[this.adminRole] || [];
         return perms.includes('*') || perms.includes(perm);
       },
+      onKey(e) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && this.loggedIn &&
+            !this.checking && !this.loginError && !document.querySelector('.admin-mask')) {
+          e.preventDefault();
+          this.finder = true;
+        }
+      },
       syncHash() {
+        if (!this.allowedNav.length) {
+          this.drawer = this.finder = false;
+          return;
+        }
         const allowed = this.allowedNav.map(item => item.key);
         const raw = (location.hash || '#dashboard').slice(1);
         const next = allowed.includes(raw) ? raw : (allowed[0] || 'dashboard');
-        this.page = next;
+        if (this.page !== next) {
+          this.drawer = this.finder = false;
+          this.page = next;
+          window.scrollTo(0, 0);
+        }
         if (next !== raw) {
           try { history.replaceState(null, '', '#' + next); } catch (e) { location.hash = next; }
         }
@@ -154,6 +176,7 @@
         try {
           await AdminAPI.login(username, password);
           this.loginPassword = '';
+          this.reveal = false;
           this.syncSession();
           this.reloadKey++;
           this.toast('管理员登录成功');
@@ -176,61 +199,113 @@
         }
       },
     },
-    template: `<div class="admin-layout">
-      <aside class="admin-side">
-        <div class="admin-brand"><b>商城管理后台</b><span>Mall Admin Console</span></div>
-        <nav class="admin-nav">
-          <a v-for="item in allowedNav" :key="item.key" :href="'#' + item.key" :class="{ on: page === item.key }">{{ item.label }}</a>
-        </nav>
-        <div class="admin-side-foot">
-          <a href="/" target="_blank" rel="noopener">打开商城首页</a>
-          <span>{{ loggedIn ? '独立管理员账号已登录' : '请使用管理员账号登录' }}</span>
-        </div>
-      </aside>
-      <div class="admin-main">
-        <header class="admin-top">
-          <div class="admin-top-title"><h2>{{ pageTitle }}</h2><span class="admin-muted">Mall Admin · RBAC</span></div>
-          <div class="admin-top-actions">
-            <template v-if="loggedIn">
-              <span class="admin-admin-name">{{ adminDisplay }}<small>{{ adminRoleLabel }}</small></span>
-              <button class="admin-btn small ghost" @click="logout">退出管理员登录</button>
-            </template>
-            <a class="admin-link" href="/#/login" target="_blank" rel="noopener">用户登录</a>
-          </div>
+    template: `<div>
+      <main v-if="!loggedIn || checking || loginError" class="gate">
+        <header class="gate-top">
+          <div class="admin-brand"><img src="../img/orbit.svg" alt=""><b>深星空</b><span>管理中心</span></div>
+          <a href="/"><admin-icon name="back"/>返回商城</a>
         </header>
-        <main class="admin-content">
-          <div v-if="!loggedIn" class="admin-gate">
+        <div class="gate-panel">
+          <div class="gate-art" aria-hidden="true"></div>
+          <form v-if="!loggedIn" class="admin-gate" @submit.prevent="submitLogin">
             <h1>管理员登录</h1>
-            <p>管理员使用独立账号登录，账号数据保存在 admin_user 表，与商城用户账号完全分离。</p>
-            <div class="admin-form-grid gate-grid">
-              <label class="admin-field"><span>管理员账号</span><input v-model.trim="loginUsername" maxlength="64" autocomplete="username" placeholder="管理员账号" :disabled="loggingIn" @keyup.enter="submitLogin"></label>
-              <label class="admin-field"><span>管理员密码</span><input v-model="loginPassword" type="password" maxlength="128" autocomplete="current-password" placeholder="管理员密码" :disabled="loggingIn" @keyup.enter="submitLogin"></label>
+            <p>使用管理员账号访问深星空工作台</p>
+            <label for="admin-name">账号</label>
+            <div class="gate-input">
+              <admin-icon name="user"/>
+              <input id="admin-name" v-model.trim="loginUsername" name="username" maxlength="64"
+                autocomplete="username" placeholder="输入管理员账号" :disabled="loggingIn" required>
             </div>
-            <div v-if="loginError" class="admin-error">{{ loginError }}</div>
+            <label for="admin-pass">密码</label>
+            <div class="gate-input">
+              <admin-icon name="lock"/>
+              <input id="admin-pass" v-model="loginPassword" name="password" :type="reveal?'text':'password'"
+                maxlength="128" autocomplete="current-password" placeholder="输入密码" :disabled="loggingIn" required>
+              <button type="button" class="icon-btn" @click="reveal=!reveal" :aria-label="reveal?'隐藏密码':'显示密码'">
+                <admin-icon :name="reveal?'hide':'show'"/>
+              </button>
+            </div>
+            <div v-if="loginError" class="admin-error" role="alert">{{ loginError }}</div>
+            <button class="admin-btn primary" :disabled="loggingIn">{{ loggingIn ? '登录中…' : '登录' }}<admin-icon name="arrow"/></button>
+            <div class="gate-footer">顾客购物请前往 <a class="admin-link" href="/#/login">商城登录</a></div>
+          </form>
+          <div v-else-if="checking" class="admin-gate" role="status">
+            <h1>正在验证登录状态…</h1>
+          </div>
+          <div v-else class="admin-gate">
+            <h1>无法确认登录状态</h1>
+            <p role="alert">{{ loginError }}</p>
             <div class="admin-actions-row">
-              <button class="admin-btn primary" :disabled="loggingIn" @click="submitLogin">{{ loggingIn ? '登录中…' : '登录' }}</button>
-              <a class="admin-link" href="/#/login" target="_blank" rel="noopener">前往统一登录页（用户 / 管理员切换）</a>
-            </div>
-            <div class="admin-note">四类角色：超级管理员、运营、售后审核、只读监控；菜单和操作按钮按角色权限展示，后端接口同步强制校验。</div>
-          </div>
-          <div v-else-if="checking" class="admin-gate">
-            <h1>正在校验管理员登录态…</h1>
-            <p>正在向服务端确认管理员账号状态，请稍候。</p>
-          </div>
-          <div v-else-if="loginError" class="admin-gate">
-            <h1>管理员登录态无效</h1>
-            <p>{{ loginError }}</p>
-            <div class="admin-actions-row">
-              <button class="admin-btn primary" @click="verifySession">重新校验</button>
-              <button class="admin-btn ghost" @click="logout">退出并重新登录</button>
+              <button class="admin-btn primary" @click="verifySession">重新验证</button>
+              <button class="admin-btn" @click="logout">返回登录</button>
             </div>
           </div>
-          <component v-else :is="pageComponent" :key="page + '-' + reloadKey"></component>
-        </main>
+        </div>
+      </main>
+      <div v-else class="admin-layout">
+        <aside class="admin-side"><admin-nav/></aside>
+        <div class="admin-main">
+          <header class="admin-top">
+            <button class="icon-btn menu-btn" @click="drawer=true" aria-label="打开导航"><admin-icon name="menu"/></button>
+            <div class="admin-crumb" v-if="current">
+              <span>{{ current.group }}</span><admin-icon name="next"/>{{ current.label }}
+            </div>
+            <button class="admin-quick" @click="finder=true" aria-label="查找页面" aria-keyshortcuts="Control+k Meta+k">
+              <admin-icon name="search"/><span>查找页面</span><kbd>Ctrl K</kbd>
+            </button>
+            <div class="admin-id" :title="adminDisplay + ' · ' + adminRoleLabel">
+              <b>{{ adminDisplay.slice(0, 1) }}</b>
+              <div>{{ adminDisplay }}<small>{{ adminRoleLabel }}</small></div>
+            </div>
+            <button class="icon-btn logout" @click="logout" title="退出登录" aria-label="退出管理员登录"><admin-icon name="logout"/></button>
+          </header>
+          <main class="admin-content">
+            <component v-if="pageComponent" :is="pageComponent" :key="page + '-' + reloadKey"></component>
+            <div v-else class="admin-empty">当前账号没有可访问的管理页面</div>
+          </main>
+        </div>
+        <div class="admin-mask mobile-nav" v-if="drawer" v-layer @click.self="drawer=false">
+          <aside role="dialog" aria-label="页面导航"><admin-nav mobile @close="drawer=false"/></aside>
+        </div>
+        <admin-finder v-if="finder" @close="finder=false"/>
       </div>
-      <div class="admin-toast" v-if="toastMsg">{{ toastMsg }}</div>
+      <div class="admin-toast" v-if="toastMsg" role="status">{{ toastMsg }}</div>
     </div>`,
   });
+
+  /* 多层详情和确认框共用焦点管理。退出时经原关闭按钮处理，保留提交中的禁用逻辑。 */
+  app.directive('layer', {
+    mounted(mask) {
+      mask.previous = document.activeElement;
+      const modal = mask.querySelector('[role="dialog"]');
+      const close = modal.querySelector('.admin-x');
+      modal.setAttribute('aria-modal', 'true');
+      if (!modal.hasAttribute('aria-label')) modal.setAttribute('aria-label', modal.querySelector('h2')?.textContent || '操作确认');
+      if (!close.hasAttribute('aria-label')) close.setAttribute('aria-label', '关闭');
+      const first = modal.querySelector('input:enabled,textarea:enabled,select:enabled') || close;
+      first.focus({ preventScroll: true });
+      mask.addEventListener('keydown', e => {
+        if (e.isComposing) return;
+        if (e.key === 'Escape') { e.preventDefault(); close.click(); }
+        if (e.key !== 'Tab') return;
+        const controls = [...modal.querySelectorAll('input:enabled,textarea:enabled,select:enabled,button:enabled,a[href]')];
+        if (controls.length && document.activeElement === controls[e.shiftKey ? 0 : controls.length - 1]) {
+          e.preventDefault();
+          controls[e.shiftKey ? controls.length - 1 : 0].focus();
+        }
+      });
+    },
+    unmounted(mask) { mask.previous?.focus({ preventScroll: true }); },
+  });
+
+  /* 窄屏用每行的字段名标注数值，表格仍以原来的 th 为唯一标题来源。 */
+  function labelColumns(table) {
+    const headers = Array.from(table.tHead.rows[0].cells, th => th.textContent);
+    for (const row of table.tBodies[0].rows) {
+      for (const cell of row.cells) cell.dataset.column = headers[cell.cellIndex];
+    }
+  }
+  app.directive('columns', { mounted: labelColumns, updated: labelColumns });
 
   app.config.globalProperties.$fmtTime = AdminUtil.fmtTime;
   app.config.globalProperties.$jsonPretty = AdminUtil.jsonPretty;

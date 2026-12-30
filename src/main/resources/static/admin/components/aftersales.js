@@ -110,24 +110,24 @@
     },
     template: `<div class="admin-page">
       <div class="admin-page-head">
-        <div><h1>售后审核</h1><p>秒杀订单仅支持整单仅退款；审核通过后由服务端完成退款领域副作用，不接真实退款渠道。</p></div>
-        <button class="admin-btn" :disabled="loading" @click="loadList">刷新</button>
+        <div><h1>售后审核</h1><p>秒杀订单仅支持整单退款。当前退款为系统模拟，不会产生实际资金划转。</p></div>
+        <button class="admin-btn" :disabled="loading" @click="loadList"><admin-icon name="refresh"/>刷新</button>
       </div>
       <div class="admin-filter">
-        <select v-model="status" @change="search">
+        <select aria-label="状态" v-model="status" @change="search">
           <option value="all">全部状态</option>
           <option value="PENDING_REVIEW">待审核</option><option value="APPROVED">已同意</option>
           <option value="RETURNING">退货中</option><option value="COMPLETED">已完成</option>
           <option value="REJECTED">已拒绝</option><option value="CANCELLED">已取消</option>
         </select>
-        <input v-model.trim="orderNo" placeholder="按订单号筛选" @keyup.enter="search">
-        <button class="admin-btn" :disabled="loading" @click="search">搜索</button>
+        <input v-model.trim="orderNo" placeholder="按订单号筛选" aria-label="按订单号筛选" @keyup.enter="search">
+        <button class="admin-btn" :disabled="loading" @click="search"><admin-icon name="search"/>搜索</button>
         <button class="admin-btn ghost" @click="resetFilter">重置</button>
       </div>
-      <div v-if="error" class="admin-error">{{ error }} <button class="admin-link" @click="loadList">重试</button></div>
+      <div v-if="error" class="admin-error" role="alert">{{ error }} <button class="admin-link" @click="loadList">重试</button></div>
       <div v-if="loading && !list.length" class="admin-empty">售后列表加载中…</div>
       <div v-else-if="!list.length" class="admin-empty">暂无售后单</div>
-      <table v-else class="admin-table">
+      <div v-else class="table-scroll"><table v-columns class="admin-table">
         <thead><tr><th>售后单号</th><th>订单号</th><th>类型</th><th>状态</th><th>申请金额</th><th>退款金额</th><th>申请时间</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="t in list" :key="t.ticketNo">
@@ -141,18 +141,18 @@
             <td><button class="admin-btn small" @click="openDetail(t)">详情 / 处理</button></td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
       <div class="admin-pager" v-if="total > 0">
         <span>共 {{ total }} 条 · 第 {{ page }} / {{ totalPages }} 页</span>
         <button class="admin-btn small" :disabled="page <= 1 || loading" @click="changePage(-1)">上一页</button>
         <button class="admin-btn small" :disabled="page >= totalPages || loading" @click="changePage(1)">下一页</button>
       </div>
 
-      <div v-if="detailOpen" class="admin-mask" @click.self="closeDetail">
+      <div v-if="detailOpen" v-layer class="admin-mask" @click.self="closeDetail">
         <div class="admin-modal wide" role="dialog" aria-label="售后详情">
           <div class="admin-modal-head"><h2>售后详情</h2><button class="admin-x" :disabled="submitting" @click="closeDetail">×</button></div>
           <div v-if="detailLoading" class="admin-empty">售后详情加载中…</div>
-          <div v-else-if="detailError" class="admin-error">{{ detailError }} <button class="admin-link" @click="loadDetail(detailTicketNo)">重试</button></div>
+          <div v-else-if="detailError" class="admin-error" role="alert">{{ detailError }} <button class="admin-link" @click="loadDetail(detailTicketNo)">重试</button></div>
           <template v-else-if="detail">
             <div class="admin-kv">
               <div><span>售后单号</span><b>{{ detail.ticketNo }}</b></div>
@@ -169,12 +169,12 @@
               <div v-if="detail.reviewRemark"><span>审核备注</span><b>{{ detail.reviewRemark }}</b></div>
             </div>
             <div class="admin-panel-head" style="margin-top:12px"><h3>售后商品</h3></div>
-            <table class="admin-table compact">
+            <div class="table-scroll"><table class="admin-table compact">
               <thead><tr><th>商品</th><th>规格</th><th>单价</th><th>数量</th><th>行退款</th></tr></thead>
               <tbody><tr v-for="(i, idx) in (detail.items || [])" :key="i.orderItemId || idx">
                 <td>{{ i.productName || ('商品 #' + i.productId) }}</td><td>{{ i.spec || '-' }}</td><td>¥{{ i.price }}</td><td>{{ i.quantity }}</td><td>{{ i.refundAmount == null ? '-' : '¥' + i.refundAmount }}</td>
               </tr></tbody>
-            </table>
+            </table></div>
             <div v-if="detail.selfReportedFacts && Object.keys(detail.selfReportedFacts).length" class="admin-panel" style="margin-top:12px">
               <div class="admin-panel-head"><h3>用户自述事实（未核验）</h3></div>
               <pre class="admin-pre">{{ $jsonPretty(detail.selfReportedFacts) }}</pre>
@@ -190,7 +190,7 @@
         </div>
       </div>
 
-      <div v-if="reviewDlg" class="admin-mask top" @click.self="closeReview">
+      <div v-if="reviewDlg" v-layer class="admin-mask top" @click.self="closeReview">
         <div class="admin-modal" role="dialog">
           <div class="admin-modal-head"><h2>{{ reviewDlg.title }}</h2><button class="admin-x" :disabled="submitting" @click="closeReview">×</button></div>
           <p>{{ reviewDlg.message }}</p>

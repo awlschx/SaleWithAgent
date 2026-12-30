@@ -193,6 +193,8 @@ Pop-Location
 ### 3.4 前端离线检查（Node.js，无需浏览器）
 
 ```powershell
+# 目录请求乱序、分页、排序、轮播和图片资源检查
+node agent-service\scripts\test_frontend_catalog.cjs
 # SSE 解析与 SupportView 状态机检查
 node agent-service\scripts\test_frontend_sse.cjs
 # 秒杀前端逻辑检查

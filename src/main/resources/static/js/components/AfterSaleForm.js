@@ -113,13 +113,12 @@ Comps.AfterSaleForm = {
       }
     },
   },
-  template: `<div class="mask" @click.self="close"><div class="dlg co as-dlg" role="dialog" aria-label="申请售后"><button class="x" :disabled="busy" @click="close" aria-label="关闭">×</button>
-    <h2 style="font-size:18px">申请售后</h2>
+  template: `<shop-dialog class="as-dlg" title="申请售后" @dismiss="close" :busy="busy">
     <div class="sp" style="margin-top:6px">订单 {{ order.no }} · {{ order.st }}</div>
     <div class="as-note">
       <template v-if="seckill">秒杀订单仅支持整单「仅退款」，审核通过后库存退回商品库存，资格不恢复且不可再次购买。</template>
       <template v-else-if="!received">当前订单状态仅支持整单「仅退款」，审核通过后订单将取消并退款。</template>
-      <template v-else>已签收订单可在签收 7 天内申请仅退款或退货退款；实际资格以服务端审核为准。</template>
+      <template v-else>已签收订单可在签收 7 天内申请仅退款或退货退款；实际资格以审核结果为准。</template>
     </div>
     <template v-if="received && !seckill">
       <h4>售后类型</h4>
@@ -153,12 +152,12 @@ Comps.AfterSaleForm = {
       </select>
       <textarea class="rvta" v-model="reasonText" maxlength="500" :disabled="busy" placeholder="补充说明（选填，最多 500 字）"></textarea>
     </div>
-    <h4>用户自述事实（未核验）</h4>
+    <h4>商品情况</h4>
     <div class="as-facts">
       <label class="ck"><input type="checkbox" v-model="opened" :disabled="busy"> 商品已拆封</label>
       <label class="ck"><input type="checkbox" v-model="qualityIssue" :disabled="busy"> 存在质量问题</label>
-      <textarea class="rvta" v-model="desc" maxlength="500" :disabled="busy" placeholder="自述补充说明（选填）"></textarea>
+      <textarea class="rvta" v-model="desc" maxlength="500" :disabled="busy" placeholder="请补充商品情况（选填）"></textarea>
     </div>
-    <button class="go" style="margin-top:14px;width:100%" :disabled="busy" @click="submit">{{ busy ? '正在提交…' : '提交售后申请' }}</button>
-  </div></div>`,
+    <template #footer><button class="shop-primary" :disabled="busy" @click="submit">{{ busy ? '正在提交…' : '提交售后申请' }}</button></template>
+  </shop-dialog>`,
 };

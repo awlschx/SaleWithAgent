@@ -6,10 +6,11 @@ const Store = Vue.reactive({
   /* 首页点击具体秒杀商品的「立即抢购」后，由提交页定位并高亮该活动商品 */
   seckillFocus: null,
   user: null, token: readSessionToken(), authReady: false,
+  poolLoading: false, poolError: false,
   catalogTotal: 0, catalogPage: 1, catalogSize: 8, catalogView: [], catalogHasMore: false,
   catalogLoading: false, catalogError: '',
   catalogSort: 'def', catalogAsc: true,
-  route: { name: 'home' }, cartOpen: false, co: null, rv: null, help: null, msg: '', q: '', cat: '全部',
+  route: { name: 'home' }, cartOpen: false, co: null, rv: null, help: null, msg: '', q: '', cat: '',
   /* Agent 操作卡片点击后的一次性界面预置（由目标页面消费并清空，不持久化业务数据） */
   uiPreset: null,
   /* 已点击、等待对应业务写操作完成的聊天操作卡片上下文（可同时存在多个，完成后按最近匹配移除） */
@@ -126,30 +127,40 @@ const toast = m => { Store.msg = m; clearTimeout(toast.t); toast.t = setTimeout(
 const go = h => { location.hash = h; };
 const errorMessage = (action, e) => toast(action + '失败：' + (e.message || '请稍后重试'));
 
+let catalogRequest = 0;
 const Catalog = {
+  // 从已加载的目录打开商品，返回时保留追加的分页和浏览位置。
+  position: null,
+  remember(id) {
+    if (Store.route.name === 'home' && !Store.catalogLoading) {
+      this.position = { id: String(id), top: window.scrollY, cat: Store.cat, q: Store.q };
+    }
+  },
   /* 契约过渡：后端 GET /api/products 暂不支持 q/cat/sort/page 参数，返回完整目录。
      完整数据已在客户端时，关键词/分类/排序属于纯展示层视图变换（不涉及价格、
      权限等业务规则）；后端实现查询参数后，serverPaged 为真，此函数即被绕过。 */
   localView(list) {
     let view = list;
     if (Store.q) view = view.filter(p => p.n.includes(Store.q) || p.c.includes(Store.q));
-    if (Store.cat !== '全部') view = view.filter(p => p.c === Store.cat);
-    if (Store.catalogSort === 'sales') view = [...view].sort((a, b) => (a.s - b.s) * (Store.catalogAsc ? 1 : -1));
+    if (Store.cat) view = view.filter(p => p.c === Store.cat);
+    if (Store.catalogSort === 'sales') view = [...view].sort((a, b) => b.s - a.s);
     if (Store.catalogSort === 'price') view = [...view].sort((a, b) => (a.p - b.p) * (Store.catalogAsc ? 1 : -1));
     return view;
   },
   async load(append = false) {
-    if (Store.catalogLoading) return;
+    if (append && Store.catalogLoading) return;
+    const request = ++catalogRequest;
     const page = append ? Store.catalogPage + 1 : 1;
     Store.catalogLoading = true;
     Store.catalogError = '';
     try {
       const result = await API.getProducts({
         page, size: Store.catalogSize, q: Store.q,
-        cat: Store.cat === '全部' ? '' : Store.cat,
+        cat: Store.cat,
         sort: Store.catalogSort,
-        order: Store.catalogSort === 'price' ? (Store.catalogAsc ? 'asc' : 'desc') : '',
+        order: Store.catalogSort === 'sales' ? 'desc' : Store.catalogSort === 'price' ? (Store.catalogAsc ? 'asc' : 'desc') : '',
       });
+      if (request !== catalogRequest) return;
       if (result.serverPaged) {
         applyProducts(append ? [...PRODUCTS, ...result.items] : result.items);
         /* 加载更多要把新一页接在后面，直接覆盖会导致第一页消失、按钮永远不消失 */
@@ -165,10 +176,11 @@ const Catalog = {
         Store.catalogHasMore = false;
       }
     } catch (e) {
+      if (request !== catalogRequest) return;
       if (!append) { applyProducts([]); Store.catalogView = []; Store.catalogTotal = 0; Store.catalogHasMore = false; }
       Store.catalogError = e.message || '商品加载失败';
     } finally {
-      Store.catalogLoading = false;
+      if (request === catalogRequest) Store.catalogLoading = false;
     }
   },
   loadMore() {
@@ -184,9 +196,14 @@ const Catalog = {
   },
   /* 轮播配置：接口失败保持空数组，由视图回退到内置 SLIDES，首页顶部不会空 */
   async loadBanners() {
+    // /api/banners 要求用户身份。访客展示本地主题，并忽略切换身份前的响应。
+    const token = Store.token;
+    if (!token) { Store.banners = []; return; }
     try {
-      Store.banners = await API.getBanners();
+      const banners = await API.getBanners();
+      if (token === Store.token) Store.banners = banners;
     } catch (e) {
+      if (token !== Store.token) return;
       /* 回退会掩盖错误，这里必须留下痕迹，否则"接口没生效"看起来像"样式问题" */
       console.warn('[banners] 加载失败，已回退到内置 SLIDES：', e.message);
       Store.banners = [];
@@ -258,8 +275,12 @@ const Cart = {
 const Coupons = {
   owned: c => Store.coupons.some(x => String(x.cid) === String(c.id) && !x.used && x.exp > Date.now()),
   async loadAvailable() {
+    if (Store.poolLoading) return;
+    Store.poolLoading = true;
+    Store.poolError = false;
     try { Store.couponPool = await API.getAvailableCoupons(); }
-    catch (e) { Store.couponPool = []; }
+    catch (e) { Store.couponPool = []; Store.poolError = true; }
+    finally { Store.poolLoading = false; }
   },
   async loadMine() {
     if (!Store.user) { Store.coupons = []; return; }
@@ -377,13 +398,17 @@ const Fav = {
 };
 
 const Auth = {
-  require() {
+  require(target = '') {
     if (Store.user) return true;
     toast(Store.token && !Store.authReady ? '正在校验登录状态' : '请先登录');
-    if (Store.authReady || !Store.token) go('#/login');
+    if (Store.authReady || !Store.token) {
+      const item = Store.route.name === 'detail' && /^[1-9]\d*$/.test(Store.route.id) ? '/item/' + Store.route.id : '';
+      const next = /^#\/(seckill|favorites\/(goods|shops)|me\/(orders|aftersales|address|coupons))$/.test(target) ? target.slice(1) : item;
+      go('#/login' + next);
+    }
     return false;
   },
-  go(h) { if (this.require()) go(h); },
+  go(h) { if (this.require(h)) go(h); },
   apply(data, phone) {
     const d = data || {};
     const token = d.token || d.accessToken || Store.token;

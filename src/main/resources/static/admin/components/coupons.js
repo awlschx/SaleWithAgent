@@ -94,32 +94,32 @@
       },
     },
     template: `<div class="admin-page">
-      <div class="admin-page-head"><div><h1>优惠券管理</h1><p>模板下架后不会出现在用户可领取列表；已被领取的模板不能删除，只能下架。</p></div>
-        <button v-if="canManage()" class="admin-btn primary" @click="openCreate">新增优惠券</button></div>
+      <div class="admin-page-head"><div><h1>优惠券管理</h1><p>下架后顾客无法再领取。已有领取记录的优惠券不能删除。</p></div>
+        <button v-if="canManage()" class="admin-btn primary" @click="openCreate"><admin-icon name="plus"/>新增优惠券</button></div>
       <div class="admin-filter">
-        <input v-model.trim="keyword" placeholder="搜索券名称/品类" @keyup.enter="search">
-        <select v-model="statusFilter" @change="search"><option value="">全部状态</option><option value="1">上架</option><option value="0">下架</option></select>
-        <button class="admin-btn" :disabled="loading" @click="search">搜索</button><button class="admin-btn ghost" @click="resetFilter">重置</button>
+        <input type="search" v-model.trim="keyword" placeholder="搜索券名称/品类" aria-label="搜索券名称/品类" @keyup.enter="search">
+        <select aria-label="上下架状态" v-model="statusFilter" @change="search"><option value="">全部状态</option><option value="1">上架</option><option value="0">下架</option></select>
+        <button class="admin-btn" :disabled="loading" @click="search"><admin-icon name="search"/>搜索</button><button class="admin-btn ghost" @click="resetFilter">重置</button>
       </div>
-      <div v-if="error" class="admin-error">{{ error }} <button class="admin-link" @click="loadList">重试</button></div>
+      <div v-if="error" class="admin-error" role="alert">{{ error }} <button class="admin-link" @click="loadList">重试</button></div>
       <div v-if="loading && !list.length" class="admin-empty">优惠券加载中…</div>
       <div v-else-if="!list.length" class="admin-empty">暂无优惠券模板</div>
-      <table v-else class="admin-table">
+      <div v-else class="table-scroll"><table v-columns class="admin-table">
         <thead><tr><th>ID</th><th>名称</th><th>门槛</th><th>优惠</th><th>限定品类</th><th>有效天数</th><th>领取/总量</th><th>状态</th><th>操作</th></tr></thead>
         <tbody><tr v-for="c in list" :key="c.id">
           <td>{{ c.id }}</td><td>{{ c.title }}</td><td>¥{{ c.minAmount }}</td><td>¥{{ c.offAmount }}</td>
-          <td>{{ c.category || '全场通用' }}</td><td>{{ c.validDays }}</td><td>{{ c.claimedCount }} / {{ c.totalStock }}</td>
+          <td>{{ c.category || '全场通用' }}</td><td>{{ c.validDays }}</td><td>{{ c.claimedCount }} / {{ c.totalStock }}<progress v-if="c.totalStock > 0" :value="c.claimedCount" :max="c.totalStock" aria-label="领取进度"></progress></td>
           <td><span class="admin-badge" :class="c.status === 1 ? 'normal' : 'frozen'">{{ c.status === 1 ? '上架' : '下架' }}</span></td>
           <td><button v-if="canManage()" class="admin-btn small" @click="openEdit(c)">编辑</button>
             <button v-if="canManage()" class="admin-btn small danger" @click="askDelete(c)">删除</button></td>
         </tr></tbody>
-      </table>
+      </table></div>
       <div class="admin-pager" v-if="total > 0"><span>共 {{ total }} 条 · 第 {{ page }} / {{ totalPages }} 页</span>
         <button class="admin-btn small" :disabled="page <= 1 || loading" @click="changePage(-1)">上一页</button>
         <button class="admin-btn small" :disabled="page >= totalPages || loading" @click="changePage(1)">下一页</button>
       </div>
 
-      <div v-if="editOpen" class="admin-mask" @click.self="closeEdit"><div class="admin-modal wide" role="dialog">
+      <div v-if="editOpen" v-layer class="admin-mask" @click.self="closeEdit"><div class="admin-modal wide" role="dialog">
         <div class="admin-modal-head"><h2>{{ editingId ? '编辑优惠券' : '新增优惠券' }}</h2><button class="admin-x" :disabled="saving" @click="closeEdit">×</button></div>
         <div class="admin-form-grid">
           <label class="admin-field wide"><span>优惠券名称</span><input v-model.trim="form.title" maxlength="64" :disabled="saving"></label>
@@ -130,11 +130,11 @@
           <label class="admin-field"><span>发放总量</span><input v-model="form.totalStock" type="number" min="0" step="1" :disabled="saving"></label>
           <label class="admin-field"><span>状态</span><select v-model="form.status" :disabled="saving"><option :value="1">上架</option><option :value="0">下架</option></select></label>
         </div>
-        <div class="admin-note">发放总量不能小于已领取数量；领取与核销的原子性规则仍由原用户侧 CouponsRepository 执行。</div>
+        <div class="admin-note">发放总量不能小于已领取数量。</div>
         <div class="admin-modal-actions"><button class="admin-btn" :disabled="saving" @click="closeEdit">取消</button><button class="admin-btn primary" :disabled="saving" @click="submitEdit">{{ saving ? '保存中…' : '保存' }}</button></div>
       </div></div>
 
-      <div v-if="deleteDlg" class="admin-mask top" @click.self="deleteDlg = null"><div class="admin-modal" role="dialog">
+      <div v-if="deleteDlg" v-layer class="admin-mask top" @click.self="deleteDlg = null"><div class="admin-modal" role="dialog">
         <div class="admin-modal-head"><h2>{{ deleteDlg.title }}</h2><button class="admin-x" :disabled="deleting" @click="deleteDlg = null">×</button></div>
         <p>{{ deleteDlg.message }}</p>
         <div class="admin-modal-actions"><button class="admin-btn" :disabled="deleting" @click="deleteDlg = null">取消</button><button class="admin-btn danger" :disabled="deleting" @click="submitDelete">{{ deleting ? '删除中…' : '确认删除' }}</button></div>

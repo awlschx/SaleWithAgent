@@ -115,26 +115,26 @@
     },
     template: `<div class="admin-page">
       <div class="admin-page-head">
-        <div><h1>管理员账号</h1><p>独立管理员账号与商城用户隔离；仅超级管理员可新增、禁用/启用、重置密码。</p></div>
-        <button class="admin-btn primary" @click="openCreate">新增管理员</button>
+        <div><h1>管理员账号</h1><p>仅超级管理员可以管理后台账号和重置密码。</p></div>
+        <button class="admin-btn primary" @click="openCreate"><admin-icon name="plus"/>新增管理员</button>
       </div>
       <div class="admin-filter">
-        <input v-model.trim="keyword" placeholder="搜索账号或昵称" @keyup.enter="search">
-        <select v-model="role" @change="search">
+        <input type="search" v-model.trim="keyword" placeholder="搜索账号或昵称" aria-label="搜索账号或昵称" @keyup.enter="search">
+        <select aria-label="角色" v-model="role" @change="search">
           <option value="">全部角色</option>
           <option value="SUPER_ADMIN">超级管理员</option>
           <option value="OPERATOR">运营</option>
           <option value="AFTER_SALE_REVIEWER">售后审核</option>
           <option value="MONITOR_VIEWER">只读监控</option>
         </select>
-        <select v-model="status" @change="search"><option value="">全部状态</option><option value="1">启用</option><option value="0">禁用</option></select>
-        <button class="admin-btn" :disabled="loading" @click="search">搜索</button>
+        <select aria-label="状态" v-model="status" @change="search"><option value="">全部状态</option><option value="1">启用</option><option value="0">禁用</option></select>
+        <button class="admin-btn" :disabled="loading" @click="search"><admin-icon name="search"/>搜索</button>
         <button class="admin-btn ghost" @click="resetFilter">重置</button>
       </div>
-      <div v-if="error" class="admin-error">{{ error }} <button class="admin-link" @click="loadList">重试</button></div>
+      <div v-if="error" class="admin-error" role="alert">{{ error }} <button class="admin-link" @click="loadList">重试</button></div>
       <div v-if="loading && !list.length" class="admin-empty">管理员账号加载中…</div>
       <div v-else-if="!list.length" class="admin-empty">暂无管理员账号</div>
-      <table v-else class="admin-table">
+      <div v-else class="table-scroll"><table v-columns class="admin-table">
         <thead><tr><th>ID</th><th>账号</th><th>昵称</th><th>角色</th><th>状态</th><th>最近登录</th><th>创建时间</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="u in list" :key="u.id">
@@ -148,13 +148,13 @@
             </td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
       <div class="admin-pager" v-if="total > 0"><span>共 {{ total }} 条 · 第 {{ page }} / {{ totalPages }} 页</span>
         <button class="admin-btn small" :disabled="page <= 1 || loading" @click="changePage(-1)">上一页</button>
         <button class="admin-btn small" :disabled="page >= totalPages || loading" @click="changePage(1)">下一页</button>
       </div>
 
-      <div v-if="createOpen" class="admin-mask" @click.self="closeCreate"><div class="admin-modal" role="dialog">
+      <div v-if="createOpen" v-layer class="admin-mask" @click.self="closeCreate"><div class="admin-modal" role="dialog">
         <div class="admin-modal-head"><h2>新增管理员</h2><button class="admin-x" :disabled="creating" @click="closeCreate">×</button></div>
         <div class="admin-form-grid">
           <label class="admin-field"><span>管理员账号</span><input v-model.trim="form.username" maxlength="64" placeholder="3~64 位" :disabled="creating"></label>
@@ -165,11 +165,11 @@
             <option value="AFTER_SALE_REVIEWER">售后审核</option><option value="MONITOR_VIEWER">只读监控</option>
           </select></label>
         </div>
-        <div class="admin-note">管理员首次登录不强制修改密码；新增、禁用、重置密码均请谨慎操作。</div>
+        <div class="admin-note">首次登录不会强制修改密码，请妥善保管初始密码。</div>
         <div class="admin-modal-actions"><button class="admin-btn" :disabled="creating" @click="closeCreate">取消</button><button class="admin-btn primary" :disabled="creating" @click="submitCreate">{{ creating ? '创建中…' : '创建管理员' }}</button></div>
       </div></div>
 
-      <div v-if="actionDlg" class="admin-mask top" @click.self="closeAction"><div class="admin-modal" role="dialog">
+      <div v-if="actionDlg" v-layer class="admin-mask top" @click.self="closeAction"><div class="admin-modal" role="dialog">
         <div class="admin-modal-head"><h2>{{ actionDlg.title }}</h2><button class="admin-x" :disabled="actionBusy" @click="closeAction">×</button></div>
         <p>{{ actionDlg.message }}</p>
         <label v-if="actionDlg.kind === 'reset'" class="admin-field wide"><span>新密码</span><input v-model="newPassword" type="password" maxlength="72" placeholder="至少 8 位" :disabled="actionBusy"></label>

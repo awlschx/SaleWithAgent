@@ -1,14 +1,20 @@
 /* 首页：分类导航、领券、真实秒杀数据与服务端商品查询。 */
+const QUICK_CATEGORY_LIMIT = 5;
+
 Comps.HomeView = {
   data: () => ({
-    cats: CATS, si: 0, now: Date.now(), paused: false,
+    categories: [], categoriesLoading: false, categoriesFailed: false, categoryPickerOpen: false,
+    si: 0, now: Date.now(), touch: null, imageFailed: false,
     seckillActivities: [], seckillLoading: false,
   }),
   computed: {
-    pool() { return Store.couponPool; },
     shown() { return Store.catalogView; },
     flash() { return Store.flash; },
-    hasFilter() { return !!(Store.q || (Store.cat && Store.cat !== '全部')); },
+    hasFilter() { return !!(Store.q || Store.cat); },
+    quickCategories() { return this.categories.slice(0, QUICK_CATEGORY_LIMIT); },
+    otherCategorySelected() {
+      return !!Store.cat && !this.quickCategories.some(c => c.name === Store.cat);
+    },
     /* 真实秒杀活动商品（新秒杀系统）；无活动时首页退回旧 flash 展示，但入口仍指向秒杀专区 */
     seckillProducts() {
       const out = [];
@@ -29,57 +35,90 @@ Comps.HomeView = {
       return out;
     },
     seckillShow() { return this.seckillProducts.slice(0, 5); },
-    /* 服务端配置优先；接口未就绪时回退到内置 SLIDES，并把两种结构归一化 */
     slides() {
-      if (Store.banners.length) return Store.banners;
-      return SLIDES.map(s => ({ id: 'legacy-' + s.cat, t: s.t, d: s.d, b: s.b, bg: s.bg, lt: 'CATEGORY', lv: s.cat }));
+      const themes = SLIDES.map(s => ({ ...s, id: s.art, lt: 'CATEGORY', lv: s.cat }));
+      if (!Store.banners.length) return themes;
+      return Store.banners.map(b => {
+        const type = b.lt.toUpperCase();
+        const theme = themes.find(s => s.cat === b.lv);
+        return { ...b, lt: type, art: theme?.art || '' };
+      });
     },
-    /* 右侧三行 banner：取轮播配置的前三张 */
-    sideBanners() { return this.slides.slice(0, 3); },
+    slide() { return this.slides[this.si] || this.slides[0]; },
+    bannerLabel() {
+      const slide = this.slide;
+      if (slide.lt !== 'CATEGORY') return slide.b || '查看详情';
+      const category = this.bannerCategory(slide.lv);
+      if (category === slide.lv && slide.b) return slide.b;
+      return category ? '浏览' + category : '查看分类';
+    },
+    artwork() {
+      if (this.slide.img && !this.imageFailed) return this.slide.img;
+      return this.slide.art ? 'img/' + this.slide.art + '.webp' : '';
+    },
+    filter() { return [Store.cat, Store.q]; },
   },
   watch: {
-    'S.cat'() { Catalog.load(); },
-    'S.q'() { Catalog.load(); },
-    'S.user'() { this.loadSeckill(); },
-    /* 数据源切换后长度可能变短，避免 si 越界导致一张都不显示 */
-    slides(n) { if (this.si >= n.length) this.si = 0; },
+    filter() { Catalog.load(); },
+    'S.user'() { this.loadSeckill(); Catalog.loadBanners(); },
+    slides() { this.si = 0; this.imageFailed = false; },
+    si() { this.imageFailed = false; },
   },
   methods: {
+    async loadCategories() {
+      if (this.categoriesLoading) return;
+      this.categoriesLoading = true;
+      this.categoriesFailed = false;
+      try {
+        this.categories = await API.getCategories();
+      } catch (e) {
+        this.categoriesFailed = true;
+      } finally {
+        this.categoriesLoading = false;
+      }
+    },
+    categoryIcon(name) { return CATEGORY_ICONS.get(name); },
     pick(c) {
+      this.categoryPickerOpen = false;
       Store.cat = c;
       Store.q = '';
-      this.$nextTick(() => this.$refs.list?.scrollIntoView({ behavior: 'smooth' }));
+      this.$nextTick(() => this.$refs.list?.scrollIntoView());
     },
-    clearFilters() {
-      Store.q = '';
-      Store.cat = '全部';
+    clearFilters() { this.pick(''); },
+    bannerCategory(target) {
+      if (this.categories.some(c => c.name === target)) return target;
+      // 内置主题链接兼容旧库的小类和开发种子的宽分类。
+      const alternate = SLIDES.find(s => s.cat === target)?.alternateCat;
+      return this.categories.find(c => c.name === alternate)?.name || '';
     },
     setSort(k) {
-      Store.catalogAsc = k === 'price' && Store.catalogSort === 'price' ? !Store.catalogAsc : true;
+      Store.catalogAsc = k === 'price' && Store.catalogSort === 'price' ? !Store.catalogAsc : k !== 'sales';
       Store.catalogSort = k;
       Catalog.load();
     },
-    turn(d) {
-      const n = this.slides.length;
-      if (!n) return;
-      this.si = (this.si + d + n) % n;
-    },
-    /* 有图就用图（叠一层暗色保证白字可读），没图退回背景色 */
-    bannerStyle(s) {
-      if (!s.img) return { background: s.bg };
-      return {
-        backgroundImage: `linear-gradient(180deg, rgba(0,0,0,.18), rgba(0,0,0,.46)), url("${s.img}")`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-      };
+    turn(d) { this.si = (this.si + d + this.slides.length) % this.slides.length; },
+    swipe(e) {
+      if (!this.touch) return;
+      const { clientX, clientY } = e.changedTouches[0];
+      const dx = clientX - this.touch.clientX;
+      if (Math.abs(dx) > Math.max(50, Math.abs(clientY - this.touch.clientY))) this.turn(dx < 0 ? 1 : -1);
+      this.touch = null;
     },
     /* 按 linkType 分发：类型决定动作，目标提供参数 */
     openBanner(s) {
       switch (s.lt) {
-        case 'PRODUCT': return go('#/item/' + s.lv);
-        case 'COUPON': return go('#/me/coupons');
+        case 'PRODUCT': return go('#/item/' + encodeURIComponent(s.lv));
+        case 'COUPON': return this.$root.showCoupons();
+        case 'ROUTE':
+          if (['support', 'messages', 'seckill', 'me/coupons', 'me/orders'].includes(s.lv)) go('#/' + s.lv);
+          return;
         case 'URL': if (/^https?:\/\//i.test(s.lv || '')) location.href = s.lv; return;
-        case 'CATEGORY': return this.pick(s.lv);
+        case 'CATEGORY': {
+          const category = this.bannerCategory(s.lv);
+          if (category) return this.pick(category);
+          this.categoryPickerOpen = true;
+          return;
+        }
         default: return;
       }
     },
@@ -140,50 +179,116 @@ Comps.HomeView = {
     },
   },
   mounted() {
-    Catalog.load();
+    this.loadCategories();
+    const pos = Catalog.position;
+    Catalog.position = null;
+    if (pos && pos.q === Store.q && pos.cat === Store.cat && this.shown.length) {
+      this.frame = requestAnimationFrame(() => window.scrollTo(0, pos.top));
+    } else {
+      Catalog.load();
+      if (this.hasFilter) this.$nextTick(() => this.$refs.list.scrollIntoView());
+    }
     Catalog.loadFlash();
     Catalog.loadBanners();
     this.loadSeckill();
-    this.timer = setInterval(() => { if (!this.paused) this.turn(1); }, 5000);
     /* 倒计时每秒推进：只在确实有秒杀场次时更新状态，避免整页无意义重渲染 */
     this.tick = setInterval(() => {
       if (this.seckillActivities.length || this.flash.some(p => p.fEnd)) this.now = Date.now();
     }, 1000);
   },
-  unmounted() { clearInterval(this.timer); clearInterval(this.tick); },
-  template: `<div class="w">
-  <section class="hero">
-    <ul class="cats" aria-label="商品分类导航"><li v-for="c in cats" :key="c.n" :class="{on:S.cat===c.n}" @click="pick(c.n)"><b>{{ c.n }}</b><span>{{ c.s }}</span></li></ul>
-    <div class="car" @mouseenter="paused=true" @mouseleave="paused=false">
-      <div class="sl" v-for="(s,i) in slides" :key="s.id ?? i" :class="{on:si===i}" :style="bannerStyle(s)">
-        <span class="sl-eyebrow">SHENXINGKONG CURATED</span>
-        <h2>{{ s.t }}</h2><p>{{ s.d }}</p>
-        <button type="button" @click="openBanner(s)">{{ s.b }} <span aria-hidden="true">→</span></button>
+  unmounted() { cancelAnimationFrame(this.frame); clearInterval(this.tick); },
+  template: `<div class="w storefront">
+  <section class="campaign" aria-label="本期精选" aria-roledescription="轮播" v-if="!hasFilter"
+    :class="{'custom-art':slide.img&&!imageFailed,'no-art':!artwork}"
+    :style="!artwork?{background:slide.bg}:null"
+    @touchstart.passive="touch=$event.touches[0]" @touchend.passive="swipe"
+    @keydown.left.prevent="turn(-1)" @keydown.right.prevent="turn(1)">
+    <img v-if="artwork" :key="artwork" class="campaign-art" :src="artwork" alt="" fetchpriority="high" @error="imageFailed=true">
+    <div class="campaign-copy" :key="slide.id" aria-live="polite">
+      <span class="edition"><i></i> 深星空精选 <span>/</span> SELECTED</span>
+      <h1 :class="{compact:slide.t.length>9}">{{ slide.t }}</h1>
+      <p v-if="slide.d">{{ slide.d }}</p>
+      <button v-if="slide.lt==='COUPON'||(slide.lt!=='NONE'&&slide.lv)" class="campaign-link" @click="openBanner(slide)">{{bannerLabel}}<s-icon name="arrow" size="18"></s-icon></button>
+    </div>
+    <template v-if="slides.length>1">
+      <div class="pager">
+        <button v-for="(s,i) in slides" :key="s.id" :aria-label="'第'+(i+1)+'张 '+s.t" :aria-current="i===si?'true':null" @click="si=i"></button>
       </div>
-      <button class="ar l" type="button" @click="turn(-1)" aria-label="上一张"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <button class="ar r" type="button" @click="turn(1)" aria-label="下一张"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <div class="dots"><i v-for="(s,i) in slides" :key="i" :class="{on:si===i}" @click="si=i"></i></div>
-    </div>
-    <div class="hbn" v-if="sideBanners.length">
-      <div class="hb" v-for="s in sideBanners" :key="s.id" :style="bannerStyle(s)" @click="openBanner(s)"><b>{{ s.t }}</b><small>{{ s.d }}</small><span class="hb-arrow" aria-hidden="true">{{ s.b || '立即查看' }} →</span></div>
-    </div>
+      <div class="turn">
+        <button aria-label="上一张" @click="turn(-1)"><s-icon name="back"></s-icon></button>
+        <button aria-label="下一张" @click="turn(1)"><s-icon name="next"></s-icon></button>
+      </div>
+    </template>
   </section>
 
-  <section class="box">
-    <div class="bh"><h3>领券中心</h3><small>领取资格、有效期与使用规则由服务端实时校验</small></div>
-    <div class="cpl" v-if="pool.length"><coupon-card v-for="c in pool" :key="c.id" :c="c"><button type="button" :disabled="S.pending.coupon||Coupons.owned(c)" @click="Coupons.claim(c)">{{ Coupons.owned(c) ? '已领取' : '立即领取' }}</button></coupon-card></div>
-    <div class="state-box" v-else style="padding:28px 14px">
-      <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7Z"/><path d="M9 9h.01M15 15h.01M9.5 14.5l5-5" stroke-linecap="round"/></svg></span>
-      <div class="state-title">当前暂无可领取的优惠券</div>
-      <div class="state-sub">新活动上线后将在此同步展示，也可在结算页查看已有优惠券</div>
+  <section ref="list" id="catalog" aria-label="商品目录" :aria-busy="S.catalogLoading">
+    <div class="result-title" v-if="hasFilter">
+      <h1>{{S.q?'“'+S.q+'” 的搜索结果':S.cat}}</h1>
+      <span aria-live="polite">{{ S.catalogLoading ? '正在查找…' : '共 '+S.catalogTotal+' 件商品' }}</span>
+      <button @click="clearFilters">清除筛选 <s-icon name="close" size="15"></s-icon></button>
     </div>
+    <div class="catalog-bar">
+      <div class="category-nav">
+        <nav aria-label="商品分类" class="departments">
+          <button type="button" :aria-pressed="!S.cat" @click="clearFilters"><s-icon name="grid"></s-icon>全部</button>
+          <button v-for="c in quickCategories" :key="c.name" type="button" :aria-pressed="S.cat===c.name" @click="pick(c.name)">
+            <s-icon v-if="categoryIcon(c.name)" :name="categoryIcon(c.name)"></s-icon><span>{{ c.name }}</span>
+          </button>
+        </nav>
+        <button v-if="categories.length>quickCategories.length||categoriesFailed||categoriesLoading"
+          type="button" class="category-more" :class="{on:otherCategorySelected}" aria-haspopup="dialog" @click="categoryPickerOpen=true">
+          更多分类 <s-icon name="down" size="16"></s-icon>
+        </button>
+      </div>
+      <div class="ordering" role="group" aria-label="排序">
+        <button v-for="[k,label] in [['def','综合'],['sales','销量'],['price','价格']]" :key="k"
+          :aria-pressed="S.catalogSort===k" @click="setSort(k)">
+          {{label}}<svg v-if="k==='price'" width="10" height="16" viewBox="0 0 10 16" fill="currentColor" :aria-label="S.catalogSort==='price'?(S.catalogAsc?'从低到高':'从高到低'):'切换排序'">
+            <path d="M1 6 5 1l4 5Z" :opacity="S.catalogSort==='price'&&!S.catalogAsc ? 0.3 : 1"/>
+            <path d="M1 10h8l-4 5Z" :opacity="S.catalogSort==='price'&&S.catalogAsc ? 0.3 : 1"/>
+          </svg>
+        </button>
+      </div>
+      <button class="mobile-coupons" @click="$root.showCoupons"><s-icon name="ticket" size="17"></s-icon>领券中心</button>
+    </div>
+    <shop-dialog v-if="categoryPickerOpen" class="category-picker" title="商品分类" @dismiss="categoryPickerOpen=false">
+      <p v-if="categoriesLoading" class="category-status" role="status">正在加载分类…</p>
+      <div v-else-if="categoriesFailed" class="category-status">
+        <p role="alert">暂时无法加载分类</p>
+        <button class="state-btn" type="button" @click="loadCategories">重新加载</button>
+      </div>
+      <p v-else-if="!categories.length" class="category-status">暂无商品分类</p>
+      <div v-else class="category-choices">
+        <button v-for="c in categories" :key="c.name" :aria-pressed="S.cat===c.name" type="button" @click="pick(c.name)">
+          <b>{{ c.name }}</b><small v-if="c.desc">{{ c.desc }}</small>
+        </button>
+      </div>
+    </shop-dialog>
+    <div class="grid" v-if="S.catalogLoading&&!shown.length" aria-label="正在加载商品">
+      <div class="skel-card" v-for="n in 8" :key="n"><span class="skel skel-sq"></span><span class="skel skel-line"></span><span class="skel skel-line sm"></span></div>
+    </div>
+    <div v-else-if="shown.length" class="grid" :class="{refreshing:S.catalogLoading}">
+      <product-card v-for="p in shown" :key="p.id" :p="p"></product-card>
+    </div>
+    <div v-else-if="S.catalogError" class="state-box" role="alert">
+      <span class="state-ico"><s-icon name="bag" size="25"></s-icon></span>
+      <h2 class="state-title">暂时无法加载商品</h2>
+      <p class="state-sub">请检查网络连接，稍后再试</p>
+      <button class="state-btn" @click="Catalog.load()">重新加载</button>
+    </div>
+    <div v-else class="state-box">
+      <span class="state-ico"><s-icon name="search" size="25"></s-icon></span>
+      <h2 class="state-title">没有找到匹配的商品</h2>
+      <p class="state-sub">试试更短的关键词，或浏览其他分类</p>
+      <button class="state-btn" @click="clearFilters">查看全部商品</button>
+    </div>
+    <button class="more" v-if="S.catalogHasMore" :disabled="S.catalogLoading" @click="Catalog.loadMore()">{{S.catalogLoading?'加载中…':S.catalogError?'加载失败，点击重试':'加载更多'}}<s-icon name="down" size="16"></s-icon></button>
   </section>
-
-  <section class="box" v-if="seckillShow.length || flash.length">
-    <div class="bh"><h3>限时秒杀</h3><small>活动库存、资格与倒计时以服务端实时数据为准</small><button class="sk-entry" type="button" @click="goSeckill()">进入秒杀专区 →</button></div>
+  <section class="deals" v-if="!hasFilter && (seckillShow.length || flash.length)">
+    <div class="bh"><h3>限时秒杀</h3><button class="sk-entry" type="button" @click="goSeckill()">进入秒杀专区 →</button></div>
     <div class="flash" v-if="seckillShow.length">
       <div class="fi sk-home-item" v-for="p in seckillShow" :key="p.activityId+'-'+p.productId">
-        <thumb :p="{ h: p.hue, c: p.category, img: p.img }"></thumb>
+        <thumb :p="{ n: p.name, h: p.hue, c: p.category, img: p.img }"></thumb>
         <div class="nm">{{ p.name }}</div>
         <div class="fp">¥{{ p.price }}<s v-if="p.originalPrice != null && p.originalPrice > p.price">¥{{ p.originalPrice }}</s></div>
         <div class="sk-line"><span class="sp">{{ p.activityName }}</span><b class="sk-state" :class="'sk-' + skState(p)">{{ skStateText(p) }}</b></div>
@@ -192,7 +297,7 @@ Comps.HomeView = {
       </div>
     </div>
     <div class="flash" v-else>
-      <div class="fi" v-for="p in flash" :key="p.id" @click="go('#/item/'+p.id)">
+      <div class="fi" tabindex="0" @keydown.enter.self="go('#/item/'+p.id)" v-for="p in flash" :key="p.id" @click="go('#/item/'+p.id)">
         <thumb :p="p"></thumb>
         <div class="nm">{{ p.n }}</div>
         <div class="fp" v-if="p.f!=null">¥{{ p.f }}<s>¥{{ p.p }}</s></div>
@@ -205,44 +310,5 @@ Comps.HomeView = {
     </div>
   </section>
 
-  <section class="box" ref="list">
-    <div class="chips mchips"><a v-for="c in cats" :key="c.n" :class="{on:S.cat===c.n}" @click="pick(c.n)">{{ c.n }}</a></div>
-    <div class="tabs">
-      <a v-for="s in [['def','综合推荐'],['sales','热销排行'],['price','价格排序']]" :key="s[0]" :class="{on:S.catalogSort===s[0]}" @click="setSort(s[0])">{{ s[1] }}<template v-if="s[0]==='price'">{{ S.catalogAsc ? ' ↑' : ' ↓' }}</template></a>
-      <span class="cnt">
-        <template v-if="S.q">关键词“<b>{{ S.q }}</b>” · </template>
-        <template v-if="S.cat!=='全部'">{{ S.cat }} · </template>
-        共 {{ S.catalogTotal }} 件商品
-        <a v-if="hasFilter" class="filter-reset" @click="clearFilters">清除筛选 ×</a>
-      </span>
-    </div>
-
-    <div class="grid" v-if="S.catalogLoading && !shown.length" aria-label="正在加载商品">
-      <div class="skel-card" v-for="n in 8" :key="'sk-'+n">
-        <span class="skel skel-sq"></span>
-        <span class="skel skel-line" style="width:88%"></span>
-        <span class="skel skel-line sm" style="width:54%"></span>
-        <span class="skel skel-line lg" style="width:42%;margin-top:6px"></span>
-        <span class="skel skel-btn"></span>
-      </div>
-    </div>
-    <div class="grid" v-else-if="shown.length">
-      <product-card v-for="p in shown" :key="p.id" :p="p"></product-card>
-    </div>
-    <div class="state-box" v-else-if="S.catalogError">
-      <span class="state-ico err"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01" stroke-linecap="round"/></svg></span>
-      <div class="state-title">商品列表加载失败</div>
-      <div class="state-sub">{{ S.catalogError }}</div>
-      <button class="state-btn" type="button" @click="Catalog.load()">重新加载</button>
-    </div>
-    <div class="state-box" v-else>
-      <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8" stroke-linecap="round"/></svg></span>
-      <div class="state-title">没有找到匹配的商品</div>
-      <div class="state-sub">试试更换搜索词，或咨询右下角官方智能客服为您导购推荐</div>
-      <button class="state-btn" type="button" @click="clearFilters">查看全部商品</button>
-    </div>
-
-    <button class="more" type="button" v-if="S.catalogHasMore" :disabled="S.catalogLoading" @click="Catalog.loadMore()">{{ S.catalogLoading ? '加载中…' : '加载更多好物' }}</button>
-  </section>
 </div>`,
 };

@@ -1,0 +1,46 @@
+<svg viewBox="0 0 460 560" xmlns="http://www.w3.org/2000/svg" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2=".72" y2="1">
+      <stop stop-color="#0b1644"/><stop offset=".55" stop-color="#193da4"/><stop offset="1" stop-color="#6c95ff"/>
+    </linearGradient>
+    <radialGradient id="glow"><stop stop-color="#8fccff"/><stop offset="1" stop-color="#478aff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="planet" cx=".32" cy=".26" r=".82">
+      <stop stop-color="#88baff"/><stop offset=".35" stop-color="#467bff"/><stop offset=".72" stop-color="#2547ce"/><stop offset=".95" stop-color="#0b1d6b"/><stop offset="1" stop-color="#0a2365"/>
+    </radialGradient>
+    <radialGradient id="rim" cx=".64" cy=".68" r=".71">
+      <stop offset=".75" stop-color="#93caff" stop-opacity="0"/><stop offset=".96" stop-color="#cceaff" stop-opacity=".75"/><stop offset="1" stop-color="white"/>
+    </radialGradient>
+    <radialGradient id="moon" cx=".25" cy=".2" r=".84"><stop stop-color="white"/><stop offset=".55" stop-color="#bfdfff"/><stop offset="1" stop-color="#6194fc"/></radialGradient>
+    <linearGradient id="tail" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#91f1ff" stop-opacity="0"/><stop offset=".6" stop-color="#d3fbff"/><stop offset=".95" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity=".2"/>
+    </linearGradient>
+    <path id="flare" d="M0-14Q1-1 12 0Q1 1 0 14Q-1 1-12 0Q-1-1 0-14" fill="white"/>
+    <pattern id="stars" width="179" height="223" patternUnits="userSpaceOnUse" fill="white">
+      <circle cx="17" cy="56" r=".9"/><circle cx="68" cy="15" r=".6"/><circle cx="78" cy="79" r=".5"/><circle cx="4" cy="109" r=".4"/>
+      <circle cx="57" cy="147" r=".6"/><circle cx="119" cy="32" r=".5"/><circle cx="31" cy="196" r="1.1"/><circle cx="81" cy="206" r=".7"/>
+      <circle cx="158" cy="100" r=".9"/><circle cx="100" cy="135" r=".8"/><circle cx="148" cy="196" r=".5"/>
+    </pattern>
+  </defs>
+  <path d="M0 0h460v560H0z" fill="url(#sky)"/>
+  <circle cx="161" cy="215" r="295" fill="url(#glow)" opacity=".8"/>
+  <path d="M0 0h460v560H0z" fill="url(#stars)" opacity=".68"/>
+  <g transform="translate(227 280) rotate(-27)" stroke="#e0f4ff" stroke-width=".8" opacity=".5">
+    <ellipse rx="380" ry="135"/><ellipse rx="286" ry="94"/><ellipse rx="230" ry="66"/>
+  </g>
+  <circle cx="227" cy="280" r="125" fill="url(#planet)"/>
+  <circle cx="227" cy="280" r="125" fill="url(#rim)"/>
+  <g transform="translate(227 280) rotate(-27)" stroke="#e0f4ff">
+    <path d="M-230 0a230 66 0 0 0 460 0" stroke-width="1" opacity=".72"/>
+    <path d="M-286 0a286 94 0 0 0 572 0" stroke-width=".8" opacity=".55"/>
+    <path d="M-230 0c0 81 347 85 443 25" stroke-width="3" stroke="url(#tail)"/>
+  </g>
+  <circle cx="79" cy="382" r="42" fill="url(#moon)"/>
+  <circle cx="381" cy="142" r="14" fill="url(#moon)"/>
+  <circle cx="365" cy="264" r="35" fill="url(#glow)"/>
+  <use href="#flare" transform="translate(365 264) scale(1.35)"/>
+  <use href="#flare" transform="translate(114 118) scale(.9)"/>
+  <use href="#flare" transform="translate(129 105) scale(.35)"/>
+  <use href="#flare" transform="translate(311 468) scale(.7)"/>
+  <use href="#flare" transform="translate(63 244) scale(.45)"/>
+  <use href="#flare" transform="translate(259 63) scale(.4)"/>
+</svg>

@@ -2,7 +2,7 @@
 Comps.FavoritesView = {
   data() {
     return {
-      goods: [], shops: [],
+      goods: [], shops: [], shopsLoaded: false,
       loading: false, shopsLoading: false,
       goodsError: '', shopsError: '',
       busy: false, focusProductId: '',
@@ -11,10 +11,13 @@ Comps.FavoritesView = {
   computed: {
     tab() { return Store.route.tab === 'shops' ? 'shops' : 'goods'; },
   },
+  watch: {
+    tab(v) { if (v === 'shops' && !this.shopsLoaded) this.loadShops(); },
+  },
   async mounted() {
     await this.loadGoods();
     this.consumeUiPreset();
-    this.loadShops();
+    if (this.tab === 'shops') this.loadShops();
   },
   methods: {
     consumeUiPreset() {
@@ -24,14 +27,12 @@ Comps.FavoritesView = {
       if (p.productId == null) return;
       this.focusProductId = String(p.productId);
       this.$nextTick(() => {
-        const el = Array.from(document.querySelectorAll('.od .oi'))
+        const el = Array.from(document.querySelectorAll('.saved-items .product'))
           .find(node => node.dataset && node.dataset.productId === this.focusProductId);
         if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         if (!el) toast('该商品不在当前收藏列表中');
       });
     },
-    setTab(k) { go('#/favorites/' + k); },
-    open(id) { go('#/item/' + id); },
     async loadGoods() {
       this.loading = true;
       this.goodsError = '';
@@ -50,10 +51,11 @@ Comps.FavoritesView = {
       }
     },
     async loadShops() {
+      if (this.shopsLoading) return;
       this.shopsLoading = true;
       this.shopsError = '';
-      try { this.shops = await API.getFavoriteShops(); }
-      catch (e) { this.shopsError = e.message || '店铺收藏接口暂不可用'; }
+      try { this.shops = await API.getFavoriteShops(); this.shopsLoaded = true; }
+      catch (e) { this.shopsError = e.status === 404 ? '店铺收藏暂未开放，你仍可查看收藏的商品。' : '加载失败，请稍后再试。'; }
       finally { this.shopsLoading = false; }
     },
     async removeGoods(p) {
@@ -90,13 +92,11 @@ Comps.FavoritesView = {
     },
   },
   template: `<div class="w pg">
-  <div class="crumb"><a @click="go('#/')">首页</a> / <span>我的收藏夹</span></div>
-
-  <div class="box" style="margin-top:0">
-    <div class="bh"><h3>我的收藏</h3><small>心仪好物集中收纳，取消收藏将实时同步至账户</small></div>
+  <div class="saved-items">
+    <h1>我的收藏</h1>
     <div class="tabs" style="margin-top:14px">
-      <a :class="{on:tab==='goods'}" @click="setTab('goods')">收藏的商品（{{ goods.length }}）</a>
-      <a :class="{on:tab==='shops'}" @click="setTab('shops')">收藏的店铺（{{ shops.length }}）</a>
+      <a :class="{on:tab==='goods'}" href="#/favorites/goods">收藏的商品（{{ goods.length }}）</a>
+      <a :class="{on:tab==='shops'}" href="#/favorites/shops">收藏的店铺<template v-if="shopsLoaded">（{{ shops.length }}）</template></a>
     </div>
 
     <template v-if="tab==='goods'">
@@ -115,15 +115,9 @@ Comps.FavoritesView = {
         <div class="state-sub">浏览商品时点击右上角爱心，即可收纳至此处方便随时对比</div>
         <button class="state-btn" type="button" @click="go('#/')">去发现好物</button>
       </div>
-      <div class="od" v-else style="margin-bottom:0">
-        <div class="oi" :class="{focus: focusProductId && String(p.id)===focusProductId}" :data-product-id="p.id" v-for="p in goods" :key="p.id" @click="open(p.id)">
-          <thumb :p="p"></thumb>
-          <div>
-            <div style="font-weight:600">{{ p.n }}</div>
-            <div class="sp"><b style="color:var(--pr);font-size:15px">¥{{ p.p }}</b><template v-if="p.o!=null && p.o > p.p"> · <s>¥{{ p.o }}</s></template></div>
-          </div>
-          <div><button type="button" class="od-refresh" @click.stop="removeGoods(p)">取消收藏</button></div>
-        </div>
+      <div class="grid" v-else>
+        <product-card v-for="p in goods" :key="p.id" :p="p" :data-product-id="p.id"
+          :class="{focus:focusProductId===String(p.id)}" saved :busy="busy" @remove="removeGoods(p)"></product-card>
       </div>
     </template>
 
@@ -135,6 +129,7 @@ Comps.FavoritesView = {
         <span class="state-ico err"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01" stroke-linecap="round"/></svg></span>
         <div class="state-title">店铺收藏暂不可用</div>
         <div class="state-sub">{{ shopsError }}</div>
+        <button class="state-btn" type="button" @click="loadShops">重新加载</button>
       </div>
       <div class="state-box" v-else-if="!shops.length">
         <span class="state-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 9l2-5h14l2 5M5 9v11h14V9"/><path d="M9 20v-6h6v6"/></svg></span>

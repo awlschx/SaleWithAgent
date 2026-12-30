@@ -75,12 +75,12 @@
     },
     template: `<div class="admin-page">
       <div class="admin-page-head">
-        <div><h1>故障恢复</h1><p>统一查看 Outbox 投递失败与 Kafka DLT 事件；一致性校验依据 consume_log 与业务主数据，人工重放写入审计且 requestId 幂等。</p></div>
+        <div><h1>故障恢复</h1><p>检查 Outbox 与 Kafka 投递失败事件，人工重放前请先校验数据一致性。</p></div>
         <label class="admin-check"><input type="checkbox" v-model="auto"> 自动刷新</label>
         <button class="admin-btn" :disabled="loading" @click="loadList()">{{ loading ? '加载中…' : '刷新' }}</button>
       </div>
       <div class="admin-filter">
-        <select v-model="status" @change="search">
+        <select aria-label="状态" v-model="status" @change="search">
           <option value="ALL">全部状态</option><option value="OPEN">待处理</option>
           <option value="REPLAYED">已重放</option><option value="RESOLVED">已闭环</option>
         </select>
@@ -88,13 +88,13 @@
           <option value="">全部来源</option><option value="OUTBOX">Outbox FAILED</option>
           <option value="KAFKA_DLT">Kafka DLT</option>
         </select>
-        <button class="admin-btn" :disabled="loading" @click="search">刷新</button>
+        <button class="admin-btn" :disabled="loading" @click="search"><admin-icon name="search"/>查询</button>
         <button class="admin-btn ghost" @click="resetFilter">重置</button>
       </div>
-      <div v-if="error" class="admin-error">{{ error }} <button class="admin-link" @click="loadList()">重试</button></div>
+      <div v-if="error" class="admin-error" role="alert">{{ error }} <button class="admin-link" @click="loadList()">重试</button></div>
       <div v-if="loading && !list.length" class="admin-empty">失败事件加载中…</div>
       <div v-else-if="!list.length" class="admin-empty">当前没有符合条件的失败事件</div>
-      <table v-else class="admin-table">
+      <div v-else class="table-scroll"><table v-columns class="admin-table">
         <thead><tr><th>ID</th><th>来源</th><th>事件</th><th>错误</th><th>状态 / 重放</th><th>一致性</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="row in list" :key="row.id">
@@ -126,7 +126,7 @@
             </td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
       <div class="admin-pager" v-if="total > 0">
         <span>共 {{ total }} 条 · 第 {{ page }} / {{ totalPages }} 页</span>
         <button class="admin-btn small" :disabled="page <= 1 || loading" @click="changePage(-1)">上一页</button>

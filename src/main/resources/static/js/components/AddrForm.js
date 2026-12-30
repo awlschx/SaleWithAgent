@@ -11,8 +11,15 @@ Comps.AddrForm = {
       this.$emit('save', { ...f, name: f.name.trim(), region: f.region.trim(), detail: f.detail.trim() });
     },
   },
-  template: `<div class="fm"><input type="text" v-model="f.name" placeholder="收货人姓名"><input type="text" v-model="f.phone" maxlength="11" placeholder="手机号码">
-    <input type="text" v-model="f.region" placeholder="所在地区，如 浙江省 杭州市 西湖区"><input type="text" v-model="f.detail" placeholder="详细地址，如 文三路 100 号 5 栋 301">
+  template: `<form class="fm address-form" @submit.prevent="submit">
+    <label>收货人<input type="text" v-model="f.name" autocomplete="shipping name" placeholder="收货人姓名"></label>
+    <label>手机号码<input type="text" v-model.trim="f.phone" inputmode="tel" autocomplete="shipping tel" maxlength="11" placeholder="手机号码"></label>
+    <label>所在地区<input type="text" v-model="f.region" placeholder="所在地区，如 浙江省 杭州市 西湖区"></label>
+    <label>详细地址<input type="text" v-model="f.detail" autocomplete="shipping street-address" placeholder="详细地址，如 文三路 100 号 5 栋 301"></label>
     <label class="ck"><input type="checkbox" v-model="f.def">设为默认地址</label>
-    <div class="btns"><button class="b2" @click="submit">保存地址</button><button class="b1" @click="$emit('cancel')">取消</button></div></div>`,
+    <div class="btns">
+      <button type="button" class="b1" :disabled="S.pending.address" @click="$emit('cancel')">取消</button>
+      <button type="submit" class="b2" :disabled="S.pending.address">{{S.pending.address?'保存中…':'保存地址'}}</button>
+    </div>
+  </form>`,
 };

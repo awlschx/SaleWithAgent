@@ -6,7 +6,7 @@
     data: () => ({
       list: [], total: 0, page: 1, size: 10, orderNo: '', userId: '', status: '', orderType: '',
       loading: false, error: '',
-      detailOpen: false, detail: null, detailLoading: false, detailError: '',
+      detailOpen: false, detailOrderNo: '', detail: null, detailLoading: false, detailError: '',
       shipDlg: null, shipping: false,
     }),
     computed: { totalPages() { return Math.max(1, Math.ceil(this.total / this.size)); } },
@@ -40,6 +40,7 @@
       },
       openDetail(o) {
         this.detailOpen = true;
+        this.detailOrderNo = o.orderNo;
         this.detail = null;
         this.detailError = '';
         this.loadDetail(o.orderNo);
@@ -47,9 +48,14 @@
       async loadDetail(orderNo) {
         this.detailLoading = true;
         this.detailError = '';
-        try { this.detail = await AdminAPI.order(orderNo); }
-        catch (e) { this.detailError = e.message || '订单详情加载失败'; }
-        finally { this.detailLoading = false; }
+        try {
+          const detail = await AdminAPI.order(orderNo);
+          if (this.detailOrderNo === orderNo) this.detail = detail;
+        } catch (e) {
+          if (this.detailOrderNo === orderNo) this.detailError = e.message || '订单详情加载失败';
+        } finally {
+          if (this.detailOrderNo === orderNo) this.detailLoading = false;
+        }
       },
       closeDetail() { if (!this.shipping) this.detailOpen = false; },
       askShip() {
@@ -72,41 +78,41 @@
       },
     },
     template: `<div class="admin-page">
-      <div class="admin-page-head"><div><h1>订单管理</h1><p>跨用户查询商城订单；发货复用原订单状态机，存在进行中售后时禁止发货。</p></div>
-        <button class="admin-btn" :disabled="loading" @click="loadList">刷新</button></div>
+      <div class="admin-page-head"><div><h1>订单管理</h1><p>在详情中核对收货信息并发货。售后处理期间暂停发货。</p></div>
+        <button class="admin-btn" :disabled="loading" @click="loadList"><admin-icon name="refresh"/>刷新</button></div>
       <div class="admin-filter">
-        <input v-model.trim="orderNo" placeholder="订单号" @keyup.enter="search">
-        <input v-model.trim="userId" placeholder="用户 ID" @keyup.enter="search">
-        <select v-model="status" @change="search">
+        <input v-model.trim="orderNo" placeholder="订单号" aria-label="订单号" @keyup.enter="search">
+        <input v-model.trim="userId" placeholder="用户 ID" aria-label="用户 ID" @keyup.enter="search">
+        <select aria-label="状态" v-model="status" @change="search">
           <option value="">全部状态</option><option value="待支付">待支付</option><option value="待发货">待发货</option>
           <option value="待收货">待收货</option><option value="已完成">已完成</option><option value="已取消">已取消</option>
         </select>
-        <select v-model="orderType" @change="search"><option value="">全部类型</option><option value="0">普通订单</option><option value="1">秒杀订单</option></select>
-        <button class="admin-btn" :disabled="loading" @click="search">搜索</button><button class="admin-btn ghost" @click="resetFilter">重置</button>
+        <select aria-label="订单类型" v-model="orderType" @change="search"><option value="">全部类型</option><option value="0">普通订单</option><option value="1">秒杀订单</option></select>
+        <button class="admin-btn" :disabled="loading" @click="search"><admin-icon name="search"/>搜索</button><button class="admin-btn ghost" @click="resetFilter">重置</button>
       </div>
-      <div v-if="error" class="admin-error">{{ error }} <button class="admin-link" @click="loadList">重试</button></div>
+      <div v-if="error" class="admin-error" role="alert">{{ error }} <button class="admin-link" @click="loadList">重试</button></div>
       <div v-if="loading && !list.length" class="admin-empty">订单加载中…</div>
       <div v-else-if="!list.length" class="admin-empty">暂无订单</div>
-      <table v-else class="admin-table">
+      <div v-else class="table-scroll"><table v-columns class="admin-table">
         <thead><tr><th>订单号</th><th>用户</th><th>类型</th><th>状态</th><th>实付</th><th>支付流水</th><th>售后</th><th>下单时间</th><th>操作</th></tr></thead>
         <tbody><tr v-for="o in list" :key="o.id">
           <td>{{ o.orderNo }}</td><td>{{ o.userId }}</td><td>{{ typeText(o.orderType) }}</td>
-          <td><span class="admin-badge" :class="o.status === '已取消' ? 'frozen' : 'normal'">{{ o.status }}</span></td>
+          <td><span class="admin-badge" :class="o.status === '已取消' ? '' : (o.status === '待发货' ? 'as-PENDING_REVIEW' : (o.status === '待支付' ? 'st-0':'normal'))">{{ o.status }}</span></td>
           <td>¥{{ o.payAmount }}</td><td>{{ o.paymentNo || '-' }}</td>
           <td><span v-if="o.afterSaleActive" class="admin-badge as-PENDING_REVIEW">售后进行中</span><span v-else class="admin-muted">{{ o.afterSaleStatus || '-' }}</span></td>
           <td class="time-cell">{{ $fmtTime(o.createdAt) }}</td>
-          <td><button class="admin-btn small" @click="openDetail(o)">详情</button></td>
+          <td><button class="admin-btn small" @click="openDetail(o)">{{ canManage() && o.status === '待发货' && !o.afterSaleActive ? '核对并发货' : '查看详情' }}</button></td>
         </tr></tbody>
-      </table>
+      </table></div>
       <div class="admin-pager" v-if="total > 0"><span>共 {{ total }} 条 · 第 {{ page }} / {{ totalPages }} 页</span>
         <button class="admin-btn small" :disabled="page <= 1 || loading" @click="changePage(-1)">上一页</button>
         <button class="admin-btn small" :disabled="page >= totalPages || loading" @click="changePage(1)">下一页</button>
       </div>
 
-      <div v-if="detailOpen" class="admin-mask" @click.self="closeDetail"><div class="admin-modal wide" role="dialog">
+      <div v-if="detailOpen" v-layer class="admin-mask" @click.self="closeDetail"><div class="admin-modal wide" role="dialog">
         <div class="admin-modal-head"><h2>订单详情</h2><button class="admin-x" :disabled="shipping" @click="closeDetail">×</button></div>
         <div v-if="detailLoading" class="admin-empty">订单详情加载中…</div>
-        <div v-else-if="detailError" class="admin-error">{{ detailError }} <button class="admin-link" @click="loadDetail(detail.orderNo)">重试</button></div>
+        <div v-else-if="detailError" class="admin-error" role="alert">{{ detailError }} <button class="admin-link" @click="loadDetail(detailOrderNo)">重试</button></div>
         <template v-else-if="detail">
           <div class="admin-kv">
             <div><span>订单号</span><b>{{ detail.orderNo }}</b></div>
@@ -131,10 +137,10 @@
             <div class="admin-muted">{{ detail.addressSnapshot.region || '' }} {{ detail.addressSnapshot.detail || '' }}</div>
           </div>
           <div class="admin-panel-head" style="margin-top:12px"><h3>商品明细</h3></div>
-          <table class="admin-table compact"><thead><tr><th>商品</th><th>规格</th><th>单价</th><th>数量</th></tr></thead>
+          <div class="table-scroll"><table class="admin-table compact"><thead><tr><th>商品</th><th>规格</th><th>单价</th><th>数量</th></tr></thead>
             <tbody><tr v-for="(i, idx) in (detail.items || [])" :key="i.orderItemId || idx">
               <td>{{ i.productName || ('商品 #' + i.productId) }}</td><td>{{ i.spec || '-' }}</td><td>¥{{ i.price }}</td><td>{{ i.quantity }}</td>
-            </tr></tbody></table>
+            </tr></tbody></table></div>
           <div class="admin-actions-row" style="margin-top:14px">
             <button v-if="canManage() && detail.status === '待发货' && !detail.afterSaleActive" class="admin-btn primary" :disabled="shipping" @click="askShip">发货</button>
             <span v-if="detail.afterSaleActive" class="admin-muted">订单存在进行中的售后，暂不能发货。</span>
@@ -142,7 +148,7 @@
         </template>
       </div></div>
 
-      <div v-if="shipDlg" class="admin-mask top" @click.self="shipDlg = null"><div class="admin-modal" role="dialog">
+      <div v-if="shipDlg" v-layer class="admin-mask top" @click.self="!shipping && (shipDlg = null)"><div class="admin-modal" role="dialog">
         <div class="admin-modal-head"><h2>{{ shipDlg.title }}</h2><button class="admin-x" :disabled="shipping" @click="shipDlg = null">×</button></div>
         <p>{{ shipDlg.message }}</p>
         <div class="admin-modal-actions"><button class="admin-btn" :disabled="shipping" @click="shipDlg = null">取消</button><button class="admin-btn primary" :disabled="shipping" @click="submitShip">{{ shipping ? '处理中…' : '确认发货' }}</button></div>

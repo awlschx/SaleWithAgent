@@ -41,7 +41,7 @@
         this.result = null;
         try {
           this.result = await AdminAPI.reconcile(id);
-          this.$root.toast('对账完成：新增差异 ' + this.result.newDiffCount + '，OPEN 差异 ' + this.result.openDiffCount);
+          this.$root.toast('对账完成，新增差异 ' + this.result.newDiffCount + '，待处理差异 ' + this.result.openDiffCount);
           await this.loadDiffs();
           await this.loadActivities();
         } catch (e) {
@@ -63,7 +63,7 @@
             requestId: AdminAPI.newRequestId(),
             remark: this.resolveRemark.trim(),
           });
-          this.$root.toast('差异已标记为 FIXED；如需恢复提交，请到活动管理解冻活动');
+          this.$root.toast('差异已标记为已处理，请到「秒杀活动」解冻');
           this.resolveDlg = null;
           await this.loadDiffs();
         } catch (e) {
@@ -76,33 +76,33 @@
     },
     template: `<div class="admin-page">
       <div class="admin-page-head">
-        <div><h1>对账差异</h1><p>对账只发现并隔离问题，不会自动修改库存；处理差异后仍需到活动管理手动解冻。</p></div>
-        <button class="admin-btn" :disabled="loading" @click="loadDiffs">刷新</button>
+        <div><h1>对账差异</h1><p>对账不修改库存。核对并处理差异后，请到「秒杀活动」手动解冻。</p></div>
+        <button class="admin-btn" :disabled="loading" @click="loadDiffs"><admin-icon name="refresh"/>刷新</button>
       </div>
       <div v-if="$root.can('reconcile.manage')" class="admin-panel">
-        <div class="admin-panel-head"><h2>触发单活动对账</h2></div>
+        <div class="admin-panel-head"><h2>活动对账</h2></div>
         <div class="admin-filter">
-          <select v-model="activityId">
+          <select aria-label="选择活动" v-model="activityId">
             <option value="">选择活动</option>
             <option v-for="a in activities" :key="a.id" :value="a.id">{{ a.id }} · {{ a.name }}（状态 {{ a.status }} / 冻结 {{ a.frozen }}）</option>
           </select>
           <button class="admin-btn primary" :disabled="triggering" @click="trigger">{{ triggering ? '对账中…' : '立即对账' }}</button>
         </div>
         <div v-if="result" class="admin-ok">
-          新增差异 {{ result.newDiffCount }}，OPEN 差异 {{ result.openDiffCount }}，活动冻结：{{ result.frozen ? '是（请处理差异后解冻）' : '否' }}。
+          新增差异 {{ result.newDiffCount }}，待处理差异 {{ result.openDiffCount }}，{{ result.frozen ? '活动已冻结，处理差异后可解冻' : '活动未冻结' }}。
         </div>
       </div>
       <div class="admin-filter">
-        <select v-model="status" @change="loadDiffs">
-          <option value="OPEN">OPEN</option><option value="FIXED">FIXED</option><option value="ALL">全部</option>
+        <select aria-label="状态" v-model="status" @change="loadDiffs">
+          <option value="OPEN">待处理</option><option value="FIXED">已处理</option><option value="ALL">全部</option>
         </select>
         <button class="admin-btn" :disabled="loading" @click="loadDiffs">查询</button>
-        <button class="admin-btn ghost" @click="goActivities">去活动管理解冻</button>
+        <button class="admin-btn ghost" @click="goActivities">前往秒杀活动</button>
       </div>
-      <div v-if="error" class="admin-error">{{ error }} <button class="admin-link" @click="loadDiffs">重试</button></div>
+      <div v-if="error" class="admin-error" role="alert">{{ error }} <button class="admin-link" @click="loadDiffs">重试</button></div>
       <div v-if="loading && !diffs.length" class="admin-empty">对账差异加载中…</div>
       <div v-else-if="!diffs.length" class="admin-empty">暂无对账差异</div>
-      <table v-else class="admin-table">
+      <div v-else class="table-scroll"><table v-columns class="admin-table">
         <thead><tr><th>ID</th><th>活动</th><th>商品</th><th>差异类型</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="d in diffs" :key="d.id">
@@ -118,9 +118,9 @@
             </td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
 
-      <div v-if="detailDlg" class="admin-mask" @click.self="detailDlg = null">
+      <div v-if="detailDlg" v-layer class="admin-mask" @click.self="detailDlg = null">
         <div class="admin-modal wide" role="dialog" aria-label="对账差异证据">
           <div class="admin-modal-head"><h2>差异证据 #{{ detailDlg.id }}</h2><button class="admin-x" @click="detailDlg = null">×</button></div>
           <div class="admin-kv">
@@ -139,7 +139,7 @@
         </div>
       </div>
 
-      <div v-if="resolveDlg" class="admin-mask top" @click.self="closeResolve">
+      <div v-if="resolveDlg" v-layer class="admin-mask top" @click.self="closeResolve">
         <div class="admin-modal" role="dialog" aria-label="处理对账差异">
           <div class="admin-modal-head"><h2>标记差异已处理 #{{ resolveDlg.id }}</h2><button class="admin-x" :disabled="resolving" @click="closeResolve">×</button></div>
           <p>确认差异已经人工核对/修复？该操作只把差异标记为 FIXED，不会自动修复库存，也不会自动解冻活动。</p>

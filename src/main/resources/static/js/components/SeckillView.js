@@ -256,13 +256,13 @@ Comps.SeckillView = {
     },
   },
   template: `<div class="w pg sk-page">
-    <nav class="crumb"><a @click="go('#/')">首页</a> / <span>限时秒杀专区</span></nav>
+    <nav class="crumb"><a href="#/">首页</a> / <span>限时秒杀专区</span></nav>
 
     <div class="sk-banner">
       <div class="sk-banner-main">
         <span class="sk-eyebrow"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>FLASH SALE · 限时专场</span>
         <h2>深星空限时秒杀</h2>
-        <p>资格由服务端 Redis 原子预扣并异步建单，提交成功后请在 15 分钟内完成确认支付</p>
+        <p>先选好收货地址，抢购成功后请在订单倒计时结束前完成支付。</p>
       </div>
       <button class="od-refresh sk-refresh-btn" type="button" :disabled="loading" @click="loadActivities">
         <svg :class="{spinning:loading}" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4v7h-7"/></svg>
@@ -276,7 +276,7 @@ Comps.SeckillView = {
         <option v-if="!addrs.length" value="">暂无收货地址，请先添加</option>
         <option v-for="a in addrs" :key="a.id" :value="a.id">{{ a.name }} {{ a.phone }} · {{ a.region }}{{ a.detail }}{{ a.def ? '（默认）' : '' }}</option>
       </select>
-      <a class="rvlink" @click="go('#/me/address')">{{ addrs.length ? '管理地址 ›' : '+ 添加收货地址' }}</a>
+      <a class="rvlink" href="#/me/address">{{ addrs.length ? '管理地址 ›' : '+ 添加收货地址' }}</a>
     </div>
 
     <div class="sk-attempt" v-if="attempt" :class="'sk-attempt-' + attempt.state">
@@ -339,9 +339,9 @@ Comps.SeckillView = {
         <div class="sk-act-state"><span class="sk-countdown-chip">{{ activityTimeText(a) }}</span></div>
       </div>
       <div class="sk-product" v-for="p in a.products" :key="p.productId" :class="{ 'sk-focus': focusKey === (a.id + ':' + p.productId) }">
-        <thumb :p="{ h: p.hue, c: p.category, img: p.img }"></thumb>
+        <thumb :p="{ n: p.name, h: p.hue, c: p.category, img: p.img }"></thumb>
         <div class="sk-pinfo">
-          <a class="sk-pname" @click="go('#/item/' + p.productId)">{{ p.name }}</a>
+          <a class="sk-pname" :href="'#/item/'+p.productId">{{ p.name }}</a>
           <div class="sp">{{ p.spec || '标准规格' }}<template v-if="p.limit"> · 每人限购 {{ p.limit }} 件</template></div>
           <div class="sk-pprice"><b><small>¥</small>{{ p.price }}</b><s v-if="p.originalPrice != null && p.originalPrice > p.price">¥{{ p.originalPrice }}</s><span class="sk-stock-pill" :class="{out: p.stock != null && p.stock <= 0}">{{ productStockText(p) }}</span></div>
         </div>

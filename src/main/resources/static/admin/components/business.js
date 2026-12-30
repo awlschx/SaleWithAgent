@@ -32,7 +32,16 @@
   };
 
   components.AdminBusiness = {
-    data: () => ({ days: 7, overview: null, loading: false, error: '', activeIndex: -1 }),
+    directives: {
+      chartWidth: {
+        mounted(el, binding) {
+          el.observer = new ResizeObserver(([entry]) => { binding.value(entry.contentRect.width); });
+          el.observer.observe(el);
+        },
+        unmounted(el) { el.observer.disconnect(); },
+      },
+    },
+    data: () => ({ width: 1000, days: 7, overview: null, loading: false, error: '', activeIndex: -1 }),
     computed: {
       maxDailyGmv() {
         const daily = (this.overview && this.overview.daily) || [];
@@ -40,7 +49,7 @@
       },
       chartData() {
         const rows = (this.overview && this.overview.daily) || [];
-        const plot = { left: 76, right: 24, top: 20, bottom: 44, width: 900, height: 266 };
+        const plot = { left: 68, top: 20, width: this.width - 84, height: this.width < 640 ? 188 : 266 };
         plot.right = plot.left + plot.width;
         plot.bottom = plot.top + plot.height;
         if (!rows.length) {
@@ -74,10 +83,8 @@
           const value = scale.step * i;
           return { value, y: plot.top + plot.height - (value / scale.max) * plot.height, label: axisMoney(value) };
         });
-        const labelStep = Math.max(1, Math.ceil(count / 6));
-        const tickIndexes = [];
-        for (let i = 0; i < count; i += labelStep) tickIndexes.push(i);
-        if (count > 1 && tickIndexes[tickIndexes.length - 1] !== count - 1) tickIndexes.push(count - 1);
+        const labels = Math.min(count, 7, Math.max(2, Math.floor(plot.width / 60)));
+        const tickIndexes = Array.from({ length: labels }, (_, i) => Math.round(i * (count - 1) / Math.max(1, labels - 1)));
         const xTicks = tickIndexes.map(index => ({
           index,
           x: points[index].x,
@@ -109,8 +116,7 @@
       tooltipStyle() {
         const active = this.chartData.active;
         if (!active) return {};
-        const percent = Math.min(88, Math.max(12, active.x / 10));
-        return { left: percent + '%' };
+        return { left: Math.min(this.width - 124, Math.max(124, active.x)) + 'px' };
       },
       chartAriaLabel() {
         const points = this.chartData.points;
@@ -172,7 +178,7 @@
         const touch = event.touches && event.touches[0];
         const clientX = touch ? touch.clientX : event.clientX;
         if (clientX == null) return;
-        const x = (clientX - rect.left) * 1000 / rect.width;
+        const x = (clientX - rect.left) * this.width / rect.width;
         let nearest = 0;
         let best = Infinity;
         points.forEach((p, index) => {
@@ -201,22 +207,21 @@
     },
     template: `<div class="admin-page">
       <div class="admin-page-head">
-        <div><h1>经营看板</h1><p>按订单创建时间统计成交与订单结构，退款按退款完成时间统计；库存/活动/差异/售后待办为当前快照。</p></div>
+        <div><h1>经营看板</h1><p>查看成交、退款及订单趋势。运营快照显示当前数据。</p></div>
         <div class="admin-alert-actions">
-          <select v-model.number="days" @change="load()" :disabled="loading">
+          <select aria-label="时间范围" v-model.number="days" @change="load()" :disabled="loading">
             <option :value="1">今天</option><option :value="7">近 7 天</option><option :value="30">近 30 天</option><option :value="90">近 90 天</option>
           </select>
           <button class="admin-btn" :disabled="loading" @click="load()">{{ loading ? '加载中…' : '刷新' }}</button>
         </div>
       </div>
-      <div v-if="error" class="admin-error">{{ error }} <button class="admin-link" @click="load()">重试</button></div>
+      <div v-if="error" class="admin-error" role="alert">{{ error }} <button class="admin-link" @click="load()">重试</button></div>
       <div v-if="!overview && loading" class="admin-empty">经营数据加载中…</div>
       <template v-if="overview">
-        <div class="admin-note">
-          统计区间：{{ overview.fromDate }} ~ {{ overview.toDate }}（{{ overview.days }} 天）。
-          成交口径：期间创建且已支付（paid_at 非空）的订单 GMV，未扣除退款；净收入 = GMV - 期间内已完成退款金额；
-          支付率 = 期间创建订单中已支付订单数 / 期间创建订单数。
-        </div>
+        <details class="biz-range">
+          <summary>{{ overview.fromDate }} 至 {{ overview.toDate }} · {{ overview.days }} 天 <span>统计口径</span></summary>
+          <p>成交额统计期间内创建且已支付的订单，净收入扣除期间内已完成的退款。支付率为同期下单后已支付的订单占比。</p>
+        </details>
         <div class="admin-stats">
           <div class="admin-stat"><span>GMV（已支付）</span><b>¥{{ money(overview.gmv) }}</b></div>
           <div class="admin-stat"><span>退款金额</span><b class="warn">¥{{ money(overview.refundAmount) }}</b></div>
@@ -232,7 +237,7 @@
           <div class="admin-panel-head biz-chart-panel-head">
             <div>
               <h2>GMV 趋势</h2>
-              <span class="admin-muted">按订单创建日汇总已支付订单 pay_amount（未扣退款）；悬停图表或用 ←/→ 查看每日明细</span>
+              <span class="admin-muted">按订单创建日汇总。悬停、点按或使用左右方向键查看明细。</span>
             </div>
             <div class="biz-chart-legend"><i></i>每日 GMV（已支付）</div>
           </div>
@@ -241,16 +246,16 @@
             <span>日均 GMV <b>¥{{ money(chartSummary.average) }}</b></span>
             <span>峰值 <b>{{ chartSummary.peakDate }}</b> · <b>¥{{ money(chartSummary.peakGmv) }}</b></span>
           </div>
-          <div class="biz-chart-wrap">
+          <div class="biz-chart-wrap" v-chart-width="w => width = Math.max(230,Math.floor(w))">
             <div class="biz-chart-inner" v-if="chartData.points.length">
-              <svg class="biz-chart-svg" viewBox="0 0 1000 330" role="group" tabindex="0" :aria-label="chartAriaLabel"
+              <svg class="biz-chart-svg" :viewBox="'0 0 '+width+' '+(chartData.plot.bottom+40)" role="group" tabindex="0" :aria-label="chartAriaLabel"
                    @mousemove="onChartPointer" @mouseleave="clearActive" @click="onChartPointer"
                    @focus="onChartFocus" @blur="clearActive" @keydown="onChartKey"
                    @touchstart.passive="onChartPointer" @touchmove.passive="onChartPointer">
                 <defs>
                   <linearGradient id="bizGmvArea" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#d9532f" stop-opacity=".28"></stop>
-                    <stop offset="100%" stop-color="#d9532f" stop-opacity=".02"></stop>
+                    <stop offset="0%" stop-color="#315bea" stop-opacity=".28"></stop>
+                    <stop offset="100%" stop-color="#315bea" stop-opacity=".02"></stop>
                   </linearGradient>
                 </defs>
 
@@ -289,7 +294,7 @@
                 </g>
               </svg>
               <div class="biz-chart-empty" v-if="!chartData.hasData">所选区间暂无已支付 GMV</div>
-              <div class="biz-chart-tip" v-if="chartData.active" :style="tooltipStyle">
+              <div class="biz-chart-tip" role="status" v-if="chartData.active" :style="tooltipStyle">
                 <strong>{{ chartData.active.date }}</strong>
                 <div class="biz-tip-row"><span>GMV</span><b>¥{{ money(chartData.active.gmvNum) }}</b></div>
                 <div class="biz-tip-row"><span>净收入</span><b>¥{{ money(chartData.active.netGmv) }}</b></div>
@@ -304,19 +309,19 @@
 
         <div class="admin-panel">
           <div class="admin-panel-head"><h2>订单结构</h2><span class="admin-muted">按期间创建订单统计</span></div>
-          <table class="admin-table compact">
+          <div class="table-scroll"><table class="admin-table compact">
             <thead><tr><th>类型</th><th>下单数</th><th>支付订单</th><th>支付率</th><th>GMV</th></tr></thead>
             <tbody>
               <tr v-for="t in (overview.orderTypes || [])" :key="t.orderType">
                 <td>{{ t.label }}</td><td>{{ t.totalOrders }}</td><td>{{ t.paidOrders }}</td><td>{{ typeRate(t) }}</td><td>¥{{ money(t.gmv) }}</td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
         </div>
 
         <div class="admin-panel">
-          <div class="admin-panel-head"><h2>每日趋势</h2><span class="admin-muted">按订单创建日；退款按退款完成日</span></div>
-          <table class="admin-table compact">
+          <div class="admin-panel-head"><h2>每日趋势</h2><span class="admin-muted">订单按创建日统计，退款按完成日统计</span></div>
+          <div class="table-scroll"><table class="admin-table compact">
             <thead><tr><th>日期</th><th>下单数</th><th>支付订单</th><th>GMV</th><th>退款</th><th>GMV 趋势</th></tr></thead>
             <tbody>
               <tr v-for="d in (overview.daily || [])" :key="d.date">
@@ -325,13 +330,13 @@
                 <td><div class="biz-bar" :title="'GMV ¥' + money(d.gmv)"><i :style="{ width: barWidth(d.gmv) }"></i></div></td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
         </div>
 
         <div class="admin-panel">
           <div class="admin-panel-head"><h2>支付商品销量 Top 5</h2><span class="admin-muted">未扣退款，按期间创建且已支付订单</span></div>
           <div v-if="!(overview.topProducts || []).length" class="admin-empty">暂无已支付商品数据</div>
-          <table v-else class="admin-table compact">
+          <div v-else class="table-scroll"><table class="admin-table compact">
             <thead><tr><th>排名</th><th>商品</th><th>销量</th><th>销售额</th></tr></thead>
             <tbody>
               <tr v-for="(p, i) in overview.topProducts" :key="p.productId">
@@ -339,15 +344,15 @@
                 <td>{{ p.quantity }}</td><td>¥{{ money(p.gmv) }}</td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
         </div>
 
         <div class="admin-panel">
           <div class="admin-panel-head"><h2>售后单状态分布</h2><span class="admin-muted">期间创建的售后单</span></div>
-          <table class="admin-table compact">
+          <div class="table-scroll"><table class="admin-table compact">
             <thead><tr><th>状态</th><th>数量</th></tr></thead>
             <tbody><tr v-for="a in (overview.afterSaleDistribution || [])" :key="a.status"><td>{{ a.label }} <span class="admin-muted">{{ a.status }}</span></td><td>{{ a.count }}</td></tr></tbody>
-          </table>
+          </table></div>
         </div>
 
         <div class="admin-panel">
@@ -359,7 +364,7 @@
             <div class="admin-stat"><span>上架优惠券</span><b>{{ overview.activeCoupons }}</b></div>
             <div class="admin-stat"><span>启用轮播图</span><b>{{ overview.enabledBanners }}</b></div>
             <div class="admin-stat"><span>未结束活动 / 冻结</span><b>{{ overview.activeActivities }} / {{ overview.frozenActivities }}</b></div>
-            <div class="admin-stat"><span>OPEN 对账差异</span><b class="warn">{{ overview.openReconcileDiffs }}</b></div>
+            <div class="admin-stat"><span>未处理对账差异</span><b class="warn">{{ overview.openReconcileDiffs }}</b></div>
             <div class="admin-stat"><span>Outbox 待投递</span><b>{{ overview.outboxBacklog == null || overview.outboxBacklog < 0 ? '未知' : overview.outboxBacklog }}</b></div>
             <div class="admin-stat"><span>售后待审核</span><b>{{ overview.pendingAfterSales }}</b></div>
           </div>

@@ -11,9 +11,14 @@ Comps.LoginView = {
       this.password = '';
       this.showPwd = false;
       this.err = '';
-      if (role === 'user') this.mode = 'login';
+      this.mode = 'login';
     },
-    switchMode(m) { this.mode = m; this.err = ''; },
+    switchMode(m) {
+      this.mode = m;
+      this.password = '';
+      this.showPwd = false;
+      this.err = '';
+    },
     async submit() {
       if (this.busy) return;
       this.err = '';
@@ -42,13 +47,12 @@ Comps.LoginView = {
           await Auth.login(this.phone, this.password);
           this.password = '';
           toast('登录成功');
-          go('#/');
+          /* 只恢复已知站内浏览位置，下单、加购等仍需用户主动操作。 */
+          const target = location.hash.match(/^#\/login\/(support|messages|seckill|me\/(?:orders|address|aftersales|coupons)|favorites\/(?:goods|shops)|item\/[1-9]\d*)$/);
+          go(target ? '#/' + target[1] : '#/');
         } else {
           await Auth.register(this.phone, this.password, this.nickname);
-          this.mode = 'login';
-          this.password = '';
-          this.err = '';
-          go('#/login');
+          this.switchMode('login');
           toast('注册成功，请使用手机号和密码登录');
         }
       } catch (e) {
@@ -58,39 +62,47 @@ Comps.LoginView = {
       }
     },
   },
-  template: `<div class="w pg"><div class="box login-box">
-    <div class="login-brand">
-      <span>深<b>星空</b></span>
-      <p>{{ role === 'admin' ? '运营与风控管理后台认证' : '登录以同步购物车、秒杀资格与智能客服会话' }}</p>
+  template: `<section class="w sign-page">
+    <div class="sign-picture" aria-hidden="true"></div>
+    <div class="sign-panel">
+      <h1>{{ role==='admin' ? '管理员登录' : mode==='login' ? '欢迎回来' : '创建账号' }}</h1>
+      <p v-if="role==='admin'">使用管理员账号进入深星空管理后台</p>
+      <p v-else-if="S.user">已登录 {{ S.user.nickname || S.user.phone }} <button type="button" :disabled="busy" @click="Auth.logout()">退出登录</button></p>
+      <p v-else>{{ mode==='login' ? '还没有深星空账号？' : '已有深星空账号？' }}
+        <button type="button" :disabled="busy" @click="switchMode(mode==='login'?'register':'login')">{{ mode==='login' ? '立即注册' : '返回登录' }}</button>
+      </p>
+      <form :key="role+mode" @submit.prevent="submit">
+        <label v-if="role==='admin'">管理员账号
+          <input type="text" v-model.trim="username" :disabled="busy" maxlength="64" placeholder="请输入管理员账号" autocomplete="username">
+        </label>
+        <label v-else>手机号
+          <input type="tel" inputmode="numeric" v-model.trim="phone" :disabled="busy" maxlength="11" placeholder="请输入 11 位手机号" autocomplete="username">
+        </label>
+        <div>
+          <label for="sign-password">密码</label>
+          <div class="sign-secret">
+            <input id="sign-password" :type="showPwd?'text':'password'" v-model="password" :disabled="busy"
+              :maxlength="role==='admin'?128:32" :placeholder="role==='admin'?'请输入管理员密码':mode==='login'?'请输入密码':'设置至少 6 位密码'"
+              :autocomplete="mode==='register'?'new-password':'current-password'">
+            <button type="button" :aria-label="showPwd?'隐藏密码':'显示密码'" :aria-pressed="showPwd" @click="showPwd=!showPwd">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.4-7 10-7 10 7 10 7-3.4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="showPwd" d="M3 3l18 18"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <label v-if="mode==='register'">昵称 <small>选填</small>
+          <input type="text" v-model.trim="nickname" :disabled="busy" maxlength="20" placeholder="你希望我们怎么称呼你？" autocomplete="nickname">
+        </label>
+        <div v-if="err" role="alert" class="sign-error">{{ err }}</div>
+        <button class="shop-primary" type="submit" :disabled="busy">
+          {{ busy ? '请稍候…' : role==='admin' ? '进入管理后台' : mode==='login' ? '登录' : '创建账号' }}
+        </button>
+      </form>
+      <button class="sign-role" type="button" :disabled="busy" @click="switchRole(role==='admin'?'user':'admin')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5zM8 12l3 3 5-6"/></svg>
+        {{ role==='admin' ? '返回用户登录' : '管理员登录' }}
+      </button>
     </div>
-    <div class="tabs role-tabs"><a :class="{on:role==='user'}" @click="switchRole('user')">消费者入口</a><a :class="{on:role==='admin'}" @click="switchRole('admin')">管理员入口</a></div>
-    <template v-if="role === 'admin'">
-      <div class="login-welcome">管理员账号采用 RBAC 独立鉴权，登录后进入商城管理后台。</div>
-      <form class="fm" @submit.prevent="submit">
-        <input type="text" v-model.trim="username" maxlength="64" placeholder="管理员账号" autocomplete="username">
-        <div class="pwd-wrap">
-          <input :type="showPwd ? 'text' : 'password'" v-model="password" maxlength="128" placeholder="管理员密码" autocomplete="current-password">
-          <button type="button" class="pwd-toggle" :aria-label="showPwd ? '隐藏密码' : '显示密码'" @click="showPwd=!showPwd">{{ showPwd ? '隐藏' : '显示' }}</button>
-        </div>
-        <div class="login-err" v-if="err">{{ err }}</div>
-        <button class="b2 login-btn" type="submit" :disabled="busy">{{ busy ? '正在验证…' : '进入管理后台' }}</button>
-        <small class="login-tip">管理员账号由超级管理员在后台统一分配管理。</small>
-      </form>
-    </template>
-    <template v-else>
-      <div class="tabs"><a :class="{on:mode==='login'}" @click="switchMode('login')">账号登录</a><a :class="{on:mode==='register'}" @click="switchMode('register')">新用户注册</a></div>
-      <div class="login-welcome" v-if="S.user">当前已登录：<b>{{ S.user.nickname || S.user.phone }}</b><a @click="Auth.logout()">退出登录</a></div>
-      <form class="fm" @submit.prevent="submit">
-        <input type="text" v-model.trim="phone" maxlength="11" placeholder="11 位手机号码" autocomplete="username">
-        <div class="pwd-wrap">
-          <input :type="showPwd ? 'text' : 'password'" v-model="password" maxlength="32" placeholder="密码（至少 6 位）" :autocomplete="mode==='register'?'new-password':'current-password'">
-          <button type="button" class="pwd-toggle" :aria-label="showPwd ? '隐藏密码' : '显示密码'" @click="showPwd=!showPwd">{{ showPwd ? '隐藏' : '显示' }}</button>
-        </div>
-        <input v-if="mode==='register'" type="text" v-model.trim="nickname" maxlength="20" placeholder="个人昵称（选填）">
-        <div class="login-err" v-if="err">{{ err }}</div>
-        <button class="b2 login-btn" type="submit" :disabled="busy">{{ busy ? '请稍候…' : (mode === 'login' ? '立即登录' : '创建账号') }}</button>
-        <small class="login-tip">{{ mode === 'login' ? '还没有账号？' : '已有账号？' }} <a @click="switchMode(mode === 'login' ? 'register' : 'login')">{{ mode === 'login' ? '免费注册' : '返回登录' }}</a></small>
-      </form>
-    </template>
-  </div></div>`,
+  </section>`,
 };

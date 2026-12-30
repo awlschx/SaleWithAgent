@@ -51,8 +51,7 @@ Comps.HelpCenter = {
       finally { this.busy = false; }
     },
   },
-  template: `<div class="mask" @click.self="close"><div class="dlg co" role="dialog"><button class="x" :disabled="busy" @click="close" aria-label="关闭">×</button>
-    <h2 style="font-size:18px">{{ title }}</h2>
+  template: `<shop-dialog class="as-dlg" :title="title" @dismiss="close" :busy="busy">
 
     <template v-if="k==='service'">
       <div class="empty" v-if="loading">正在加载客服信息…</div>
@@ -83,5 +82,5 @@ Comps.HelpCenter = {
       </div>
       <button class="go" style="margin-top:14px;width:100%" :disabled="busy" @click="submitFeedback">{{ busy ? '正在提交…' : '提交反馈' }}</button>
     </template>
-  </div></div>`,
+  </shop-dialog>`,
 };

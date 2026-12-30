@@ -1,59 +1,45 @@
+/* 账户导航在桌面侧栏与移动标签之间切换，订单详情仍沿用独立哈希地址。 */
 Comps.Me = {
   data: () => ({
-    tabs: [
-      ['orders', '我的订单'],
-      ['aftersales', '我的售后'],
-      ['address', '收货地址'],
-      ['coupons', '优惠券'],
+    sections: [
+      { key: 'orders', icon: 'box', title: '我的订单', view: 'OrderPanel' },
+      { key: 'aftersales', icon: 'support', title: '我的售后', view: 'AfterSalePanel' },
+      { key: 'address', icon: 'pin', title: '收货地址', view: 'AddressPanel' },
+      { key: 'coupons', icon: 'ticket', title: '优惠券', view: 'CouponPanel' },
     ],
-    map: {
-      orders: 'OrderPanel',
-      aftersales: 'AfterSalePanel',
-      address: 'AddressPanel',
-      coupons: 'CouponPanel',
-    },
   }),
   computed: {
-    userName() {
-      return Store.user?.nickname || Store.user?.phone || '深星空会员';
-    },
-    avatarChar() {
-      return String(this.userName).trim().slice(0, 1).toUpperCase() || '星';
-    },
-    usableCoupons() {
-      return (Store.coupons || []).filter(c => !c.used && c.exp > Date.now()).length;
-    },
-    pendingOrders() {
-      return (Store.orders || []).filter(o => o.st === '待支付' || o.st === '待收货').length;
+    current() { return this.sections.find(s => s.key === Store.route.tab) || this.sections[0]; },
+    phone() { return (Store.user?.phone || '').replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2'); },
+    userName() { return Store.user?.nickname || this.phone || '我的账户'; },
+    counts() {
+      return {
+        orders: Store.orders.length, address: Store.addrs.length,
+        coupons: Store.coupons.filter(c => !c.used && c.exp > Date.now()).length,
+      };
     },
   },
-  template: `<div class="w pg me-page">
-    <section class="me-hero">
-      <div class="me-user">
-        <div class="av me-av">{{ avatarChar }}</div>
-        <div class="me-user-info">
-          <h2>{{ userName }}</h2>
-          <p v-if="S.user?.phone">绑定手机：{{ S.user.phone }}</p>
-          <p v-else>深星空精选会员 · 账户与订单实时同步</p>
-        </div>
+  template: `<div class="w me-page">
+    <aside class="me-side">
+      <div class="me-id">
+        <span>{{userName[0]}}</span>
+        <div><strong>{{userName}}</strong><small v-if="S.user?.nickname">{{phone}}</small></div>
+        <a href="#/messages" aria-label="消息中心"><s-icon name="message"></s-icon></a>
       </div>
-      <div class="me-stats">
-        <a :class="{on:S.route.tab==='orders'}" @click="go('#/me/orders')"><b>{{ S.orders.length }}</b><span>全部订单<em v-if="pendingOrders">{{ pendingOrders }} 待处理</em></span></a>
-        <a :class="{on:S.route.tab==='coupons'}" @click="go('#/me/coupons')"><b>{{ usableCoupons }}</b><span>可用优惠券</span></a>
-        <a @click="go('#/favorites/goods')"><b>{{ S.favs.length }}</b><span>商品收藏</span></a>
-        <a :class="{on:S.route.tab==='address'}" @click="go('#/me/address')"><b>{{ S.addrs.length }}</b><span>收货地址</span></a>
-      </div>
-      <div class="me-quick">
-        <button type="button" class="od-refresh" @click="go('#/support')">官方智能客服</button>
-        <button type="button" class="od-refresh" @click="go('#/messages')">消息中心</button>
-      </div>
+      <nav aria-label="个人中心">
+        <a v-for="t in sections" :key="t.key" :href="'#/me/'+t.key" :aria-current="current.key===t.key?'page':null">
+          <s-icon :name="t.icon"></s-icon>{{t.title}}<small v-if="counts[t.key]">{{counts[t.key]}}</small>
+        </a>
+      </nav>
+      <nav class="me-links" aria-label="收藏与服务">
+        <a href="#/favorites/goods"><s-icon name="heart"></s-icon>我的收藏<small>{{S.favs.length}}</small></a>
+        <a href="#/messages"><s-icon name="message"></s-icon>消息中心</a>
+        <a href="#/support"><s-icon name="support"></s-icon>智能客服</a>
+      </nav>
+    </aside>
+    <section class="me-body">
+      <h1>{{S.route.orderNo?'订单详情':current.title}}</h1>
+      <component :is="current.view"></component>
     </section>
-
-    <div class="box">
-      <div class="tabs">
-        <a v-for="t in tabs" :key="t[0]" :class="{on:S.route.tab===t[0]}" @click="go('#/me/'+t[0])">{{ t[1] }}</a>
-      </div>
-      <component :is="map[S.route.tab]"></component>
-    </div>
   </div>`,
 };

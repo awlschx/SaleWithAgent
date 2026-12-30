@@ -100,7 +100,7 @@ Comps.AfterSalePanel = {
   },
   template: `<div class="as-panel">
     <div class="chips">
-      <a v-for="it in filters" :key="it[0]" :class="{on:f===it[0]}" @click="setFilter(it[0])">{{ it[1] }}</a>
+      <button class="filter-option" :disabled="loading" v-for="it in filters" :key="it[0]" :class="{on:f===it[0]}" @click="setFilter(it[0])">{{ it[1] }}</button>
       <button type="button" class="od-refresh" style="margin-left:auto" :disabled="loading" @click="load">{{ loading ? '刷新中…' : '刷新记录' }}</button>
     </div>
 
@@ -142,14 +142,13 @@ Comps.AfterSalePanel = {
         </div>
       </div>
     </template>
-    <div class="mask" v-if="returnDlg" @click.self="closeReturn"><div class="dlg co as-dlg" role="dialog" aria-label="填写退货物流"><button class="x" type="button" :disabled="returnBusy" @click="closeReturn" aria-label="关闭">×</button>
-      <h2>填写退货物流</h2>
+    <shop-dialog v-if="returnDlg" class="as-dlg" title="填写退货物流" @dismiss="closeReturn" :busy="returnBusy">
       <div class="sp" style="margin-top:6px">售后单号 {{ returnDlg.ticketNo }}</div>
       <div class="fm">
         <div><div class="sp" style="margin-bottom:6px">物流承运公司</div><input type="text" v-model.trim="returnCompany" maxlength="64" :disabled="returnBusy" placeholder="例如 顺丰速运 / 京东物流"></div>
         <div><div class="sp" style="margin-bottom:6px">退货物流单号</div><input type="text" v-model.trim="returnTrackingNo" maxlength="64" :disabled="returnBusy" placeholder="请输入真实退货运单号"></div>
       </div>
       <button class="go" type="button" style="margin-top:16px;width:100%" :disabled="returnBusy" @click="submitReturn">{{ returnBusy ? '正在提交…' : '提交退货物流' }}</button>
-    </div></div>
+    </shop-dialog>
   </div>`,
 };

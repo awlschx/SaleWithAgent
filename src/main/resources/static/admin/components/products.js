@@ -113,53 +113,62 @@
       },
     },
     template: `<div class="admin-page">
-      <div class="admin-page-head"><div><h1>商品管理</h1><p>维护商品名称、规格、分类、描述/详情、价格、库存和图片；描述与详情同时进入搜索索引。已有订单保存的是下单时价格快照。</p></div>
+      <div class="admin-page-head"><div><h1>商品管理</h1><p>管理在售商品、定价与库存。调价不影响已有订单。</p></div>
         <div class="admin-alert-actions" v-if="canManage()">
           <button class="admin-btn" :disabled="reindexing" @click="reindexSearch">{{ reindexing ? '重建中…' : '重建搜索索引' }}</button>
-          <button class="admin-btn primary" @click="openCreate">新增商品</button>
+          <button class="admin-btn primary" @click="openCreate"><admin-icon name="plus"/>新增商品</button>
         </div></div>
       <div class="admin-filter">
-        <input v-model.trim="keyword" placeholder="搜索商品名/规格/分类" @keyup.enter="search">
-        <input v-model.trim="category" placeholder="分类筛选" @keyup.enter="search">
-        <button class="admin-btn" :disabled="loading" @click="search">搜索</button><button class="admin-btn ghost" @click="resetFilter">重置</button>
+        <input type="search" v-model.trim="keyword" placeholder="搜索商品名/规格/分类" aria-label="搜索商品名/规格/分类" @keyup.enter="search">
+        <input v-model.trim="category" placeholder="分类筛选" aria-label="分类筛选" @keyup.enter="search">
+        <button class="admin-btn" :disabled="loading" @click="search"><admin-icon name="search"/>搜索</button><button class="admin-btn ghost" @click="resetFilter">重置</button>
       </div>
-      <div v-if="error" class="admin-error">{{ error }} <button class="admin-link" @click="loadList">重试</button></div>
+      <div v-if="error" class="admin-error" role="alert">{{ error }} <button class="admin-link" @click="loadList">重试</button></div>
       <div v-if="loading && !list.length" class="admin-empty">商品加载中…</div>
       <div v-else-if="!list.length" class="admin-empty">暂无商品</div>
-      <table v-else class="admin-table">
-        <thead><tr><th>ID</th><th>名称</th><th>规格</th><th>分类</th><th>价格</th><th>原价</th><th>库存</th><th>销量</th><th>更新时间</th><th>操作</th></tr></thead>
+      <div v-else class="table-scroll"><table v-columns class="admin-table">
+        <thead><tr><th>商品</th><th>分类与规格</th><th>售价 / 原价</th><th>库存</th><th>销量</th><th>更新时间</th><th>操作</th></tr></thead>
         <tbody><tr v-for="p in list" :key="p.id">
-          <td>{{ p.id }}</td><td>{{ p.name }}</td><td>{{ p.spec }}</td><td>{{ p.category }}</td>
-          <td>¥{{ p.price }}</td><td>{{ p.originalPrice == null ? '-' : '¥' + p.originalPrice }}</td>
-          <td>{{ p.stock }}</td><td>{{ p.sales }}</td><td>{{ $fmtTime(p.updatedAt) }}</td>
+          <td><div class="product-name">
+            <span class="product-image"><admin-icon name="products"/>
+              <img v-if="p.avatar" :key="p.avatar" :src="p.avatar" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$event.target.hidden=true">
+            </span>
+            <div>{{ p.name }}<div class="admin-muted">#{{ p.id }}</div></div>
+          </div></td>
+          <td>{{ p.category }}<div class="admin-muted">{{ p.spec }}</div></td>
+          <td><strong>¥{{ p.price }}</strong><div class="admin-muted">{{ p.originalPrice == null ? '—' : '¥' + p.originalPrice }}</div></td>
+          <td><span :class="{'admin-badge frozen': p.stock === 0}">{{ p.stock === 0 ? '售罄' : p.stock }}</span></td><td>{{ p.sales }}</td><td class="time-cell">{{ $fmtTime(p.updatedAt) }}</td>
           <td><button v-if="canManage()" class="admin-btn small" @click="openEdit(p)">编辑</button>
             <button v-if="canManage()" class="admin-btn small danger" @click="askDelete(p)">删除</button></td>
         </tr></tbody>
-      </table>
+      </table></div>
       <div class="admin-pager" v-if="total > 0"><span>共 {{ total }} 条 · 第 {{ page }} / {{ totalPages }} 页</span>
         <button class="admin-btn small" :disabled="page <= 1 || loading" @click="changePage(-1)">上一页</button>
         <button class="admin-btn small" :disabled="page >= totalPages || loading" @click="changePage(1)">下一页</button>
       </div>
 
-      <div v-if="editOpen" class="admin-mask" @click.self="closeEdit"><div class="admin-modal wide" role="dialog">
+      <div v-if="editOpen" v-layer class="admin-mask" @click.self="closeEdit"><div class="admin-modal wide" role="dialog">
         <div class="admin-modal-head"><h2>{{ editingId ? '编辑商品' : '新增商品' }}</h2><button class="admin-x" :disabled="saving" @click="closeEdit">×</button></div>
+        <h3 class="fieldset-title">基本信息</h3>
         <div class="admin-form-grid">
-          <label class="admin-field"><span>商品名称</span><input v-model.trim="form.name" maxlength="100" :disabled="saving"></label>
+          <label class="admin-field wide"><span>商品名称</span><input v-model.trim="form.name" maxlength="100" :disabled="saving"></label>
           <label class="admin-field"><span>规格</span><input v-model.trim="form.spec" maxlength="50" :disabled="saving"></label>
           <label class="admin-field"><span>分类</span><input v-model.trim="form.category" maxlength="20" :disabled="saving"></label>
-          <label class="admin-field"><span>价格</span><input v-model="form.price" type="number" min="0" step="0.01" :disabled="saving"></label>
-          <label class="admin-field"><span>原价</span><input v-model="form.originalPrice" type="number" min="0" step="0.01" :disabled="saving"></label>
+          <h3 class="fieldset-title">定价与库存</h3>
+          <label class="admin-field"><span>售价（元）</span><input v-model="form.price" type="number" min="0" step="0.01" :disabled="saving"></label>
+          <label class="admin-field"><span>原价（元，可选）</span><input v-model="form.originalPrice" type="number" min="0" step="0.01" :disabled="saving"></label>
           <label class="admin-field"><span>库存</span><input v-model="form.stock" type="number" min="0" step="1" :disabled="saving"></label>
           <label class="admin-field"><span>占位色相（0~360）</span><input v-model="form.hue" type="number" min="0" max="360" step="1" :disabled="saving"></label>
+          <h3 class="fieldset-title">图文介绍</h3>
           <label class="admin-field wide"><span>图片地址</span><input v-model.trim="form.avatar" maxlength="255" placeholder="可选，https://..." :disabled="saving"></label>
-          <label class="admin-field wide"><span>商品描述 / 卖点（搜索可检索，最多 1000 字）</span><textarea v-model="form.description" maxlength="1000" rows="3" placeholder="面向顾客的简短描述，例如核心卖点、适用场景" :disabled="saving"></textarea></label>
-          <label class="admin-field wide"><span>商品详情（详情页展示并参与搜索，最多 10000 字）</span><textarea v-model="form.detail" maxlength="10000" rows="5" placeholder="商品详情、参数或使用说明" :disabled="saving"></textarea></label>
+          <label class="admin-field wide"><span>商品描述 <small>{{ form.description.length }} / 1000</small></span><textarea v-model="form.description" maxlength="1000" rows="3" placeholder="面向顾客的简短描述，例如核心卖点、适用场景" :disabled="saving"></textarea></label>
+          <label class="admin-field wide"><span>商品详情 <small>{{ form.detail.length }} / 10000</small></span><textarea v-model="form.detail" maxlength="10000" rows="5" placeholder="商品详情、参数或使用说明" :disabled="saving"></textarea></label>
         </div>
-        <div class="admin-note">直接修改库存会影响后续下单；历史订单价格、商品名和规格使用订单明细快照。秒杀活动商品库存与活动划出库存是分开的。</div>
+        <div class="admin-note">库存调整会影响新订单。秒杀库存请前往「秒杀活动」调整。</div>
         <div class="admin-modal-actions"><button class="admin-btn" :disabled="saving" @click="closeEdit">取消</button><button class="admin-btn primary" :disabled="saving" @click="submitEdit">{{ saving ? '保存中…' : '保存' }}</button></div>
       </div></div>
 
-      <div v-if="deleteDlg" class="admin-mask top" @click.self="deleteDlg = null"><div class="admin-modal" role="dialog">
+      <div v-if="deleteDlg" v-layer class="admin-mask top" @click.self="deleteDlg = null"><div class="admin-modal" role="dialog">
         <div class="admin-modal-head"><h2>{{ deleteDlg.title }}</h2><button class="admin-x" :disabled="deleting" @click="deleteDlg = null">×</button></div>
         <p>{{ deleteDlg.message }}</p>
         <div class="admin-modal-actions"><button class="admin-btn" :disabled="deleting" @click="deleteDlg = null">取消</button><button class="admin-btn danger" :disabled="deleting" @click="submitDelete">{{ deleting ? '删除中…' : '确认删除' }}</button></div>
